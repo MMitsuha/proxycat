@@ -114,7 +114,12 @@ struct WebEditorSettingsView: View {
                         Button {
                             copy(accessURL.absoluteString)
                         } label: {
-                            Label("Copy Link", systemImage: "link")
+                            Label {
+                                Text("Copy Link")
+                            } icon: {
+                                Image(systemName: "link")
+                                    .foregroundStyle(.white)
+                            }
                         }
                         .buttonStyle(.borderedProminent)
                         .accessibilityIdentifier("webEditor.copyLink")
