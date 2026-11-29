@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Browser for the per-session log files the Network Extension drops
 /// in the App Group container. The extension opens a fresh
-/// `mihomo-YYYYMMDD-HHMMSS.log` for Go-side logs and
+/// `mihomo-YYYYMMDD-HHMMSS±HHMM.log` for Go-side logs and
 /// `proxycat-YYYYMMDD-HHMMSS.log` for Swift-side logs whenever it starts
 /// the tunnel; this view lists them newest-first with size + the
 /// session's start time (parsed from the filename — file mtime drifts
@@ -164,7 +164,7 @@ private struct SavedLogFileView: View {
     var body: some View {
         Group {
             if let document = model.document {
-                SavedLogTextList(document: document)
+                SavedLogTextList(document: document, kind: entry.kind)
             } else if let error = model.loadError {
                 if model.loadErrorIsRetryable {
                     ProxyCatLoadFailureView(message: error) {
@@ -205,6 +205,7 @@ private struct SavedLogFileView: View {
 
 private struct SavedLogTextList: View {
     let document: SavedLogDocument
+    let kind: SavedLogFileInfo.Kind
 
     private var lineNumberWidth: CGFloat {
         max(28, CGFloat(String(max(document.lines.count, 1)).count) * 8 + 10)
@@ -230,7 +231,7 @@ private struct SavedLogTextList: View {
 
             Section {
                 ForEach(document.lines) { line in
-                    SavedLogLineRow(line: line, lineNumberWidth: lineNumberWidth)
+                    SavedLogLineRow(line: line, kind: kind, lineNumberWidth: lineNumberWidth)
                         .listRowSeparator(.hidden)
                         .listRowInsets(EdgeInsets(top: 2, leading: 8, bottom: 2, trailing: 8))
                 }
@@ -241,7 +242,9 @@ private struct SavedLogTextList: View {
 }
 
 private struct SavedLogLineRow: View {
+    @Environment(\.timeZone) private var timeZone
     let line: SavedLogLine
+    let kind: SavedLogFileInfo.Kind
     let lineNumberWidth: CGFloat
 
     var body: some View {
@@ -252,7 +255,7 @@ private struct SavedLogLineRow: View {
                 .frame(width: lineNumberWidth, alignment: .trailing)
                 .textSelection(.disabled)
 
-            Text(line.text.isEmpty ? " " : line.text)
+            Text(verbatim: line.text.isEmpty ? " " : line.displayText(kind: kind, timeZone: timeZone))
                 .font(.system(.caption2, design: .monospaced))
                 .foregroundStyle(.primary)
                 .textSelection(.enabled)

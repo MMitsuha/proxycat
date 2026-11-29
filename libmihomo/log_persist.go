@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/metacubex/mihomo/log"
@@ -29,6 +30,7 @@ type logFileSession struct {
 
 var (
 	logFileDir     atomicString
+	logTimeZone    atomic.Pointer[time.Location]
 	sessionMu      sync.Mutex
 	currentSession *logFileSession
 )
@@ -41,12 +43,30 @@ func SetLogFileDir(path string) {
 	logFileDir.Store(path)
 }
 
+// SetLogTimeZone installs the device's zoneinfo rules for saved logs. Go's
+// time.Local is UTC on iOS. The offset covers fixed zones without TZif data.
+func SetLogTimeZone(name string, data []byte, offsetSeconds int) {
+	location, err := time.LoadLocationFromTZData(name, data)
+	if err != nil {
+		location = time.FixedZone(name, offsetSeconds)
+	}
+	logTimeZone.Store(location)
+}
+
+func logTimeNow() time.Time {
+	now := time.Now()
+	if location := logTimeZone.Load(); location != nil {
+		return now.In(location)
+	}
+	return now
+}
+
 // StartLogFile opens a new timestamped log file in the configured
 // directory and begins copying every mihomo log event into it. Returns
 // the absolute path of the file. Idempotent: a second call while a
 // session is already active returns the existing path without rotating.
 //
-// Filenames look like `mihomo-20260428-153045.log`. If a same-second
+// Filenames look like `mihomo-20260428-153045+0800.log`. If a same-second
 // reconnect happens, a `-N` suffix is appended so each session keeps
 // its own file.
 func StartLogFile() (string, error) {
@@ -68,7 +88,8 @@ func StartLogFile() (string, error) {
 		return "", err
 	}
 
-	base := fmt.Sprintf("mihomo-%s", time.Now().Format("20060102-150405"))
+	startedAt := logTimeNow()
+	base := fmt.Sprintf("mihomo-%s", startedAt.Format("20060102-150405-0700"))
 	var (
 		path string
 		f    *os.File
@@ -109,7 +130,7 @@ func StartLogFile() (string, error) {
 
 	s := &logFileSession{path: path, dir: dir, file: f}
 	header := fmt.Sprintf("=== mihomo session started %s ===\n",
-		time.Now().Format(time.RFC3339))
+		startedAt.Format(time.RFC3339))
 	_, _ = f.WriteString(header)
 
 	// Start the pump while still holding sessionMu so currentSession is
@@ -125,7 +146,7 @@ func StartLogFile() (string, error) {
 		// reason a reader can divine.
 		line := fmt.Sprintf(
 			"%s [%s] %s\n",
-			time.Now().Format("2006-01-02T15:04:05.000"),
+			logTimeNow().Format("2006-01-02T15:04:05.000Z07:00"),
 			strings.ToUpper(event.LogLevel.String()),
 			event.Payload,
 		)
@@ -152,7 +173,7 @@ func StopLogFile() {
 	s.pump.Close()
 	removeActiveLogMarker(s.dir, s.path)
 	_, _ = fmt.Fprintf(s.file, "=== mihomo session ended %s ===\n",
-		time.Now().Format(time.RFC3339))
+		logTimeNow().Format(time.RFC3339))
 	_ = s.file.Sync()
 	_ = s.file.Close()
 }

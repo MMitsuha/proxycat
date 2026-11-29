@@ -151,6 +151,11 @@ public enum LibmihomoBridge {
         LibmihomoSetLogFileDir(path)
     }
 
+    public static func updateLogTimeZone() {
+        let zone = TimeZone.current as NSTimeZone
+        LibmihomoSetLogTimeZone(zone.name, zone.data, zone.secondsFromGMT)
+    }
+
     /// Open a fresh timestamped log file and start streaming every
     /// mihomo log event into it. Returns the absolute path of the
     /// resulting file. Idempotent — a second call returns the active

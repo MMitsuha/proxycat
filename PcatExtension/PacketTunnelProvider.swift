@@ -98,6 +98,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         //     into it. The host app reads from FilePath.logsDirectory
         //     to surface them in the Saved Logs list. Failures here
         //     are non-fatal: the live log stream still works.
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(systemTimeZoneDidChange(_:)),
+            name: .NSSystemTimeZoneDidChange, object: nil
+        )
+        LibmihomoBridge.updateLogTimeZone()
         do {
             let logPath = try LibmihomoBridge.startLogFile()
             Self.logger.info("mihomo session log = \(logPath)")
@@ -123,6 +128,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         Self.logger.info("startTunnel done")
     }
 
+    @objc private func systemTimeZoneDidChange(_: Notification) {
+        LibmihomoBridge.updateLogTimeZone()
+    }
+
     override func stopTunnel(with reason: NEProviderStopReason) async {
         Self.logger.info("stopTunnel reason=\(reason.rawValue)")
         tearDownTunnelResources()
@@ -137,6 +146,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         // marker reflects the real reason for stopping. (Stop() also
         // calls StopLogFile defensively, but doing it here is explicit.)
         LibmihomoBridge.stopLogFile()
+        NotificationCenter.default.removeObserver(self, name: .NSSystemTimeZoneDidChange, object: nil)
         LibmihomoBridge.stop()
         if let token = memoryObserverToken {
             MemoryMonitor.shared.remove(token)

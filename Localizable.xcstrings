@@ -71,49 +71,49 @@
         }
       }
     },
-    "%@ lines" : {
+    "%lld lines" : {
       "comment" : "Saved log viewer line count summary.",
       "extractionState" : "manual",
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 行"
+            "value" : "%lld 行"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ строк"
+            "value" : "%lld строк"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 行"
+            "value" : "%lld 行"
           }
         }
       }
     },
-    "%@ lines copied to clipboard." : {
+    "%lld lines copied to clipboard." : {
       "extractionState" : "manual",
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 行をクリップボードにコピーしました。"
+            "value" : "%lld 行をクリップボードにコピーしました。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Скопировано %@ строк в буфер обмена."
+            "value" : "Скопировано %lld строк в буфер обмена."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已将 %@ 行复制到剪贴板。"
+            "value" : "已将 %lld 行复制到剪贴板。"
           }
         }
       }
@@ -1085,6 +1085,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "字符"
+          }
+        }
+      }
+    },
+    "Choose a log level to show messages." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ログレベルを選択するとメッセージが表示されます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выберите уровень журнала для отображения сообщений."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择日志级别以显示消息。"
           }
         }
       }
@@ -3307,6 +3330,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "日志"
+          }
+        }
+      }
+    },
+    "Logs paused" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ログ表示を一時停止中"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Просмотр журнала приостановлен"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "日志显示已暂停"
           }
         }
       }

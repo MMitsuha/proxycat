@@ -28,7 +28,10 @@ final class LogViewModel {
             settings.logLevel = selectedLevel.rawValue
         }
     }
-    var isPaused: Bool = false
+    var isPaused: Bool {
+        get { pausedSnapshot != nil }
+        set { pausedSnapshot = newValue ? commandClient?.logs ?? [] : nil }
+    }
     var isConnected: Bool = false
     var justCopied: Bool = false
     var lastCopyCount: Int = 0
@@ -41,7 +44,7 @@ final class LogViewModel {
     @ObservationIgnored private var environment: ExtensionEnvironment?
     @ObservationIgnored private let settings = RuntimeSettings.shared
     @ObservationIgnored private var pipelineTasks: [Task<Void, Never>] = []
-    @ObservationIgnored private var pausedSnapshot: [LogEntry]?
+    private var pausedSnapshot: [LogEntry]?
     @ObservationIgnored private var loaded = false
 
     init() {
@@ -69,33 +72,19 @@ final class LogViewModel {
         // level, written by the Go side independently of this stream.
         client.enableLogBuffering()
 
-        // Single observation pipeline for recompute. Touching the four
-        // inputs (logs, selectedLevel, searchText, isPaused) inside the
-        // read closure registers them with withObservationTracking, so
-        // a change to any one re-emits a fresh tuple. @Observable's
-        // tick-coalescing collapses bursts within the same runloop tick
-        // and SwiftUI's render cadence further caps redraw frequency,
-        // so the explicit Combine throttle/debounce is no longer
-        // necessary — only views that actually read the affected
-        // property invalidate, and the toolbar reads only selectedLevel
-        // / isPaused / isConnected, none of which churn on log frames.
+        // While paused, only the snapshot and filters are observed. New log
+        // batches keep accumulating in the client without moving the list.
         pipelineTasks.append(Task { @MainActor [weak self, weak client] in
-            guard let self, let client else { return }
             for await inputs in Observed.values({ [weak self, weak client] () -> RecomputeInputs in
                 guard let self, let client else { return .empty }
                 return RecomputeInputs(
-                    logs: client.logs,
+                    logs: self.pausedSnapshot ?? client.logs,
                     cutoff: self.selectedLevel,
-                    query: self.searchText,
-                    paused: self.isPaused
+                    query: self.searchText
                 )
             }) {
-                self.recompute(
-                    logs: inputs.logs,
-                    cutoff: inputs.cutoff,
-                    query: inputs.query,
-                    paused: inputs.paused
-                )
+                guard !Task.isCancelled else { break }
+                self?.recompute(inputs)
             }
         })
 
@@ -140,7 +129,6 @@ final class LogViewModel {
         for task in pipelineTasks { task.cancel() }
         pipelineTasks.removeAll()
         commandClient?.disableLogBuffering()
-        pausedSnapshot = nil
         isPaused = false
         stream.visible.removeAll()
     }
@@ -156,49 +144,41 @@ final class LogViewModel {
     func clear() {
         commandClient?.clearLogs()
         stream.visible.removeAll()
-        pausedSnapshot = nil
+        if isPaused { pausedSnapshot = [] }
     }
 
     /// Copy every line currently passing the active level + search filter.
-    func copyAllVisible() {
+    func copyAllVisible(timeZone: TimeZone) {
         let entries = stream.visible
+        guard !entries.isEmpty else { return }
+        let format = Date.ISO8601FormatStyle(
+            timeZoneSeparator: .colon,
+            includingFractionalSeconds: true,
+            timeZone: timeZone
+        )
         let text = entries.map { entry -> String in
-            "[\(entry.level.displayName)] \(entry.message)"
+            "\(entry.timestamp.formatted(format)) [\(entry.level.displayName)] \(entry.message)"
         }.joined(separator: "\n")
         UIPasteboard.general.string = text
         lastCopyCount = entries.count
         justCopied = true
     }
 
-    private func recompute(
-        logs: [LogEntry],
-        cutoff: LogLevel,
-        query: String,
-        paused: Bool
-    ) {
-        let source: [LogEntry]
-        if paused {
-            if pausedSnapshot == nil { pausedSnapshot = logs }
-            source = pausedSnapshot ?? logs
-        } else {
-            pausedSnapshot = nil
-            source = logs
+    private func recompute(_ inputs: RecomputeInputs) {
+        guard inputs.cutoff != .silent else {
+            stream.visible = []
+            return
         }
-
-        let cutoffRaw = cutoff.rawValue
-        let needle = query.lowercased()
-        let hasNeedle = !needle.isEmpty
-        var filtered: [LogEntry] = []
-        filtered.reserveCapacity(min(source.count, Self.maxVisible))
-        for entry in source {
-            guard entry.level.rawValue >= cutoffRaw else { continue }
-            if hasNeedle, !entry.message.lowercased().contains(needle) { continue }
-            filtered.append(entry)
+        var matches: [LogEntry] = []
+        matches.reserveCapacity(min(inputs.logs.count, Self.maxVisible))
+        for entry in inputs.logs.reversed() where entry.level.rawValue >= inputs.cutoff.rawValue {
+            if !inputs.query.isEmpty, entry.message.range(of: inputs.query, options: .caseInsensitive) == nil {
+                continue
+            }
+            matches.append(entry)
+            if matches.count == Self.maxVisible { break }
         }
-        if filtered.count > Self.maxVisible {
-            filtered.removeFirst(filtered.count - Self.maxVisible)
-        }
-        stream.visible = filtered
+        stream.visible = matches.reversed()
     }
 }
 
@@ -206,7 +186,6 @@ private struct RecomputeInputs: Sendable {
     let logs: [LogEntry]
     let cutoff: LogLevel
     let query: String
-    let paused: Bool
 
-    static let empty = RecomputeInputs(logs: [], cutoff: .silent, query: "", paused: false)
+    static let empty = RecomputeInputs(logs: [], cutoff: .silent, query: "")
 }

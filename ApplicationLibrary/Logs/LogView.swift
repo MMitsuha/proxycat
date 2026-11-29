@@ -6,6 +6,7 @@ import SwiftUI
 /// toolbar while the stream is busy.
 public struct LogView: View {
     @Environment(ExtensionEnvironment.self) private var environment
+    @Environment(\.timeZone) private var timeZone
     @State private var model = LogViewModel()
 
     public init() {}
@@ -16,6 +17,7 @@ public struct LogView: View {
             stream: model.stream,
             query: model.searchText,
             isPaused: model.isPaused,
+            selectedLevel: model.selectedLevel,
             isConnected: model.isConnected
         )
         .navigationTitle("Logs")
@@ -27,7 +29,8 @@ public struct LogView: View {
                 LogPauseButton(isPaused: $model.isPaused)
                 LogLevelMenu(selectedLevel: $model.selectedLevel)
                 LogActionsMenu(
-                    onCopy: { model.copyAllVisible() },
+                    stream: model.stream,
+                    onCopy: { model.copyAllVisible(timeZone: timeZone) },
                     onClear: { model.clear() }
                 )
             }
@@ -83,12 +86,14 @@ private struct LogLevelMenu: View {
         } label: {
             Image(systemName: "line.3.horizontal.decrease.circle")
                 .accessibilityLabel("Log Level")
+                .accessibilityValue(selectedLevel.displayName)
                 .accessibilityIdentifier("logs.level")
         }
     }
 }
 
 private struct LogActionsMenu: View {
+    let stream: LogStreamData
     var onCopy: () -> Void
     var onClear: () -> Void
 
@@ -97,6 +102,7 @@ private struct LogActionsMenu: View {
             Button(action: onCopy) {
                 Label("Copy All", systemImage: "doc.on.clipboard")
             }
+            .disabled(stream.visible.isEmpty)
             Button(role: .destructive, action: onClear) {
                 Label("Clear", systemImage: "trash")
             }
@@ -111,9 +117,10 @@ private struct LogActionsMenu: View {
 // MARK: - Stream list
 
 private struct LogStreamList: View {
-    @Bindable var stream: LogStreamData
+    let stream: LogStreamData
     let query: String
     let isPaused: Bool
+    let selectedLevel: LogLevel
     let isConnected: Bool
 
     var body: some View {
@@ -131,15 +138,13 @@ private struct LogStreamList: View {
             List {
                 ForEach(stream.visible) { entry in
                     LogRow(entry: entry, query: query)
-                        .listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
-                        .id(entry.id)
+                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
                 }
             }
             .listStyle(.plain)
             .accessibilityIdentifier("logs.list")
-            .onChange(of: stream.visible.last?.id) { _, newID in
-                guard let id = newID, !isPaused else { return }
+            .onChange(of: stream.visible.last?.id, initial: true) { _, newID in
+                guard let id = newID, !isPaused, query.isEmpty else { return }
                 // Skipping the animation here: under a busy stream (every
                 // 100ms after coalescing) the previous animation is still
                 // running when the next scrollTo arrives, which produces
@@ -153,12 +158,20 @@ private struct LogStreamList: View {
     private var emptyState: some View {
         if !isConnected {
             ContentUnavailableView(localizedTitle: "Service not started", systemImage: "powerplug.portrait")
+        } else if selectedLevel == .silent {
+            ContentUnavailableView(
+                localizedTitle: "Silent",
+                systemImage: selectedLevel.symbolName,
+                localizedDescription: "Choose a log level to show messages."
+            )
         } else if !query.isEmpty {
             ContentUnavailableView(
                 localizedTitle: "No matching logs",
                 systemImage: "magnifyingglass",
                 localizedDescription: "Try another search term."
             )
+        } else if isPaused {
+            ContentUnavailableView(localizedTitle: "Logs paused", systemImage: "pause.circle")
         } else {
             ContentUnavailableView(localizedTitle: "No logs yet", systemImage: "doc.text")
         }
@@ -182,12 +195,18 @@ private struct LogRow: View {
 
                 Text(entry.timestamp, format: .dateTime.hour().minute().second())
                     .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
             }
 
-            Text(highlighted(entry.message, query: query))
-                .font(.system(.caption2, design: .monospaced))
-                .textSelection(.enabled)
+            Group {
+                if query.isEmpty {
+                    Text(verbatim: entry.message)
+                } else {
+                    Text(highlighted(entry.message, query: query))
+                }
+            }
+            .font(.system(.footnote, design: .monospaced))
+            .textSelection(.enabled)
         }
         .padding(.vertical, 2)
     }
@@ -204,11 +223,8 @@ private struct LogRow: View {
 
     private func highlighted(_ text: String, query: String) -> AttributedString {
         var attr = AttributedString(text)
-        guard !query.isEmpty else { return attr }
-        let lower = text.lowercased()
-        let needle = query.lowercased()
-        var search = lower.startIndex
-        while let range = lower.range(of: needle, range: search ..< lower.endIndex) {
+        var search = text.startIndex
+        while let range = text.range(of: query, options: .caseInsensitive, range: search ..< text.endIndex) {
             if let attrRange = Range<AttributedString.Index>(range, in: attr) {
                 attr[attrRange].backgroundColor = .yellow.opacity(0.45)
                 attr[attrRange].inlinePresentationIntent = .stronglyEmphasized

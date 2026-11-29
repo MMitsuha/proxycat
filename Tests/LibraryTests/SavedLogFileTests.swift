@@ -3,6 +3,28 @@ import Testing
 @testable import Library
 
 @Suite struct SavedLogFileTests {
+    @Test func displaysLegacyAndOffsetMihomoLinesInTheViewerTimeZone() throws {
+        let zone = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        let samples = [
+            ("2026-03-08T09:59:59.999 [INFO] 中文  ", "2026-03-08T01:59:59.999-08:00 [INFO] 中文  "),
+            ("2026-03-08T18:00:00.130+08:00 [WARN] x", "2026-03-08T03:00:00.130-07:00 [WARN] x"),
+            ("=== mihomo session started 2026-03-08T00:30:00Z ===", "=== mihomo session started 2026-03-07T16:30:00-08:00 ==="),
+            ("=== mihomo session ended 2026-03-08T18:00:01+08:00 ===", "=== mihomo session ended 2026-03-08T03:00:01-07:00 ==="),
+        ]
+        for (raw, expected) in samples {
+            let line = SavedLogLine(number: 1, text: raw)
+            #expect(line.displayText(kind: .mihomo, timeZone: zone) == expected)
+            #expect(line.displayText(kind: .proxycat, timeZone: zone) == raw)
+        }
+    }
+
+    @Test func leavesNonTimestampedLinesIntact() {
+        for raw in ["", "malformed", "continued at 2026-03-08T09:59:59Z", "2026-03-08T09:59:59.999 user data"] {
+            let line = SavedLogLine(number: 2, text: raw)
+            #expect(line.displayText(kind: .mihomo, timeZone: .gmt) == raw)
+        }
+    }
+
     @Test func decodesUTF8ChineseWithoutReplacement() {
         let text = "2026-05-11T02:00:00.000 [info] 连接成功，节点=日本\n"
         let decoded = SavedLogFileReader.decodeUTF8(Data(text.utf8))
@@ -72,7 +94,7 @@ import Testing
 }
 
 @Suite struct SavedLogFileInfoTests {
-    @Test func parsesMihomoFilename() {
+    @Test func parsesLegacyMihomoFilenameAsUTC() throws {
         let url = URL(fileURLWithPath: "/tmp/mihomo-20260511-141233.log")
         let info = SavedLogFileInfo.parse(
             url: url,
@@ -80,11 +102,25 @@ import Testing
             modifiedAt: .distantPast,
             isActive: false
         )
+        let expected = try Date.ISO8601FormatStyle().parse("2026-05-11T14:12:33Z")
         #expect(info?.kind == .mihomo)
         #expect(info?.url == url)
         #expect(info?.size == 1024)
-        #expect(info?.startedAt == makeLocalDate(year: 2026, month: 5, day: 11, hour: 14, minute: 12, second: 33))
+        #expect(info?.startedAt == expected)
         #expect(info?.isActive == false)
+    }
+
+    @Test func parsesOffsetAndCollisionSuffixInMihomoFilenames() throws {
+        let expected = try Date.ISO8601FormatStyle().parse("2026-05-11T14:12:33Z")
+        for timestamp in ["20260511-221233+0800", "20260511-071233-0700-2", "20260511-141233+0000-1"] {
+            let info = SavedLogFileInfo.parse(
+                url: URL(fileURLWithPath: "/tmp/mihomo-\(timestamp).log"),
+                size: 0,
+                modifiedAt: .distantPast,
+                isActive: false
+            )
+            #expect(info?.startedAt == expected)
+        }
     }
 
     @Test func parsesProxyCatFilename() {
@@ -94,6 +130,7 @@ import Testing
             modifiedAt: .distantPast,
             isActive: true
         )
+        #expect(info?.startedAt == makeLocalDate(year: 2026, month: 5, day: 11, hour: 14, minute: 12, second: 33))
         #expect(info?.kind == .proxycat)
         #expect(info?.isActive == true)
     }
@@ -139,9 +176,6 @@ import Testing
     }
 
     @Test func rejectsTimestampWithoutTimePart() {
-        // Just the date, no `-HHMMSS` time portion: `parts.count >= 2`
-        // guard must reject this so the formatter doesn't silently
-        // parse `20260511` against a 14-char pattern.
         #expect(SavedLogFileInfo.parse(
             url: URL(fileURLWithPath: "/tmp/mihomo-20260511.log"),
             size: 0,

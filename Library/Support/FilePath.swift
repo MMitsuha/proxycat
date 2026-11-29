@@ -52,7 +52,7 @@ public enum FilePath {
     }
 
     /// Where the Network Extension drops per-session log files
-    /// (`mihomo-YYYYMMDD-HHMMSS.log` from Go and
+    /// (`mihomo-YYYYMMDD-HHMMSS±HHMM.log` from Go and
     /// `proxycat-YYYYMMDD-HHMMSS.log` from Swift). The host app reads the
     /// same path through the App Group container to populate Saved Logs.
     public static var logsDirectory: URL {
