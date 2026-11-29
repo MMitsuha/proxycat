@@ -1,7 +1,61 @@
+import Foundation
 import Testing
 @testable import Library
 
 @Suite struct MitmProfileConfigTests {
+    @Test func changingPortsPreservesUnrecognizedRulesAndComments() throws {
+        let yaml = """
+        mode: rule
+        mitm:
+          ports: [443]
+          rules:
+            - {url: 'x', action: future-action, metadata: abc} # keep exactly
+          custom: {enabled: true}
+        """
+        var config = MitmProfileConfigYAML.config(from: yaml)
+        config.ports.append(8443)
+        let updated = try MitmProfileConfigYAML.replacingConfig(in: yaml, with: config)
+        #expect(updated.components(separatedBy: "  rules:").last == yaml.components(separatedBy: "  rules:").last)
+    }
+
+    @Test func preservesConcurrentChangesToDifferentFields() throws {
+        let original = "mitm:\n  enable: false\n  ports: [443]\n"
+        let latest = original.replacingOccurrences(of: "false", with: "true")
+        var config = try MitmProfileConfigYAML.editableConfig(from: original)
+        config.ports = [8443]
+        let updated = try MitmProfileConfigYAML.replacingConfig(in: latest, with: config, originalYAML: original)
+        let merged = try MitmProfileConfigYAML.editableConfig(from: updated)
+        #expect(merged.ports == [8443])
+        #expect(merged.isEnabled)
+
+        let conflicting = original.replacingOccurrences(of: "443", with: "80")
+        #expect(throws: (any Error).self) {
+            try MitmProfileConfigYAML.replacingConfig(in: conflicting, with: config, originalYAML: original)
+        }
+    }
+
+    @Test func batchInputsPreserveGroupsAndAcceptPastedWindowsLines() throws {
+        let domains = ["GEOSITE:cn,private", "rule-set:one,two", "+.example.com"]
+        #expect(MitmProfileConfigYAML.parseDomainsText(domains.joined(separator: "\r\n")) == domains)
+        #expect(try MitmProfileConfigYAML.parsePortsText("80, 443\r\n8443 443") == [80, 443, 8443])
+    }
+
+    @Test func legacyRulesInitializerAcceptsHeaderComment() {
+        let yaml = "rules: # local rules\r\n  - url: example\r\n    action: reject"
+        #expect(MitmProfileConfig(rulesYAML: yaml).rules == [MitmRewriteRule(url: "example")])
+    }
+
+    @Test func readOnlyRuleFieldsSurviveAValidatedSave() throws {
+        let yaml = "mitm:\n  ports: [80]\n  rules: # ordered\n    - url: api\n      action: reject\n      label: private\n"
+        var config = try MitmProfileConfigYAML.editableConfig(from: yaml)
+        #expect(config.unrepresentedRules == 1)
+        #expect(config.rulesReadOnlyReason != nil)
+        config.ports = [443]
+        let updated = try MitmProfileConfigYAML.replacingConfig(in: yaml, with: config)
+        #expect(updated.hasSuffix("  rules: # ordered\n    - url: api\n      action: reject\n      label: private\n"))
+        try LibmihomoBridge.validate(yaml: Data(updated.utf8))
+    }
+
     @Test func parsesExistingMitmBlock() {
         let yaml = """
         mode: rule
@@ -63,10 +117,7 @@ import Testing
         #expect(updated.contains("mode: rule"))
         #expect(updated.contains("log-level: info"))
         #expect(updated.contains("proxies:"))
-        #expect(updated.contains("  enable: true"))
-        #expect(updated.contains("    - '+.example.com'"))
-        #expect(updated.contains("    - 8443"))
-        #expect(updated.contains("      action: 'reject-200'"))
+        #expect(try MitmProfileConfigYAML.editableConfig(from: updated) == config)
     }
 
     @Test func appendsMitmBlockWhenMissing() throws {
@@ -78,8 +129,8 @@ import Testing
 
         let updated = try MitmProfileConfigYAML.replacingConfig(in: yaml, with: config)
 
-        #expect(updated.contains("\n\nmitm:\n"))
-        #expect(updated.hasSuffix("  encrypted-sni-policy: skip\n"))
+        #expect(updated.hasPrefix(yaml + "\n"))
+        #expect(try MitmProfileConfigYAML.editableConfig(from: updated) == config)
     }
 
     @Test func portTextValidationRejectsOutOfRangeValues() {
@@ -127,11 +178,8 @@ import Testing
 
         let updated = try MitmProfileConfigYAML.replacingConfig(in: "mode: rule\n", with: config)
 
-        #expect(updated.contains("      action: '302'"))
-        #expect(updated.contains("      new: 'https://api.example.com/v2/$1'"))
-        #expect(updated.contains("      action: 'response-body'"))
-        #expect(updated.contains("      old: '\"score\":\\d+'"))
-        #expect(updated.contains("      new: '\"score\":999'"))
+        #expect(try MitmProfileConfigYAML.editableConfig(from: updated).rules == config.rules)
+        try LibmihomoBridge.validate(yaml: Data(updated.utf8))
     }
 
     @Test func rewriteActionWithNewValueRequiresReplacement() {

@@ -75,6 +75,27 @@ public enum LibmihomoBridge {
         return data ?? Data()
     }
 
+    static func readMitmEditorConfig(_ source: String) throws -> Data {
+        var error: NSError?
+        let result = LibmihomoReadMitmEditorConfig(source, &error)
+        if let error { throw error }
+        guard let result else { throw makeError("Could not read MITM configuration.") }
+        return result
+    }
+
+    static func patchMitmEditorConfig(original: String, latest: String, changes: Data) throws -> String {
+        var error: NSError?
+        let result = LibmihomoPatchMitmEditorConfig(original, latest, changes, &error)
+        if let error { throw error }
+        return result
+    }
+
+    public static func validateMitmRulePattern(_ pattern: String) throws {
+        var error: NSError?
+        LibmihomoValidateMitmRulePattern(pattern, &error)
+        if let error { throw error }
+    }
+
     /// Tell the embedded gRPC command server where to listen. Path must
     /// be inside the App Group container so the host app can connect.
     public static func setCommandSocketPath(_ path: String) {

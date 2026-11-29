@@ -43,33 +43,55 @@ extension MitmRewriteRule.Action {
 }
 
 struct MitmRewriteRuleRow: View {
+    let position: Int
     let rule: MitmRewriteRule
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 8) {
-                Text(rule.action.title)
-                    .font(.body)
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-            }
-            Text(rule.url)
-                .font(.caption.monospaced())
+        HStack(spacing: 12) {
+            Text(verbatim: String(position))
+                .font(.subheadline.monospacedDigit())
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(rule.action.title)
+                Text(verbatim: rule.url)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+            }
+            Spacer()
         }
         .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct MitmFieldError: View {
+    let message: String
+
+    var body: some View {
+        Label(message, systemImage: "exclamationmark.circle")
+            .font(.footnote)
+            .foregroundStyle(.red)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
 struct MitmRewriteRuleEditor: View {
+    private struct Patterns: Equatable, Sendable {
+        let url: String
+        let old: String
+    }
+
+    private struct Validation: Sendable {
+        let patterns: Patterns
+        let urlError: String?
+        let oldError: String?
+    }
+
     @Environment(\.dismiss) private var dismiss
     @State private var rule: MitmRewriteRule
-    @State private var errorMessage: String?
-
+    @State private var validation: Validation?
     let onSave: (MitmRewriteRule) -> Void
 
     init(rule: MitmRewriteRule, onSave: @escaping (MitmRewriteRule) -> Void) {
@@ -79,6 +101,10 @@ struct MitmRewriteRuleEditor: View {
 
     var body: some View {
         Form {
+            Section("URL Regex") {
+                field("URL Regex", text: $rule.url, id: "url", error: urlError)
+            }
+
             Section {
                 Picker("Action", selection: $rule.action) {
                     ForEach(MitmRewriteRule.Action.allCases) { action in
@@ -86,57 +112,109 @@ struct MitmRewriteRuleEditor: View {
                     }
                 }
                 .pickerStyle(.menu)
-
-                TextField("URL Regex", text: $rule.url, axis: .vertical)
-                    .lineLimit(1...4)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
+                .accessibilityIdentifier("mitm.rule.action")
             }
 
             if rule.action.usesPatternReplacement {
                 Section {
-                    TextField("Old Pattern", text: $rule.old, axis: .vertical)
-                        .lineLimit(1...4)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
+                    field("Old Pattern", text: $rule.old, id: "old", error: currentValidation?.oldError)
+                } header: {
+                    Text("Old Pattern")
                 } footer: {
-                    Text("Leave empty to match the full header or body.")
+                    switch rule.action {
+                    case .requestHeader, .responseHeader:
+                        Text("Leave empty to match each header line.")
+                    default:
+                        Text("Leave empty to match the entire body.")
+                    }
                 }
             }
 
             if rule.action.requiresNewValue {
                 Section {
-                    TextField(rule.action.newFieldTitle, text: $rule.new, axis: .vertical)
-                        .lineLimit(1...5)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
+                    field(rule.action.newFieldTitle, text: $rule.new, id: "new", error: replacementError)
+                } header: {
+                    Text(rule.action.newFieldTitle)
                 }
             }
         }
         .proxyCatForm()
         .navigationTitle("Rewrite Rule")
         .navigationBarTitleDisplayMode(.inline)
+        .scrollDismissesKeyboard(.interactively)
         .toolbar {
             FormSaveToolbar(
                 isWorking: false,
-                canSave: true,
+                canSave: currentValidation != nil && urlError == nil
+                    && currentValidation?.oldError == nil && replacementError == nil,
                 onCancel: { dismiss() },
-                onSave: { save() }
+                onSave: {
+                    onSave(rule)
+                    dismiss()
+                }
             )
         }
-        .errorAlert($errorMessage, title: "Rule is incomplete")
+        .task(id: patterns) {
+            let inputs = patterns
+            do {
+                try await Task.sleep(for: .milliseconds(150))
+            } catch { return }
+            let result = await Task.detached(priority: .userInitiated) {
+                Validation(
+                    patterns: inputs,
+                    urlError: Self.patternError(inputs.url),
+                    oldError: Self.patternError(inputs.old)
+                )
+            }.value
+            if !Task.isCancelled { validation = result }
+        }
     }
 
-    private func save() {
-        if rule.url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            errorMessage = String(localized: "URL pattern cannot be empty.")
-            return
+    @ViewBuilder
+    private func field(
+        _ title: LocalizedStringKey, text: Binding<String>, id: String, error: String?
+    ) -> some View {
+        TextField(title, text: text, axis: .vertical)
+            .font(.body.monospaced())
+            .lineLimit(1...6)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .accessibilityIdentifier("mitm.rule.\(id)")
+        if let error {
+            MitmFieldError(message: error)
+                .accessibilityIdentifier("mitm.rule.\(id).error")
         }
-        if rule.action.requiresNewValue,
-           rule.new.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            errorMessage = String(localized: "Replacement value cannot be empty.")
-            return
+    }
+
+    private var patterns: Patterns {
+        Patterns(
+            url: rule.url.trimmingCharacters(in: .whitespacesAndNewlines),
+            old: rule.action.usesPatternReplacement ? rule.old : ""
+        )
+    }
+
+    private var currentValidation: Validation? {
+        validation?.patterns == patterns ? validation : nil
+    }
+
+    private var urlError: String? {
+        if patterns.url.isEmpty { return String(localized: "URL pattern cannot be empty.") }
+        return currentValidation?.urlError
+    }
+
+    private var replacementError: String? {
+        guard rule.action.requiresNewValue,
+              rule.new.isEmpty else { return nil }
+        return String(localized: "Replacement value cannot be empty.")
+    }
+
+    private nonisolated static func patternError(_ pattern: String) -> String? {
+        guard !pattern.isEmpty else { return nil }
+        do {
+            try LibmihomoBridge.validateMitmRulePattern(pattern)
+            return nil
+        } catch {
+            return error.localizedDescription
         }
-        onSave(rule)
     }
 }

@@ -248,6 +248,19 @@ import Testing
         ProfileStore(root: root, runtime: RuntimeSettings(path: runtimeURL.path))
     }
 
+    @Test func staleEditorSavePreservesLatestFileAndCatalog() async throws {
+        defer { try? fm.removeItem(at: root) }
+        let store = makeStore()
+        let yaml = "mixed-port: 7890\n"
+        let profile = try await store.importYAML(.init(content: yaml), name: "Test")
+        do {
+            try await store.updateContent(of: profile, yaml: "mixed-port: 7891\n", expectedYAML: "mixed-port: 7889\n")
+            Issue.record("Expected a stale edit to fail")
+        } catch ProfileError.contentChanged {}
+        #expect(store.profiles == [profile])
+        #expect(try String(contentsOf: directory.appendingPathComponent(profile.fileName), encoding: .utf8) == yaml)
+    }
+
     @Test func failedDeletionKeepsProfileYAML() async throws {
         defer { try? fm.removeItem(at: root) }
         let store = makeStore()

@@ -2,348 +2,397 @@ import Library
 import SwiftUI
 
 struct MitmProfileConfigView: View {
-    private struct RuleEditorState: Identifiable {
-        enum Mode {
-            case add
-            case edit(UUID)
-        }
+    private enum Editor: Identifiable {
+        case domains
+        case ports
+        case rule(MitmRewriteRule)
 
-        let id = UUID()
-        var mode: Mode
-        var rule: MitmRewriteRule
+        var id: String {
+            switch self {
+            case .domains: "domains"
+            case .ports: "ports"
+            case let .rule(rule): rule.id.uuidString
+            }
+        }
     }
 
     @Environment(ProfileStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-
+    @Environment(\.scenePhase) private var scenePhase
     let profile: Profile
 
-    @State private var isEnabled = false
-    @State private var domains: [String] = []
-    @State private var ports: [UInt16] = [443]
-    @State private var encryptedSNIPolicy: MitmProfileConfig.EncryptedSNIPolicy = .skip
-    @State private var rules: [MitmRewriteRule] = []
+    @State private var draft = MitmProfileConfig()
     @State private var originalConfig: MitmProfileConfig?
-    @State private var isLoading = true
+    @State private var originalYAML: String?
+    @State private var loadError: String?
+    @State private var saveError: String?
     @State private var isSaving = false
-    @State private var errorMessage: String?
-    @State private var newDomainText = ""
-    @State private var showAddDomain = false
-    @State private var addDomainError: String?
-    @State private var newPortText = ""
-    @State private var showAddPort = false
-    @State private var addPortError: String?
-    @State private var ruleEditor: RuleEditorState?
+    @State private var editMode: EditMode = .inactive
+    @State private var editor: Editor?
+    @State private var certificateStatus: MitmCertificateStatus?
+    @State private var certificateError: String?
 
     var body: some View {
         Form {
-            if isLoading {
-                Section {
-                    HStack {
-                        Spacer()
-                        ProgressView()
-                        Spacer()
-                    }
-                }
-            } else {
+            if originalConfig != nil {
                 Group {
                     profileSection
-                    mitmSection
-                    portsSection
-                    domainsSection
+                    scopeSection
                     rulesSection
-                    certificateSection
                 }
-                // The save path reads the YAML, validates it with mihomo,
-                // then writes; without this, edits made during that
-                // window would be discarded on dismiss even though the
-                // toolbar reports success.
                 .disabled(isSaving)
+            } else if let loadError {
+                Section {
+                    ProxyCatInlineErrorBanner(message: loadError)
+                    Button("Retry") { Task { await loadInitial() } }
+                }
+            } else {
+                ProgressView().frame(maxWidth: .infinity)
             }
         }
+        .environment(\.editMode, $editMode)
         .interactiveDismissDisabled(isSaving)
         .proxyCatForm()
         .navigationTitle("MITM Config")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { toolbarContent }
+        .toolbar {
+            FormSaveToolbar(
+                isWorking: isSaving,
+                canSave: canSave,
+                onCancel: { dismiss() },
+                onSave: { Task { await save() } }
+            )
+        }
         .task { await loadInitial() }
-        .alert("Add Domain", isPresented: $showAddDomain) {
-            TextField("Domain", text: $newDomainText)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-            Button("Add") { commitNewDomain() }
-            Button("Cancel", role: .cancel) { resetDomainInput() }
-        } message: {
-            if let addDomainError {
-                Text(addDomainError)
-            } else {
-                Text("Use mihomo domain-list syntax, such as +.example.com or domain.com.")
-            }
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            await refreshCertificateStatus()
         }
-        .alert("Add Port", isPresented: $showAddPort) {
-            TextField("Port", text: $newPortText)
-                .keyboardType(.numberPad)
-            Button("Add") { commitNewPort() }
-            Button("Cancel", role: .cancel) { resetPortInput() }
-        } message: {
-            if let addPortError {
-                Text(addPortError)
-            } else {
-                Text("Enter a TCP port from 1 to 65535.")
-            }
-        }
-        .sheet(item: $ruleEditor) { editor in
+        .sheet(item: $editor) { editor in
             NavigationStack {
-                MitmRewriteRuleEditor(rule: editor.rule) { saved in
-                    commitRule(saved, mode: editor.mode)
+                switch editor {
+                case .domains:
+                    MitmScopeEditor(field: .domains, config: $draft)
+                case .ports:
+                    MitmScopeEditor(field: .ports, config: $draft)
+                case let .rule(rule):
+                    MitmRewriteRuleEditor(rule: rule) { updated in
+                        if let index = draft.rules.firstIndex(where: { $0.id == updated.id }) {
+                            draft.rules[index] = updated
+                        } else {
+                            draft.rules.append(updated)
+                        }
+                    }
                 }
             }
         }
-        .errorAlert($errorMessage, title: "MITM config failed")
+        .errorAlert($saveError, title: "MITM config failed")
     }
 
     private var profileSection: some View {
         Section {
-            LabeledContent("Profile") {
-                Text(profile.name)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            if let remoteURL = profile.remoteURL {
-                LabeledContent("Source") {
-                    Text(remoteURL.host() ?? remoteURL.absoluteString)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+            LabeledContent {
+                VStack(alignment: .trailing) {
+                    Text(profile.name)
+                    if let host = profile.remoteURL?.host() {
+                        Text(host).font(.caption).foregroundStyle(.secondary)
+                    }
                 }
+            } label: {
+                Label("Profile", systemImage: "doc.text")
+            }
+            Toggle("Enable MITM", isOn: $draft.isEnabled)
+                .accessibilityIdentifier("mitm.enabled")
+            NavigationLink {
+                MitmCertificateSettingsView()
+            } label: {
+                HStack {
+                    Text("MITM Certificate")
+                    Spacer(minLength: 8)
+                    if let certificateStatus {
+                        HStack(spacing: 4) {
+                            Image(systemName: certificateStatus.systemImage)
+                                .accessibilityHidden(true)
+                            Text(certificateStatus.title)
+                        }
+                        .foregroundStyle(certificateStatus.tint)
+                    } else if certificateError != nil {
+                        Text("Unavailable").foregroundStyle(.secondary)
+                    } else {
+                        ProgressView().controlSize(.small).fixedSize()
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityIdentifier("mitm.certificate")
+        } footer: {
+            if let certificateError {
+                Text(certificateError)
             }
         }
     }
 
-    private var mitmSection: some View {
+    private var scopeSection: some View {
         Section {
-            Toggle("Enable MITM", isOn: $isEnabled)
-
-            Picker("Encrypted SNI", selection: $encryptedSNIPolicy) {
+            scopeRow("Domain Filter", action: .domains) {
+                if draft.domains.isEmpty {
+                    Text("All domains")
+                } else {
+                    Text(draft.domains.joined(separator: ", "))
+                }
+            }
+            .accessibilityIdentifier("mitm.domains")
+            scopeRow("Ports", action: .ports) {
+                if draft.ports.isEmpty {
+                    Text("No ports")
+                } else {
+                    Text(MitmProfileConfigYAML.formatPorts(draft.ports))
+                }
+            }
+            .accessibilityIdentifier("mitm.ports")
+            if missingEnabledPort {
+                MitmFieldError(message: MitmProfileConfigError.missingEnabledPort.localizedDescription)
+            }
+            Picker("Encrypted SNI", selection: $draft.encryptedSNIPolicy) {
                 ForEach(MitmProfileConfig.EncryptedSNIPolicy.allCases) { policy in
                     Text(policy.title).tag(policy)
                 }
             }
-            .pickerStyle(.menu)
+        } header: {
+            Text("Traffic Scope")
         } footer: {
             Text("Encrypted SNI controls connections where the TLS ClientHello hides the hostname.")
         }
     }
 
-    private var portsSection: some View {
-        Section {
-            ForEach(ports, id: \.self) { port in
-                Text(String(port))
+    private func scopeRow<Value: View>(
+        _ title: LocalizedStringKey,
+        action: Editor,
+        @ViewBuilder value: () -> Value
+    ) -> some View {
+        Button { editor = action } label: {
+            HStack {
+                Text(title).foregroundStyle(.primary)
+                Spacer()
+                value()
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .foregroundStyle(.secondary)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
             }
-            .onDelete { offsets in
-                ports.remove(atOffsets: offsets)
-            }
-            Button {
-                resetPortInput()
-                addPortError = nil
-                showAddPort = true
-            } label: {
-                Label("Add Port", systemImage: "plus.circle.fill")
-            }
-        } header: {
-            Text("Ports")
-        } footer: {
-            Text("MITM only runs for TCP destinations listed here. Add at least one port before enabling MITM.")
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
     }
 
-    private var domainsSection: some View {
-        Section {
-            ForEach(domains, id: \.self) { domain in
-                Text(domain)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            .onDelete { offsets in
-                domains.remove(atOffsets: offsets)
-            }
-            Button {
-                resetDomainInput()
-                addDomainError = nil
-                showAddDomain = true
-            } label: {
-                Label("Add Domain", systemImage: "plus.circle.fill")
-            }
-        } header: {
-            Text("Domain Filter")
-        } footer: {
-            Text("Leave empty to match every configured port.")
-        }
+    private var rulesReadOnly: Bool {
+        draft.unrepresentedRules > 0 || draft.rulesReadOnlyReason != nil
     }
 
     private var rulesSection: some View {
         Section {
-            ForEach(rules) { rule in
+            ForEach(Array(draft.rules.enumerated()), id: \.element.id) { index, rule in
                 Button {
-                    ruleEditor = RuleEditorState(mode: .edit(rule.id), rule: rule)
+                    if !editMode.isEditing { editor = .rule(rule) }
                 } label: {
-                    MitmRewriteRuleRow(rule: rule)
+                    MitmRewriteRuleRow(position: index + 1, rule: rule)
                 }
-                .foregroundStyle(.primary)
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("mitm.rule.\(index + 1)")
+                .disabled(rulesReadOnly)
+                .moveDisabled(rulesReadOnly)
+                .deleteDisabled(rulesReadOnly)
             }
-            .onDelete { offsets in
-                rules.remove(atOffsets: offsets)
-            }
-            Button {
-                ruleEditor = RuleEditorState(mode: .add, rule: MitmRewriteRule())
-            } label: {
-                Label("Add Rule", systemImage: "plus.circle.fill")
+            .onMove(perform: moveRules)
+            .onDelete(perform: deleteRules)
+
+            if !rulesReadOnly, !editMode.isEditing {
+                Button {
+                    editor = .rule(MitmRewriteRule())
+                } label: {
+                    Label("Add Rule", systemImage: "plus.circle")
+                }
+                .accessibilityIdentifier("mitm.addRule")
             }
         } header: {
-            Text("Rewrite Rules")
+            HStack {
+                Text("Rewrite Rules")
+                Spacer()
+                if draft.rules.count > 1, !rulesReadOnly {
+                    Button {
+                        withAnimation { editMode = editMode.isEditing ? .inactive : .active }
+                    } label: {
+                        if editMode.isEditing { Text("Done") } else { Text("Reorder") }
+                    }
+                    .textCase(nil)
+                    .accessibilityIdentifier("mitm.reorder")
+                }
+            }
         } footer: {
-            Text("Rules are evaluated in order. Save validates the whole profile with mihomo before writing.")
-        }
-    }
-
-    private var certificateSection: some View {
-        Section {
-            NavigationLink {
-                MitmCertificateSettingsView()
-            } label: {
-                Label("MITM Certificate", systemImage: "shield.lefthalf.filled")
+            if rulesReadOnly {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Edit this profile’s rules in the YAML editor.")
+                    if let reason = draft.rulesReadOnlyReason {
+                        Text(verbatim: reason)
+                    }
+                }
+            } else {
+                Text("Rules run in the listed order within each request or response phase.")
             }
         }
     }
 
-    @ToolbarContentBuilder
-    private var toolbarContent: some ToolbarContent {
-        FormSaveToolbar(
-            isWorking: isSaving,
-            canSave: canSave,
-            onCancel: { dismiss() },
-            onSave: { Task { await save() } }
-        )
+    private func moveRules(from offsets: IndexSet, to destination: Int) {
+        draft.rules.move(fromOffsets: offsets, toOffset: destination)
     }
 
-    private var currentConfig: MitmProfileConfig {
-        MitmProfileConfig(
-            isEnabled: isEnabled,
-            domains: domains,
-            ports: ports,
-            encryptedSNIPolicy: encryptedSNIPolicy,
-            rules: rules
-        )
+    private func deleteRules(at offsets: IndexSet) {
+        draft.rules.remove(atOffsets: offsets)
+        if draft.rules.count < 2 { editMode = .inactive }
     }
+
+    private var missingEnabledPort: Bool { draft.isEnabled && draft.ports.isEmpty }
 
     private var canSave: Bool {
-        guard !isLoading, !isSaving, let originalConfig else { return false }
-        return currentConfig != originalConfig
+        guard let originalConfig else { return false }
+        return !isSaving && !missingEnabledPort && draft != originalConfig
     }
 
-    private func apply(_ config: MitmProfileConfig) {
-        isEnabled = config.isEnabled
-        domains = config.domains
-        ports = config.ports
-        encryptedSNIPolicy = config.encryptedSNIPolicy
-        rules = config.rules
-        originalConfig = config
+    private func refreshCertificateStatus() async {
+        do {
+            let status = try await Task.detached(priority: .utility) {
+                try MitmCertificateInspector.status(createIfNeeded: false)
+            }.value
+            guard !Task.isCancelled else { return }
+            certificateStatus = status
+            certificateError = nil
+        } catch {
+            guard !Task.isCancelled else { return }
+            certificateStatus = nil
+            certificateError = error.localizedDescription
+        }
     }
 
     private func loadInitial() async {
-        guard isLoading else { return }
+        guard originalConfig == nil else { return }
+        loadError = nil
         do {
             let yaml = try await ProfileStore.readYAML(of: profile)
-            apply(MitmProfileConfigYAML.config(from: yaml))
+            let config = try await Task.detached(priority: .userInitiated) {
+                try MitmProfileConfigYAML.editableConfig(from: yaml)
+            }.value
+            guard !Task.isCancelled else { return }
+            draft = config
+            originalConfig = config
+            originalYAML = yaml
         } catch {
-            errorMessage = error.localizedDescription
+            loadError = error.localizedDescription
         }
-        isLoading = false
     }
 
-    @MainActor
     private func save() async {
-        guard canSave else { return }
+        guard canSave, let originalYAML else { return }
         isSaving = true
         defer { isSaving = false }
 
         do {
-            let config = currentConfig
             let latestYAML = try await ProfileStore.readYAML(of: profile)
-            let updatedYAML = try MitmProfileConfigYAML.replacingConfig(in: latestYAML, with: config)
-
-            try await store.updateContent(of: profile, yaml: updatedYAML)
-            originalConfig = config
+            let config = draft
+            let updated = try await Task.detached(priority: .userInitiated) {
+                try MitmProfileConfigYAML.replacingConfig(in: latestYAML, with: config, originalYAML: originalYAML)
+            }.value
+            try await store.updateContent(of: profile, yaml: updated, expectedYAML: latestYAML)
             dismiss()
         } catch {
-            errorMessage = error.localizedDescription
+            saveError = error.localizedDescription
         }
     }
+}
 
-    private func commitNewDomain() {
-        let trimmed = newDomainText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty {
-            scheduleAddDomainError(String(localized: "Domain cannot be empty."))
-            return
-        }
-        if domains.contains(trimmed) {
-            scheduleAddDomainError(String(localized: "Already in the list."))
-            return
-        }
-        domains.append(trimmed)
-        resetDomainInput()
-    }
+private struct MitmScopeEditor: View {
+    enum Field {
+        case domains, ports
 
-    private func commitNewPort() {
-        let trimmed = newPortText.trimmingCharacters(in: .whitespacesAndNewlines)
-        do {
-            let parsed = try MitmProfileConfigYAML.parsePortsText(trimmed)
-            guard let port = parsed.first, parsed.count == 1 else {
-                scheduleAddPortError(String(localized: "Enter one port."))
-                return
-            }
-            if ports.contains(port) {
-                scheduleAddPortError(String(localized: "Already in the list."))
-                return
-            }
-            ports.append(port)
-            ports.sort()
-            resetPortInput()
-        } catch {
-            scheduleAddPortError(error.localizedDescription)
-        }
-    }
-
-    private func scheduleAddDomainError(_ message: String) {
-        Task { @MainActor in
-            addDomainError = message
-            showAddDomain = true
-        }
-    }
-
-    private func scheduleAddPortError(_ message: String) {
-        Task { @MainActor in
-            addPortError = message
-            showAddPort = true
-        }
-    }
-
-    private func resetDomainInput() {
-        newDomainText = ""
-    }
-
-    private func resetPortInput() {
-        newPortText = ""
-    }
-
-    private func commitRule(_ rule: MitmRewriteRule, mode: RuleEditorState.Mode) {
-        switch mode {
-        case .add:
-            rules.append(rule)
-        case let .edit(id):
-            if let index = rules.firstIndex(where: { $0.id == id }) {
-                rules[index] = rule
+        var title: LocalizedStringKey {
+            switch self {
+            case .domains: "Domain Filter"
+            case .ports: "Ports"
             }
         }
-        ruleEditor = nil
+    }
+
+    @Environment(\.dismiss) private var dismiss
+    let field: Field
+    @Binding var config: MitmProfileConfig
+    @State private var input: String
+
+    init(field: Field, config: Binding<MitmProfileConfig>) {
+        self.field = field
+        _config = config
+        switch field {
+        case .domains: _input = State(initialValue: MitmProfileConfigYAML.formatDomains(config.wrappedValue.domains))
+        case .ports: _input = State(initialValue: MitmProfileConfigYAML.formatPorts(config.wrappedValue.ports))
+        }
+    }
+
+    var body: some View {
+        // Keep invalid text in the sheet until the user fixes it or cancels.
+        let ports = Result { try MitmProfileConfigYAML.parsePortsText(field == .ports ? input : "") }
+        let error = validationError(for: ports)
+        Form {
+            Section {
+                TextEditor(text: $input)
+                    .font(.body.monospaced())
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .frame(minHeight: 120)
+                    .accessibilityLabel(Text(field.title))
+                    .accessibilityIdentifier("mitm.scope.input")
+                if let error {
+                    MitmFieldError(message: error)
+                        .accessibilityIdentifier("mitm.scope.error")
+                }
+            } footer: {
+                switch field {
+                case .domains:
+                    Text("Enter one domain expression per line. Use +.example.com to include subdomains. Leave empty to match all domains.")
+                case .ports:
+                    Text("Enter TCP ports from 1 to 65535, separated by commas, spaces or new lines.")
+                }
+            }
+        }
+        .proxyCatForm()
+        .navigationTitle(field.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel") { dismiss() }
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") {
+                    switch field {
+                    case .domains:
+                        config.domains = MitmProfileConfigYAML.parseDomainsText(input)
+                    case .ports:
+                        guard case let .success(values) = ports else { return }
+                        config.ports = values
+                    }
+                    dismiss()
+                }
+                .disabled(error != nil)
+            }
+        }
+    }
+
+    private func validationError(for ports: Result<[UInt16], Error>) -> String? {
+        guard field == .ports else { return nil }
+        switch ports {
+        case let .success(values):
+            return config.isEnabled && values.isEmpty ? MitmProfileConfigError.missingEnabledPort.localizedDescription : nil
+        case let .failure(error):
+            return error.localizedDescription
+        }
     }
 }

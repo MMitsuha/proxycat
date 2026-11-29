@@ -693,6 +693,17 @@
         }
       }
     },
+    "All domains" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有域名"
+          }
+        }
+      }
+    },
     "Already in the list." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2793,6 +2804,17 @@
         }
       }
     },
+    "Edit this profile’s rules in the YAML editor." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在 YAML 编辑器中编辑此配置的规则。"
+          }
+        }
+      }
+    },
     "Enable MITM" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2908,6 +2930,17 @@
         }
       }
     },
+    "Enter one domain expression per line. Use +.example.com to include subdomains. Leave empty to match all domains." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每行输入一个域名表达式。使用 +.example.com 可同时匹配子域名。留空则匹配所有域名。"
+          }
+        }
+      }
+    },
     "Enter one port." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2927,6 +2960,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请输入一个端口。"
+          }
+        }
+      }
+    },
+    "Enter TCP ports from 1 to 65535, separated by commas, spaces or new lines." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入 1 到 65535 之间的 TCP 端口，用逗号、空格或换行分隔。"
           }
         }
       }
@@ -3836,6 +3880,17 @@
         }
       }
     },
+    "Leave empty to match each header line." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "留空则匹配每一行标头。"
+          }
+        }
+      }
+    },
     "Leave empty to match every configured port." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3855,6 +3910,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "留空则匹配所有已配置端口。"
+          }
+        }
+      }
+    },
+    "Leave empty to match the entire body." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "留空则匹配整个正文。"
           }
         }
       }
@@ -4824,6 +4890,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "没有匹配的节点"
+          }
+        }
+      }
+    },
+    "No ports" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未设置端口"
           }
         }
       }
@@ -6099,6 +6176,17 @@
         }
       }
     },
+    "Reorder" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "调整顺序"
+          }
+        }
+      }
+    },
     "Replacement" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6650,6 +6738,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "规则会按顺序评估。保存时会先用 mihomo 验证整个配置，再写入文件。"
+          }
+        }
+      }
+    },
+    "Rules run in the listed order within each request or response phase." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请求阶段和响应阶段分别按列表顺序执行各自的规则。"
           }
         }
       }
@@ -7644,6 +7743,17 @@
         }
       }
     },
+    "The profile changed while saving. Try saving again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存时配置已发生更改。请重新保存。"
+          }
+        }
+      }
+    },
     "The token is hidden. Copy Link opens the editor with the token included, or copy the token and paste it into the page." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7895,6 +8005,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "流量"
+          }
+        }
+      }
+    },
+    "Traffic Scope" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "流量范围"
           }
         }
       }

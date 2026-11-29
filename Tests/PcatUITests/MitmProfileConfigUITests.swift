@@ -1,0 +1,121 @@
+import XCTest
+
+@MainActor
+final class MitmProfileConfigUITests: XCTestCase {
+    func testBatchPortsAndRuleOrderSurviveReopening() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+
+        let profiles = app.tabBars.buttons["Profiles"]
+        XCTAssertTrue(profiles.waitForExistence(timeout: 15))
+        profiles.tap()
+        let name = "MITM UI " + UUID().uuidString.prefix(8)
+        let row = createProfile(named: name, in: app)
+
+        addTeardownBlock { @MainActor in
+            // Relaunching also closes either editor if an assertion failed mid-edit.
+            app.terminate()
+            app.launch()
+            profiles.tap()
+            XCTAssertTrue(row.waitForExistence(timeout: 5))
+            row.swipeLeft()
+            app.buttons["Delete"].tap()
+            XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+        }
+
+        openConfig(for: row, in: app)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "MITM profile settings"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        let ports = app.buttons["mitm.ports"]
+        let input = app.textViews["mitm.scope.input"]
+        let portsBar = app.navigationBars["Ports"]
+        let done = portsBar.buttons["Done"]
+        ports.tap()
+        replaceText(in: input, with: "443, 70000")
+        let error = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "70000")).firstMatch
+        XCTAssertTrue(error.waitForExistence(timeout: 5))
+        XCTAssertFalse(done.isEnabled)
+
+        replaceText(in: input, with: "443, 8443\n9443")
+        XCTAssertTrue(error.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(done.isEnabled)
+        done.tap()
+
+        let order = app.buttons["mitm.reorder"]
+        let first = app.buttons["mitm.rule.1"]
+        let second = app.buttons["mitm.rule.2"]
+        scrollTo(second, in: app)
+        XCTAssertTrue(first.label.contains("first-path"))
+        XCTAssertTrue(second.label.contains("second-path"))
+        order.tap()
+
+        let handles = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Reorder"))
+        XCTAssertEqual(handles.count, 2)
+        handles.element(boundBy: 1).press(forDuration: 0.5, thenDragTo: handles.element(boundBy: 0))
+        order.tap()
+        XCTAssertTrue(first.label.contains("second-path"))
+        app.navigationBars.buttons["Save"].tap()
+
+        openConfig(for: row, in: app)
+        ports.tap()
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        let saved = try XCTUnwrap(input.value as? String)
+        XCTAssertEqual(saved.split { $0 == "," || $0.isWhitespace }.map(String.init), ["443", "8443", "9443"])
+        portsBar.buttons["Cancel"].tap()
+        scrollTo(second, in: app)
+        XCTAssertTrue(first.label.contains("second-path"))
+        XCTAssertTrue(second.label.contains("first-path"))
+    }
+
+    private func createProfile(named name: String, in app: XCUIApplication) -> XCUIElement {
+        app.navigationBars.buttons["Add"].tap()
+        app.buttons["New / Paste YAML"].tap()
+        replaceText(in: app.textFields["profileEditor.name"], with: name)
+        let yaml = """
+        mode: rule
+        mitm:
+          enable: false
+          ports: [443]
+          rules:
+            - url: first-path
+              action: reject
+            - url: second-path
+              action: reject
+        """
+        replaceText(in: app.textViews["profileEditor.yaml"], with: yaml)
+        app.navigationBars.buttons["Save"].tap()
+
+        // The unique name selects only this test's profile, even after a relaunch.
+        let row = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH 'profile.row.' AND label CONTAINS %@", name)
+        ).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 15))
+        return row
+    }
+
+    private func openConfig(for row: XCUIElement, in app: XCUIApplication) {
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.swipeRight()
+        app.buttons["MITM"].tap()
+        XCTAssertTrue(app.buttons["mitm.ports"].waitForExistence(timeout: 10))
+    }
+
+    private func replaceText(in field: XCUIElement, with value: String) {
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeKey("a", modifierFlags: .command)
+        field.typeText(value)
+    }
+
+    private func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<5 {
+            if element.exists && element.isHittable { return }
+            app.swipeUp()
+        }
+        XCTAssertTrue(element.isHittable)
+    }
+}

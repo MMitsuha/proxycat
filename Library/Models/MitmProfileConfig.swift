@@ -1,7 +1,7 @@
 import Foundation
 
 public struct MitmProfileConfig: Equatable, Sendable {
-    public enum EncryptedSNIPolicy: String, CaseIterable, Identifiable, Sendable {
+    public enum EncryptedSNIPolicy: String, CaseIterable, Identifiable, Codable, Sendable {
         case skip
         case mitm
         case reject
@@ -13,6 +13,8 @@ public struct MitmProfileConfig: Equatable, Sendable {
     public var domains: [String]
     public var ports: [UInt16]
     public var encryptedSNIPolicy: EncryptedSNIPolicy
+    public internal(set) var rulesReadOnlyReason: String?
+    public internal(set) var unrepresentedRules = 0
     public var rules: [MitmRewriteRule]
 
     public init(
@@ -47,7 +49,7 @@ public struct MitmProfileConfig: Equatable, Sendable {
 }
 
 public struct MitmRewriteRule: Identifiable, Sendable {
-    public enum Action: String, CaseIterable, Identifiable, Sendable {
+    public enum Action: String, CaseIterable, Identifiable, Codable, Sendable {
         case reject
         case reject200 = "reject-200"
         case rejectImg = "reject-img"

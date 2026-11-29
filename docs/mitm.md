@@ -9,6 +9,12 @@ If `mitm.domain` is configured, mihomo also prefilters the connection by TLS SNI
 
 UDP traffic, inner MITM upstream legs, traffic on unlisted ports, and traffic outside the configured domain filter bypass MITM.
 
+## Editing a profile on iOS
+
+In Profiles, swipe right on a profile and tap **MITM**. The first section shows the profile switch and the local certificate trust status. Open **Domain Filter** to paste one domain expression per line, or **Ports** to paste a comma-, space-, or newline-separated list. Tap **Reorder** and drag a rule to change its priority within its request or response phase.
+
+The rule editor checks URL and replacement match patterns with mihomo. Save updates the edited fields in the latest profile and validates the complete configuration. If another editor changed the same field, reopen the profile to review the latest value. Profiles that use extra rule fields, shared YAML anchors, or other syntax the form cannot safely rewrite can be edited in the profile’s YAML editor.
+
 ## Certificate Setup
 
 HTTPS rewriting requires iOS to trust ProxyCat's local MITM root CA.

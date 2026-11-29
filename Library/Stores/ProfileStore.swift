@@ -134,10 +134,10 @@ public final class ProfileStore {
     /// The YAML write itself runs on a detached task: profile YAMLs can
     /// be 100KB–1MB for large rule sets, and a synchronous write on the
     /// MainActor would visibly hitch the editor's save action.
-    public func updateContent(of profile: Profile, yaml: String, name: String? = nil) async throws {
+    public func updateContent(of profile: Profile, yaml: String, name: String? = nil, expectedYAML: String? = nil) async throws {
         let generation = restoreGeneration
         let validated = try await Self.validateYAML(yaml)
-        try await saveContent(validated, of: profile, name: name, generation: generation)
+        try await saveContent(validated, of: profile, name: name, generation: generation, expectedYAML: expectedYAML)
     }
 
     public func updateContent(of profile: Profile, validatedYAML: ValidatedProfileYAML, name: String? = nil) async throws {
@@ -146,13 +146,16 @@ public final class ProfileStore {
 
     private func saveContent(
         _ yaml: ValidatedProfileYAML, of profile: Profile, name: String?, generation: Int,
-        skipUnchanged: Bool = false
+        skipUnchanged: Bool = false, expectedYAML: String? = nil
     ) async throws {
         let before = try profiles[currentIndex(for: profile, generation: generation)]
         let destination = directory.appendingPathComponent(profile.fileName)
         var item = StagedItem()
         let staging = item.url
         let changed = try await Task.detached(priority: .userInitiated) {
+            if let expectedYAML, try !Data(contentsOf: destination).elementsEqual(expectedYAML.utf8) {
+                throw ProfileError.contentChanged
+            }
             if skipUnchanged, let existing = try? Data(contentsOf: destination), existing.elementsEqual(yaml.content.utf8) {
                 return false
             }
@@ -161,7 +164,10 @@ public final class ProfileStore {
         }.value
         defer { item.cleanUp() }
         let index = try currentIndex(for: profile, generation: generation)
-        guard profiles[index] == before else { throw CancellationError() }
+        guard profiles[index] == before else {
+            if expectedYAML != nil { throw ProfileError.contentChanged }
+            throw CancellationError()
+        }
         var updated = profiles
         updated[index].lastUpdated = .now
         if let name, !name.isEmpty { updated[index].name = name }
