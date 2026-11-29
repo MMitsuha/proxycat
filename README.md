@@ -25,12 +25,17 @@
 
 ## 截图
 
-截图使用简体中文界面。
+截图使用简体中文界面。连接列表与详情中的地址和流量为示例数据。
 
 | Dashboard | Profiles | Statistics | Settings |
 |:---:|:---:|:---:|:---:|
 | <img src="assets/dashboard.png" width="200" alt="Dashboard"> | <img src="assets/profiles.png" width="200" alt="Profiles"> | <img src="assets/statistics.png" width="200" alt="Statistics"> | <img src="assets/settings.png" width="200" alt="Settings"> |
 | 状态 / 流量 / 内存预算 / 活动连接 | 配置列表与 active 标记 | 7 / 14 / 30 天上下行统计 | 隐私 / 日志 / 存储 / MITM / 高级 |
+
+| 连接列表 | 连接详情 | 配置导入 |
+|:---:|:---:|:---:|
+| <img src="assets/connections.png" width="200" alt="连接列表"> | <img src="assets/connection-detail.png" width="200" alt="连接详情"> | <img src="assets/profile-import.png" width="200" alt="配置导入菜单"> |
+| 搜索 / 排序 / 实时速率 | 上传与下载 / 路由 / 目标 | 导入 YAML / 从 URL 下载 / 粘贴 YAML |
 
 | Profile Editor | MITM Config | Saved Logs | Auto Connect |
 |:---:|:---:|:---:|:---:|
