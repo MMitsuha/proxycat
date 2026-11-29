@@ -2,12 +2,16 @@ import Foundation
 
 // MARK: - Models (mirror mihomo's REST shapes; see hub/route/proxies.go)
 
-public struct ProxyDelayPoint: Codable, Hashable {
+public struct ProxyDelayPoint: Codable, Hashable, Sendable {
     public let time: String
     public let delay: Int
 }
 
-public struct Proxy: Codable, Hashable {
+public struct ProxyHealth: Codable, Hashable, Sendable {
+    public let history: [ProxyDelayPoint]?
+}
+
+public struct Proxy: Codable, Hashable, Sendable {
     public let name: String
     /// "Selector", "URLTest", "Direct", "Reject", "Fallback", "LoadBalance", ...
     public let type: String
@@ -16,6 +20,8 @@ public struct Proxy: Codable, Hashable {
     /// Child names (groups only).
     public let all: [String]?
     public let history: [ProxyDelayPoint]
+    public let extra: [String: ProxyHealth]?
+    public let fixed: String?
     public let testUrl: String?
     /// HTTP status range string (e.g. "200" or "200-299"). Optional — only
     /// URLTest/Fallback/LoadBalance emit it; Selector and leaf nodes don't.
@@ -26,15 +32,9 @@ public struct Proxy: Codable, Hashable {
     public let xudp: Bool?
     public let tfo: Bool?
 
-    /// Last delay sample, or nil if untested. 0 in the JSON means "test failed"
-    /// — surfaced as `nil` so the UI shows it as unknown rather than "0 ms".
-    public var latestDelay: Int? {
-        guard let last = history.last, last.delay > 0 else { return nil }
-        return last.delay
-    }
-
     public var isGroup: Bool { all?.isEmpty == false }
     public var isSelector: Bool { type == "Selector" }
+    public var isPinned: Bool { isSelectable && !isSelector && fixed?.isEmpty == false }
 
     /// Whether `PUT /proxies/{name}` will accept a manual selection. Mirrors
     /// the backend's `outboundgroup.SelectAble` set (Selector, URLTest,
@@ -46,6 +46,22 @@ public struct Proxy: Codable, Hashable {
 
 public struct ProxiesResponse: Codable {
     public let proxies: [String: Proxy]
+}
+
+public struct ProxyProvider: Decodable, Sendable {
+    public let name: String
+    public let vehicleType: String
+    public let proxies: [Proxy]?
+    public let testUrl: String?
+    public let expectedStatus: String?
+    public let timeout: Int?
+    public let updatedAt: Date?
+
+    public var nodes: [Proxy] { proxies ?? [] }
+}
+
+private struct ProxyProvidersResponse: Decodable {
+    let providers: [String: ProxyProvider]
 }
 
 public struct DelayResponse: Codable {
@@ -121,8 +137,17 @@ public struct MihomoController: @unchecked Sendable {
         }
     }
 
+    @MainActor
+    public func proxyProviders() async throws(MihomoControllerError) -> [String: ProxyProvider] {
+        let data = try await perform(method: "GET", path: "/providers/proxies", timeout: 5)
+        do {
+            return try connectionsDecoder.decode(ProxyProvidersResponse.self, from: data).providers
+        } catch {
+            throw MihomoControllerError.decoding(error)
+        }
+    }
+
     /// `PUT /proxies/{group}` body `{"name": <node>}`. 204 on success.
-    /// 400 if the group is not a Selector (URLTest/Fallback/LoadBalance).
     @MainActor
     public func select(group: String, name: String) async throws(MihomoControllerError) {
         let body: Data
@@ -139,6 +164,42 @@ public struct MihomoController: @unchecked Sendable {
             body: body,
             timeout: 5
         )
+    }
+
+    @MainActor
+    public func unpin(group: String) async throws(MihomoControllerError) {
+        let path = Self.makePath("proxies/\(Self.percentEncodeSegment(group))")
+        _ = try await perform(method: "DELETE", path: path, timeout: 5)
+    }
+
+    @MainActor
+    public func proxyDelay(
+        name: String,
+        provider: String? = nil,
+        url: String,
+        timeoutMs: Int,
+        expectedStatus: String? = nil
+    ) async throws(MihomoControllerError) -> Int {
+        let node = Self.percentEncodeSegment(name)
+        let route = provider.map { "providers/proxies/\(Self.percentEncodeSegment($0))/\(node)/healthcheck" }
+            ?? "proxies/\(node)/delay"
+        let path = Self.makePath(
+            route, queryItems: Self.delayQuery(url: url, timeout: timeoutMs, expected: expectedStatus)
+        )
+        let data = try await perform(
+            method: "GET", path: path, timeout: max(20, TimeInterval(timeoutMs) / 1000 + 10)
+        )
+        do {
+            return try decoder.decode(DelayResponse.self, from: data).delay
+        } catch {
+            throw MihomoControllerError.decoding(error)
+        }
+    }
+
+    @MainActor
+    public func updateProxyProvider(name: String) async throws(MihomoControllerError) {
+        let path = Self.makePath("providers/proxies/\(Self.percentEncodeSegment(name))")
+        _ = try await perform(method: "PUT", path: path, timeout: 30)
     }
 
     /// `GET /group/{name}/delay?url=&timeout=&expected=` → `{ name: delay }`
@@ -161,21 +222,11 @@ public struct MihomoController: @unchecked Sendable {
             resolvedURL = Self.defaultTestURL
         }
         let resolvedTimeout = timeoutMs ?? Self.defaultTimeoutMs
-        var queryItems = [
-            URLQueryItem(name: "url", value: resolvedURL),
-            URLQueryItem(name: "timeout", value: String(resolvedTimeout)),
-        ]
-        if let expectedStatus, !expectedStatus.isEmpty {
-            queryItems.append(URLQueryItem(name: "expected", value: expectedStatus))
-        }
         let path = Self.makePath(
             "group/\(Self.percentEncodeSegment(name))/delay",
-            queryItems: queryItems
+            queryItems: Self.delayQuery(url: resolvedURL, timeout: resolvedTimeout, expected: expectedStatus)
         )
-        // Give the request a hair more time than the per-node timeout
-        // because the server runs them concurrently and still needs to
-        // serialize the result.
-        let timeout = TimeInterval(resolvedTimeout) / 1000 + 2
+        let timeout = max(30, TimeInterval(resolvedTimeout) / 500 + 10)
         let data = try await perform(method: "GET", path: path, timeout: timeout)
         do {
             return try decoder.decode([String: Int].self, from: data)
@@ -216,6 +267,17 @@ public struct MihomoController: @unchecked Sendable {
     }
 
     // MARK: - Path helpers
+
+    private static func delayQuery(url: String, timeout: Int, expected: String?) -> [URLQueryItem] {
+        var items = [
+            URLQueryItem(name: "url", value: url),
+            URLQueryItem(name: "timeout", value: String(timeout)),
+        ]
+        if let expected, !expected.isEmpty {
+            items.append(URLQueryItem(name: "expected", value: expected))
+        }
+        return items
+    }
 
     /// Builds a `/path[?query]` string for the HTTP request-target.
     /// Caller is responsible for percent-encoding any path segment that

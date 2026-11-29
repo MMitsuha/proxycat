@@ -3,121 +3,196 @@ import SwiftUI
 
 public struct ProxiesView: View {
     @Environment(ExtensionProfile.self) private var profile
+    @Environment(\.scenePhase) private var scenePhase
     @State private var store: ProxiesStore
+    @State private var tab = ProxyTab.groups
+    @AppStorage("io.proxycat.proxies.search") private var search = ""
+    @AppStorage("io.proxycat.proxies.sortOrder") private var order = ProxySortOrder.qualityDescending
+    @AppStorage("io.proxycat.proxies.hideUnavailable") private var hideUnavailable = false
+    @AppStorage("io.proxycat.proxies.showCards") private var showCards = true
+    @AppStorage(ProxiesStore.autoCloseKey) private var autoCloseConnections = true
 
     public init(transport: any ControllerTransport) {
         _store = State(initialValue: ProxiesStore(transport: transport))
-    }
-
-    private var isReady: Bool {
-        profile.isConnected
-    }
-
-    private func syncIfReady() async {
-        if isReady {
-            await store.refresh()
-        } else {
-            store.reset()
-        }
     }
 
     public var body: some View {
         Group {
             if !profile.isConnected {
                 ContentUnavailableView(
-                    localizedTitle: "Connect first to manage proxies",
-                    systemImage: "powerplug.portrait"
+                    localizedTitle: "Connect first to manage proxies", systemImage: "powerplug.portrait"
                 )
+            } else if store.hasLoaded {
+                proxyBrowser
+            } else if let error = store.loadError {
+                ProxyCatLoadFailureView(message: error) { Task { await store.refresh() } }
             } else {
-                content
+                ProxyCatLoadingView()
             }
         }
+        .background(ProxyCatUI.pageBackground.ignoresSafeArea())
         .navigationTitle("Proxies")
         .navigationBarTitleDisplayMode(.inline)
-        .task { await syncIfReady() }
-        // The view stays mounted across tunnel toggles (TabView keeps
-        // tabs alive). Without this the cached `store.groups` would
-        // persist after a disconnect, and a tap on reconnect would
-        // briefly fire actions against the previous controller state.
-        // The "Disable Web Controller" toggle no longer affects this
-        // view — the native controller dials a sibling Unix socket
-        // that's always bound while the tunnel is up.
-        .onChange(of: profile.isConnected) { _, _ in Task { await syncIfReady() } }
-        // The empty-state ContentUnavailableView already covers the
-        // first-load failure, but once `groups` has data, refresh /
-        // select / testGroup failures only update `loadError` — which
-        // would otherwise be invisible. Surface those as an alert so a
-        // tap that fails doesn't read as "tap did nothing".
+        .task(id: profile.isConnected) {
+            if profile.isConnected {
+                await store.refresh()
+            } else {
+                store.reset()
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, profile.isConnected { Task { await store.refresh() } }
+        }
         .errorAlert(
             Binding(
-                get: { store.groups.isEmpty ? nil : store.loadError },
-                set: { newValue in if newValue == nil { store.clearLoadError() } }
+                get: { store.hasLoaded ? store.loadError : nil },
+                set: { if $0 == nil { store.clearLoadError() } }
             ),
             title: "Action failed"
         )
     }
 
-    @ViewBuilder
-    private var content: some View {
-        if let err = store.loadError, store.groups.isEmpty {
-            ProxyCatLoadFailureView(message: err) {
-                Task { await store.refresh() }
-            }
-        } else if store.groups.isEmpty {
-            ProxyCatLoadingView()
-        } else {
-            List {
-                ForEach(store.groups, id: \.name) { group in
-                    Section {
-                        if !store.isCollapsed(group.name) {
-                            // Stable per-position id keeps row identity tied
-                            // to the slot rather than the proxy name. Names
-                            // within a group are unique today, but the
-                            // offset-based id is robust against future relay
-                            // groups that may surface the same name twice
-                            // and avoids row recreation when only the
-                            // selected node changes.
-                            let entries = Array((group.all ?? []).enumerated())
-                            ForEach(entries, id: \.offset) { _, name in
-                                ProxyRow(
-                                    name: name,
-                                    node: store.nodeMap[name],
-                                    isSelected: group.now == name,
-                                    isInteractive: group.isSelectable,
-                                    isPending: store.isSelecting(group: group.name, node: name),
-                                    onTap: {
-                                        Task { await store.select(group: group, name: name) }
-                                    }
+    private var proxyBrowser: some View {
+        VStack(spacing: 0) {
+            controls
+            Divider()
+            ScrollViewReader { scroll in
+                ScrollView {
+                    LazyVStack(spacing: 12) {
+                        switch tab {
+                        case .groups:
+                            if store.groups.isEmpty {
+                                ContentUnavailableView(localizedTitle: "No proxy groups", systemImage: "point.3.connected.trianglepath.dotted")
+                            }
+                            ForEach(store.groups, id: \.name) { group in
+                                ProxyGroupCard(
+                                    group: group, store: store, search: search, order: order,
+                                    hideUnavailable: hideUnavailable, showCards: showCards, scroll: scroll
+                                )
+                            }
+                        case .providers:
+                            if store.providers.isEmpty {
+                                ContentUnavailableView(localizedTitle: "No proxy providers", systemImage: "tray")
+                            }
+                            ForEach(store.providers, id: \.name) { provider in
+                                ProxyProviderCard(
+                                    provider: provider, store: store, search: search, order: order, showCards: showCards
                                 )
                             }
                         }
-                    } header: {
-                        ProxyGroupHeader(
-                            group: group,
-                            isCollapsed: store.isCollapsed(group.name),
-                            isTesting: store.groupTesting.contains(group.name),
-                            onToggle: { withAnimation { store.toggleCollapsed(group.name) } },
-                            onTest: { Task { await store.testGroup(group) } }
-                        )
                     }
+                    .padding(.horizontal, ProxyCatUI.pageHorizontalPadding)
+                    .padding(.vertical, 12)
                 }
+                .id(tab)
+                .accessibilityIdentifier("proxies.list")
+                .scrollDismissesKeyboard(.interactively)
+                .refreshable { await store.refresh() }
             }
-            .listStyle(.insetGrouped)
-            .accessibilityIdentifier("proxies.list")
-            .refreshable { await store.refresh() }
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        Task { await store.refresh() }
-                    } label: {
+        }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    Task { await store.refresh() }
+                } label: {
+                    if store.isRefreshing {
+                        ProgressView().controlSize(.small)
+                    } else {
                         Image(systemName: "arrow.clockwise")
                     }
-                    .disabled(store.isRefreshing)
-                    .accessibilityLabel(Text("Refresh"))
-                    .accessibilityIdentifier("proxies.refresh")
                 }
+                .disabled(store.isRefreshing)
+                .accessibilityLabel(Text("Refresh"))
+                .accessibilityIdentifier("proxies.refresh")
             }
         }
     }
 
+    private var controls: some View {
+        VStack(spacing: 10) {
+            Picker("Proxies", selection: $tab) {
+                Text("Groups (\(store.groups.count))").tag(ProxyTab.groups)
+                Text("Providers (\(store.providers.count))").tag(ProxyTab.providers)
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("proxies.tabs")
+
+            HStack(spacing: 8) {
+                ProxySearchField(text: $search, prompt: "Filter nodes by name")
+                    .accessibilityIdentifier("proxies.search")
+
+                ProxyIconButton(
+                    title: tab == .groups ? "Test all groups" : "Test all providers",
+                    symbol: "stopwatch", isBusy: store.isBatchTesting
+                ) {
+                    let providers = tab == .providers
+                    Task { await store.testAll(providers: providers) }
+                }
+                .disabled(tab == .groups ? store.groups.isEmpty : store.providers.isEmpty)
+
+                options
+            }
+        }
+        .padding(.horizontal, ProxyCatUI.pageHorizontalPadding)
+        .padding(.vertical, 10)
+        .background(ProxyCatUI.pageBackground)
+    }
+
+    private var options: some View {
+        Menu {
+            Picker("Sort nodes", selection: $order) {
+                ForEach(ProxySortOrder.allCases, id: \.self) { order in
+                    Text(order.title).tag(order)
+                }
+            }
+            Picker("Node layout", selection: $showCards) {
+                Label("Cards", systemImage: "square.grid.2x2").tag(true)
+                Label("List", systemImage: "list.bullet").tag(false)
+            }
+            if tab == .groups {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) { store.toggleAllGroups() }
+                } label: {
+                    if store.groups.contains(where: { store.isExpanded($0.name) }) {
+                        Label("Collapse all", systemImage: "chevron.up.2")
+                    } else {
+                        Label("Expand all", systemImage: "chevron.down.2")
+                    }
+                }
+                .disabled(store.groups.isEmpty)
+                Toggle("Hide unavailable nodes", isOn: $hideUnavailable)
+                Toggle("Close connections on switch", isOn: $autoCloseConnections)
+            } else {
+                Button {
+                    Task { await store.updateAllProviders() }
+                } label: {
+                    Label("Update all providers", systemImage: "arrow.clockwise")
+                }
+                .disabled(store.isBatchUpdating || store.providers.isEmpty)
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .proxyIconStyle()
+        }
+        .accessibilityLabel(Text("Proxy options"))
+        .accessibilityIdentifier("proxies.options")
+    }
+}
+
+private enum ProxyTab: Hashable {
+    case groups, providers
+}
+
+private extension ProxySortOrder {
+    var title: LocalizedStringKey {
+        switch self {
+        case .configuration: "Configuration order"
+        case .latencyAscending: "Lowest latency first"
+        case .latencyDescending: "Highest latency first"
+        case .qualityAscending: "Lowest quality first"
+        case .qualityDescending: "Highest quality first"
+        case .nameAscending: "Name A–Z"
+        case .nameDescending: "Name Z–A"
+        }
+    }
 }

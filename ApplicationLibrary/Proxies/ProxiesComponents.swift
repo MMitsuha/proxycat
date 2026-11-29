@@ -1,128 +1,339 @@
 import Library
 import SwiftUI
 
-// MARK: - Group header
-
-struct ProxyGroupHeader: View {
+struct ProxyGroupCard: View {
     let group: Proxy
-    let isCollapsed: Bool
+    let store: ProxiesStore
+    let search: String
+    let order: ProxySortOrder
+    let hideUnavailable: Bool
+    let showCards: Bool
+    let scroll: ScrollViewProxy
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ProxyCollectionCard(
+            name: group.name, type: group.type, count: store.memberCount(in: group),
+            summary: store.selectedLeaf(of: group), isExpanded: store.isExpanded(group.name),
+            toggle: { store.toggleExpanded(group.name) }
+        ) {
+            if group.isPinned {
+                ProxyIconButton(
+                    title: "Restore automatic selection", symbol: "pin.slash",
+                    isBusy: store.isChangingRouting(in: group.name)
+                ) {
+                    Task { await store.unpin(group) }
+                }
+                .disabled(store.groupTesting.contains(group.name))
+            }
+            ProxyIconButton(
+                title: "Test group latency", symbol: "stopwatch",
+                isBusy: store.groupTesting.contains(group.name)
+            ) {
+                Task { await store.testGroup(group) }
+            }
+            .disabled(store.isChangingRouting(in: group.name))
+            .accessibilityIdentifier("proxies.test.\(group.name)")
+        } content: {
+            let members = store.members(
+                in: group, search: search, groupSearch: store.groupSearch(group.name),
+                order: order, hideUnavailable: hideUnavailable
+            )
+            HStack(spacing: 8) {
+                ProxySearchField(
+                    text: Binding(get: { store.groupSearch(group.name) }, set: { store.setGroupSearch($0, in: group.name) }),
+                    prompt: "Filter this group"
+                )
+                if let selected = group.now, members.contains(where: { $0.name == selected }) {
+                    ProxyIconButton(title: "Jump to selected node", symbol: "scope") {
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
+                            scroll.scrollTo(ProxyMemberLocation(group: group.name, node: selected), anchor: .center)
+                        }
+                    }
+                }
+            }
+            ProxyMemberGrid(isCardLayout: showCards, isEmpty: members.isEmpty) {
+                ForEach(members) { member in
+                    ProxyMemberCard(
+                        member: member, url: store.testURL(for: group), isSelected: group.now == member.name,
+                        isTesting: store.isTesting(member.name, in: group),
+                        isChangingRouting: store.isChangingRouting(in: group.name) || store.groupTesting.contains(group.name),
+                        onSelect: group.isSelectable ? { Task { await store.select(group: group, name: member.name) } } : nil,
+                        onTest: { Task { await store.testNode(member.name, in: group) } }
+                    )
+                    .id(ProxyMemberLocation(group: group.name, node: member.name))
+                }
+            }
+        }
+    }
+}
+
+struct ProxyProviderCard: View {
+    let provider: ProxyProvider
+    let store: ProxiesStore
+    let search: String
+    let order: ProxySortOrder
+    let showCards: Bool
+
+    var body: some View {
+        ProxyCollectionCard(
+            name: provider.name, type: provider.vehicleType, count: provider.nodes.count,
+            summary: provider.updatedAt?.formatted(date: .abbreviated, time: .shortened),
+            isExpanded: store.isExpanded(provider.name, provider: true),
+            toggle: { store.toggleExpanded(provider.name, provider: true) }
+        ) {
+            ProxyIconButton(
+                title: "Update proxy provider", symbol: "arrow.clockwise",
+                isBusy: store.providerUpdating.contains(provider.name)
+            ) {
+                Task { await store.updateProvider(provider) }
+            }
+            .disabled(store.isBatchUpdating)
+            ProxyIconButton(
+                title: "Test provider latency", symbol: "stopwatch",
+                isBusy: store.providerTesting.contains(provider.name)
+            ) {
+                Task { await store.testProvider(provider) }
+            }
+            .disabled(provider.nodes.isEmpty)
+        } content: {
+            let members = store.members(in: provider, search: search, order: order)
+            ProxyMemberGrid(isCardLayout: showCards, isEmpty: members.isEmpty) {
+                ForEach(members) { member in
+                    ProxyMemberCard(
+                        member: member, url: store.testURL(for: provider), isSelected: false,
+                        isTesting: store.isTesting(member.name, in: provider), isChangingRouting: false,
+                        onSelect: nil, onTest: { Task { await store.testNode(member.name, in: provider) } }
+                    )
+                }
+            }
+        }
+    }
+}
+
+private struct ProxyMemberLocation: Hashable {
+    let group: String
+    let node: String
+}
+
+private struct ProxyCollectionCard<Actions: View, Content: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    let name: String
+    let type: String
+    let count: Int
+    let summary: String?
+    let isExpanded: Bool
+    let toggle: () -> Void
+    @ViewBuilder let actions: () -> Actions
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2), toggle)
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(name)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(2)
+                            Text("\(type) · \(count)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                            if let summary {
+                                Text(summary)
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(Color.accentColor)
+                                    .lineLimit(1)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(Text(isExpanded ? "Collapse" : "Expand"))
+                actions()
+            }
+            if isExpanded {
+                Divider()
+                content()
+            }
+        }
+        .proxyCatCard()
+    }
+}
+
+private struct ProxyMemberGrid<Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var dynamicType
+
+    let isCardLayout: Bool
+    let isEmpty: Bool
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if isEmpty {
+            Text("No matching nodes")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 16)
+        } else {
+            let columns: [GridItem] = isCardLayout && !dynamicType.isAccessibilitySize
+                ? [GridItem(.adaptive(minimum: 148), spacing: 8)] : [GridItem(.flexible())]
+            LazyVGrid(columns: columns, spacing: 8, content: content)
+        }
+    }
+}
+
+private struct ProxyMemberCard: View {
+    let member: ProxyMember
+    let url: String
+    let isSelected: Bool
     let isTesting: Bool
-    let onToggle: () -> Void
+    let isChangingRouting: Bool
+    let onSelect: (() -> Void)?
     let onTest: () -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
-            // Tappable left-side area: chevron + name/type/now stack.
-            // Whole region forwards taps to onToggle without swallowing
-            // the trailing test button (which lives outside this HStack).
-            HStack(spacing: 8) {
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .rotationEffect(.degrees(isCollapsed ? 0 : 90))
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(group.name)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                        ProxyCatBadge(text: group.type, tint: Color.accentColor)
-                    }
-                    if let now = group.now, !now.isEmpty {
-                        Text(now)
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+        HStack(spacing: 0) {
+            if let onSelect {
+                Button(action: onSelect) { details }
+                    .buttonStyle(.plain)
+                    .disabled(isChangingRouting)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+            } else {
+                details
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+            Button(action: onTest) {
+                Group {
+                    if isTesting {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Text(member.delay.map { String(localized: "\($0) ms", bundle: .main) } ?? "—")
+                            .font(.caption2.monospacedDigit().weight(.semibold))
+                            .foregroundStyle(delayTint)
                     }
                 }
-                Spacer(minLength: 0)
+                .padding(.horizontal, 4)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
             }
-            .contentShape(Rectangle())
-            .onTapGesture { onToggle() }
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityHint(Text(isCollapsed ? "Expand" : "Collapse"))
+            .buttonStyle(.plain)
+            .disabled(isTesting)
+            .accessibilityLabel(Text("Test latency"))
+            .accessibilityValue(member.delay.map { Text("\($0) ms") } ?? Text("No latency measurement"))
+        }
+        .padding(.trailing, 4)
+        .background(isSelected ? Color.accentColor.opacity(0.13) : ProxyCatUI.pageBackground, in: shape)
+        .overlay { shape.strokeBorder(isSelected ? Color.accentColor.opacity(0.55) : .primary.opacity(0.06)) }
+    }
 
-            Button(action: onTest) {
-                if isTesting {
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 10) }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(member.name)
+                .font(.subheadline.weight(isSelected ? .semibold : .medium))
+                .foregroundStyle(.primary)
+                .lineLimit(2)
+            if let description = member.selectedLeaf ?? member.node?.type {
+                Text(description)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.leading, 10)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private var delayTint: Color {
+        guard let delay = member.delay else { return .secondary }
+        let isHTTPS = url.lowercased().hasPrefix("https:")
+        if delay >= (isHTTPS ? 1500 : 500) { return .red }
+        if delay >= (isHTTPS ? 800 : 200) { return .orange }
+        return .green
+    }
+}
+
+struct ProxySearchField: View {
+    @Binding var text: String
+    let prompt: LocalizedStringKey
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField(prompt, text: $text)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .frame(minHeight: 44)
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                        .frame(minWidth: 36, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Clear search"))
+            }
+        }
+        .font(.subheadline)
+        .padding(.leading, 12)
+        .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+    }
+}
+
+struct ProxyIconButton: View {
+    let title: LocalizedStringKey
+    let symbol: String
+    var isBusy = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Group {
+                if isBusy {
                     ProgressView().controlSize(.small)
                 } else {
-                    Image(systemName: "stopwatch")
+                    Image(systemName: symbol)
                 }
             }
-            .buttonStyle(.borderless)
-            .accessibilityLabel(Text("Test latency"))
-            .accessibilityIdentifier("proxies.test.\(group.name)")
-            .disabled(isTesting)
-        }
-        .textCase(nil)
-        .padding(.vertical, 4)
-    }
-}
-
-// MARK: - Node row
-
-struct ProxyRow: View {
-    let name: String
-    let node: Proxy?
-    let isSelected: Bool
-    let isInteractive: Bool
-    let isPending: Bool
-    let onTap: () -> Void
-
-    var body: some View {
-        Button(action: { if isInteractive { onTap() } }) {
-            HStack(spacing: 10) {
-                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(isSelected ? Color.accentColor : Color.secondary.opacity(0.4))
-                    .font(.body)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(name)
-                        .font(.subheadline)
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                    if let type = node?.type {
-                        Text(type)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                Spacer()
-                LatencyPill(ms: node?.latestDelay)
-            }
-            .opacity(isPending ? 0.45 : 1)
-            .contentShape(Rectangle())
+            .proxyIconStyle()
         }
         .buttonStyle(.plain)
-        .disabled(!isInteractive || isPending)
+        .disabled(isBusy)
+        .accessibilityLabel(Text(title))
     }
 }
 
-// MARK: - Latency pill
-
-struct LatencyPill: View {
-    let ms: Int?
-
-    var body: some View {
-        ProxyCatBadge(
-            text: label,
-            tint: color,
-            font: .caption.monospacedDigit().weight(.semibold),
-            horizontalPadding: 8,
-            verticalPadding: 3
-        )
-    }
-
-    private var label: String {
-        guard let ms else { return "—" }
-        return "\(ms) ms"
-    }
-
-    /// Same thresholds metacubexd's default `latencyQualityMap` uses.
-    private var color: Color {
-        guard let ms, ms > 0 else { return .secondary }
-        if ms < 300 { return .green }
-        if ms < 800 { return .yellow }
-        return .red
+extension View {
+    func proxyIconStyle() -> some View {
+        font(.subheadline.weight(.semibold))
+            .foregroundStyle(Color.accentColor)
+            .frame(width: 44, height: 44)
+            .background(Color.accentColor.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
+            .contentShape(Rectangle())
     }
 }

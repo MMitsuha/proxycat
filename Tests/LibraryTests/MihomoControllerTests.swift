@@ -57,6 +57,135 @@ import Testing
 }
 
 @MainActor
+@Suite struct ProxiesStoreTests {
+    private static let proxies = Data("""
+        {"proxies":{
+          "GLOBAL":{"name":"GLOBAL","type":"Selector","all":["Choice","Auto/Group"],"history":[]},
+          "Choice":{"name":"Choice","type":"Selector","all":["A","A","B","Auto/Group"],"now":"Auto/Group",
+                    "testUrl":"https://check.example/204","history":[]},
+          "Auto/Group":{"name":"Auto/Group","type":"URLTest","all":["Shared/Node"],"now":"Shared/Node",
+                        "fixed":"Shared/Node","history":[]},
+          "Hidden":{"name":"Hidden","type":"Selector","all":["A"],"now":"A","hidden":true,"history":[]},
+          "A":{"name":"A","type":"Direct","history":[]},
+          "B":{"name":"B","type":"Shadowsocks","history":[]}
+        }}
+        """.utf8)
+
+    @MainActor
+    private final class Transport: ControllerTransport {
+        var requests: [String] = []
+
+        func sendControllerRequest(
+            _ request: ControllerHTTPRequest, timeout: TimeInterval
+        ) async throws -> ControllerHTTPResponse {
+            requests.append("\(request.method) \(request.path)")
+            switch (request.method, request.path) {
+            case ("GET", "/proxies"):
+                return .init(status: 200, body: ProxiesStoreTests.proxies)
+            case ("GET", "/providers/proxies"):
+                return .init(status: 200, body: Data("""
+                    {"providers":{
+                      "default":{"name":"default","vehicleType":"Compatible","proxies":null},
+                      "Provider/One":{"name":"Provider/One","vehicleType":"HTTP","proxies":[
+                        {"name":"Shared/Node","type":"Shadowsocks","history":[],"extra":{
+                          "https://check.example/204":{"history":[{"time":"2026-05-11T14:00:00Z","delay":37}]}
+                        }}
+                      ]},
+                      "Provider/Two":{"name":"Provider/Two","vehicleType":"HTTP","proxies":[
+                        {"name":"Shared/Node","type":"Shadowsocks","history":[{"time":"2026-05-11T14:00:00Z","delay":81}]}
+                      ]}
+                    }}
+                    """.utf8))
+            case ("GET", "/connections?interval=1000"):
+                return .init(status: 200, body: Data("""
+                    {"downloadTotal":0,"uploadTotal":0,"connections":[
+                      {"id":"matching","metadata":{"network":"tcp","type":"","sourceIP":"","destinationIP":"","sourcePort":"","destinationPort":"","host":"","process":"","processPath":""},"upload":0,"download":0,
+                       "start":"2026-05-11T14:00:00Z","chains":["B","Choice"],"rule":"","rulePayload":""},
+                      {"id":"other","metadata":{"network":"tcp","type":"","sourceIP":"","destinationIP":"","sourcePort":"","destinationPort":"","host":"","process":"","processPath":""},"upload":0,"download":0,
+                       "start":"2026-05-11T14:00:00Z","chains":["B"],"rule":"","rulePayload":""}
+                    ]}
+                    """.utf8))
+            default:
+                if request.path.hasPrefix("/group/Choice/delay?") {
+                    return .init(status: 200, body: Data(#"{"Auto/Group":53}"#.utf8))
+                }
+                if request.path.contains("/healthcheck?") {
+                    return .init(status: 200, body: Data(#"{"delay":42}"#.utf8))
+                }
+                return .init(status: 204, body: Data())
+            }
+        }
+    }
+
+    @Test(arguments: [true, false])
+    func selectionClosesOnlyConnectionsThroughThatGroup(autoClose: Bool) async throws {
+        let transport = Transport()
+        let name = "ProxiesStoreTests.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        if !autoClose { defaults.set(false, forKey: ProxiesStore.autoCloseKey) }
+        let store = ProxiesStore(transport: transport, defaults: defaults)
+        await store.refresh()
+        let group = try #require(store.groups.first { $0.name == "Choice" })
+
+        await store.select(group: group, name: "B")
+
+        #expect(transport.requests.contains("PUT /proxies/Choice"))
+        let deletes = transport.requests.filter { $0.hasPrefix("DELETE ") }
+        #expect(deletes == (autoClose ? ["DELETE /connections/matching"] : []))
+    }
+
+    @Test func nestedGroupsDeduplicateMembersAndUseTheGroupsProbeURL() async throws {
+        let transport = Transport()
+        let store = ProxiesStore(transport: transport)
+        await store.refresh()
+        #expect(store.groups.map(\.name) == ["Choice", "Auto/Group", "GLOBAL"])
+        #expect(store.providers.map(\.name) == ["Provider/One", "Provider/Two"])
+        let group = try #require(store.groups.first)
+        #expect(store.selectedLeaf(of: group) == "Shared/Node")
+        let members = store.members(in: group, search: "", groupSearch: "", order: .configuration, hideUnavailable: false)
+        #expect(members.map(\.name) == ["A", "B", "Auto/Group"])
+        #expect(members.last?.delay == 37)
+        let matched = store.members(
+            in: group, search: " GROUP ", groupSearch: "auto", order: .latencyAscending, hideUnavailable: true
+        )
+        #expect(matched.map(\.name) == ["Auto/Group"])
+
+        await store.testNode("Auto/Group", in: group)
+
+        #expect(transport.requests.contains {
+            $0.hasPrefix("GET /providers/proxies/Provider%2FOne/Shared%2FNode/healthcheck?")
+                && $0.contains("url=https://check.example/204")
+        })
+
+        await store.testGroup(group)
+
+        let measured = store.members(
+            in: group, search: "auto", groupSearch: "", order: .configuration, hideUnavailable: false
+        )
+        #expect(measured.first?.delay == 53)
+    }
+
+    @Test func providerScopeAndUnpinKeepTheirOwnEncodedPaths() async throws {
+        let transport = Transport()
+        let store = ProxiesStore(transport: transport)
+        await store.refresh()
+        let provider = try #require(store.providers.first { $0.name == "Provider/Two" })
+        let group = try #require(store.groups.first { $0.name == "Auto/Group" })
+        #expect(group.isPinned)
+        #expect(store.members(in: provider, search: "", order: .configuration).first?.delay == 81)
+
+        await store.testNode("Shared/Node", in: provider)
+        await store.unpin(group)
+
+        #expect(transport.requests.contains {
+            $0.hasPrefix("GET /providers/proxies/Provider%2FTwo/Shared%2FNode/healthcheck?")
+        })
+        #expect(transport.requests.contains("DELETE /proxies/Auto%2FGroup"))
+    }
+}
+
+@MainActor
 @Suite struct MihomoControllerConnectionsTests {
     @MainActor
     private final class RecordingTransport: ControllerTransport {
