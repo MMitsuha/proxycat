@@ -39,7 +39,7 @@ public final class ExtensionEnvironment {
 
     public convenience init() {
         self.init(
-            profile: ExtensionProfile(),
+            profile: .shared,
             commandClient: CommandClient()
         )
     }

@@ -1,3 +1,4 @@
+import AppIntents
 import ApplicationLibrary
 import Library
 import SwiftUI
@@ -5,6 +6,15 @@ import SwiftUI
 @main
 struct ProxyCatApp: App {
     @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        if #available(iOS 18.0, *) {
+            let action: SetVPNConnectionIntent.Action = { enabled in
+                try await ExtensionProfile.shared.setControlEnabled(enabled)
+            }
+            AppDependencyManager.shared.add(key: "setVPNConnection", dependency: action)
+        }
+    }
 
     var body: some Scene {
         WindowGroup {

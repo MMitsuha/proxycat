@@ -88,6 +88,16 @@ import Testing
         #expect(profile.status == .invalid)
     }
 
+    @Test func controlCannotInstallVPNInBackground() async throws {
+        var saves = 0
+        let profile = ExtensionProfile(loadManagers: { [] }, persist: { _ in saves += 1 })
+        await #expect(throws: ExtensionProfileError.setupRequired) {
+            try await profile.setControlEnabled(true)
+        }
+        try await profile.setControlEnabled(false)
+        #expect(saves == 0)
+    }
+
     @Test func connectRetriesPermissionAfterDenial() async {
         var saves = 0
         let profile = ExtensionProfile(loadManagers: { [] }, persist: { _ in

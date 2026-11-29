@@ -1,5 +1,6 @@
 import Foundation
 import Library
+import WidgetKit
 // NetworkExtension predates Swift concurrency annotations;
 // @preconcurrency demotes the resulting Sendable diagnostics on
 // override signatures to warnings.
@@ -18,6 +19,7 @@ import Library
 final class PacketTunnelProvider: NEPacketTunnelProvider {
     private static let logger = ProxyCatLogger(subsystem: "io.proxycat.Pcat.PcatExtension", category: "PTP")
 
+    private var activityHandle: FileHandle?
     private var memoryObserverToken: UUID?
     private lazy var pathMonitor = NetworkPathMonitor(logger: Self.logger)
 
@@ -27,6 +29,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         startProxyCatLogFile()
         do {
             try await startTunnelImpl()
+            if #available(iOS 18.0, *), let url = TunnelActivity.fileURL {
+                do {
+                    activityHandle = try TunnelActivity.markRunning(at: url)
+                } catch {
+                    Self.logger.warning("Could not publish tunnel activity: \(error.localizedDescription)")
+                }
+                ControlCenter.shared.reloadControls(ofKind: TunnelActivity.controlKind)
+            }
         } catch {
             Self.logger.error("startTunnel failed: \(error.localizedDescription)")
             // A failure can happen anywhere between "memory monitor up"
@@ -141,6 +151,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     /// `startTunnel`. Every step is idempotent, so calling it after a
     /// partial start is safe.
     private func tearDownTunnelResources() {
+        activityHandle = nil
+        if #available(iOS 18.0, *) {
+            ControlCenter.shared.reloadControls(ofKind: TunnelActivity.controlKind)
+        }
         pathMonitor.stop()
         // Flush before mihomo shuts down so the trailing "session ended"
         // marker reflects the real reason for stopping. (Stop() also

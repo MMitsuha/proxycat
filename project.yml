@@ -87,12 +87,15 @@ targets:
     platform: iOS
     sources:
       - path: Pcat
+      - path: PcatControl/SetVPNConnectionIntent.swift
       - path: Localizable.xcstrings
       - path: AppIcon.icon
     dependencies:
       - target: Library
         embed: true
       - target: ApplicationLibrary
+        embed: true
+      - target: PcatControl
         embed: true
       - target: PcatExtension
         embed: true
@@ -123,6 +126,24 @@ targets:
         ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
         # Keep UIApplicationSceneManifest in Pcat/Info.plist. Xcode's
         # generated scene-manifest setting forces multiple scenes on.
+
+  PcatControl:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: PcatControl
+      - path: Library/Support/TunnelActivity.swift
+      - path: Library/Support/AppConfiguration.swift
+      - path: Localizable.xcstrings
+    settings:
+      base:
+        CODE_SIGN_ENTITLEMENTS: PcatControl/PcatControl.entitlements
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: PcatControl/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: ProxyCat
+        PRODUCT_BUNDLE_IDENTIFIER: io.proxycat.Pcat.PcatControl
+        SKIP_INSTALL: YES
 
   PcatExtension:
     type: app-extension

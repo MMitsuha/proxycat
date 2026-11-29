@@ -1739,6 +1739,29 @@
         }
       }
     },
+    "Connect or disconnect using the selected profile." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選択中のプロファイルで接続または切断します。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подключение или отключение с выбранным профилем."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用当前选中的配置连接或断开 VPN。"
+          }
+        }
+      }
+    },
     "Connected" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5297,6 +5320,29 @@
         }
       }
     },
+    "Open ProxyCat and connect once to set up the VPN." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ProxyCat を開き、一度接続して VPN を設定してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Откройте ProxyCat и подключитесь один раз для настройки VPN."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先打开 ProxyCat 并连接一次，以完成 VPN 设置。"
+          }
+        }
+      }
+    },
     "Open Web UI" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7750,6 +7796,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "保存时配置已发生更改。请重新保存。"
+          }
+        }
+      }
+    },
+    "The VPN did not reach the requested state in time." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VPN の状態変更がタイムアウトしました。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Время ожидания изменения состояния VPN истекло."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待 VPN 切换状态超时。"
           }
         }
       }

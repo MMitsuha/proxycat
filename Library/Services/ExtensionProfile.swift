@@ -18,6 +18,8 @@ import Observation
 /// through `sendProviderMessage`.
 @MainActor @Observable
 public final class ExtensionProfile {
+    public static let shared = ExtensionProfile()
+
     public private(set) var status: NEVPNStatus = .invalid
     public private(set) var manager: NETunnelProviderManager?
 
@@ -78,23 +80,68 @@ public final class ExtensionProfile {
     public func start() async throws {
         try await performInOrder { [self] in
             let existing = try await refreshManager()
-            switch existing?.connection.status {
-            case .connecting, .connected, .reasserting:
-                return
-            default:
-                break
-            }
-            let manager = existing ?? Self.newManager()
-            if existing == nil || !manager.isEnabled {
-                if existing == nil {
-                    Self.configureAutoConnect(HostSettingsStore.shared.autoConnect, on: manager)
-                }
-                manager.isEnabled = true
-                try await persist(manager)
-            }
-            observe(manager)
-            try manager.connection.startVPNTunnel(options: nil)
+            try await start(using: existing)
         }
+    }
+
+    /// Only the foreground Connect button may install the first VPN configuration.
+    public func setControlEnabled(_ enabled: Bool) async throws {
+        try await performInOrder { [self] in
+            guard let manager = try await refreshManager() else {
+                if enabled { throw ExtensionProfileError.setupRequired }
+                return
+            }
+            if enabled {
+                guard ProfileStore.shared.active != nil else { throw ExtensionProfileError.noProfile }
+                if manager.connection.status == .disconnecting {
+                    try await waitForConnection(manager.connection, enabled: false)
+                }
+                try await start(using: manager)
+            } else {
+                switch manager.connection.status {
+                case .invalid, .disconnected: return
+                case .disconnecting: break
+                default: manager.connection.stopVPNTunnel()
+                }
+            }
+            // WidgetKit reads the value as soon as the intent returns.
+            try await waitForConnection(manager.connection, enabled: enabled)
+        }
+    }
+
+    private func waitForConnection(_ connection: NEVPNConnection, enabled: Bool) async throws {
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(15)
+        while true {
+            switch connection.status {
+            case .connected, .reasserting:
+                if enabled { return }
+            case .disconnected, .invalid:
+                if !enabled { return }
+            default: break
+            }
+            guard clock.now < deadline else { throw ExtensionProfileError.transitionTimedOut }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
+    private func start(using existing: NETunnelProviderManager?) async throws {
+        switch existing?.connection.status {
+        case .connecting, .connected, .reasserting:
+            return
+        default:
+            break
+        }
+        let manager = existing ?? Self.newManager()
+        if existing == nil || !manager.isEnabled {
+            if existing == nil {
+                Self.configureAutoConnect(HostSettingsStore.shared.autoConnect, on: manager)
+            }
+            manager.isEnabled = true
+            try await persist(manager)
+        }
+        observe(manager)
+        try manager.connection.startVPNTunnel(options: nil)
     }
 
     public func stop() {
@@ -203,9 +250,15 @@ public final class ExtensionProfile {
 
 public enum ExtensionProfileError: LocalizedError {
     case notLoaded
+    case setupRequired
+    case transitionTimedOut
+    case noProfile
 
     public var errorDescription: String? {
         switch self {
+        case .transitionTimedOut: return String(localized: "The VPN did not reach the requested state in time.")
+        case .setupRequired: return String(localized: "Open ProxyCat and connect once to set up the VPN.")
+        case .noProfile: return String(localized: "Pick a profile first.")
         case .notLoaded: return String(localized: "VPN configuration not loaded", bundle: .main)
         }
     }
