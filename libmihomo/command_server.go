@@ -224,14 +224,10 @@ type stampedLogEvent struct {
 
 func drainLogSubscription(ctx context.Context, sub <-chan log.Event, out chan stampedLogEvent) {
 	defer close(out)
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case event, ok := <-sub:
-			if !ok {
-				return
-			}
+	// A publisher blocked on a full sub holds the lock needed by
+	// UnSubscribe. Keep draining until UnSubscribe closes the channel.
+	for event := range sub {
+		if ctx.Err() == nil {
 			enqueueLatestLogEvent(ctx, out, stampedLogEvent{event: event, timestamp: time.Now()})
 		}
 	}

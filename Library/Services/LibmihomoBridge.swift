@@ -11,6 +11,8 @@ import Libmihomo
 /// dir) and then drive lifecycle with `start()` / `reload()` / `stop()`
 /// — no YAML or settings flow through these wrappers.
 public enum LibmihomoBridge {
+    public static let tunnelMTU = Int(LibmihomoTunnelMTU)
+
     public static func start() throws {
         var err: NSError?
         let ok = LibmihomoStart(&err)
@@ -185,6 +187,10 @@ public enum LibmihomoBridge {
     @discardableResult
     public static func closeAllConnections() -> Int {
         LibmihomoCloseAllConnections()
+    }
+
+    public static func notifyMemoryPressure() {
+        LibmihomoNotifyMemoryPressure()
     }
 
     /// Tell mihomo that the OS default network interface has changed

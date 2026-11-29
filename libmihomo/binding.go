@@ -24,17 +24,22 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	runtimeDebug "runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
 
 	"github.com/metacubex/mihomo/component/ca"
+	"github.com/metacubex/mihomo/component/geodata"
 	"github.com/metacubex/mihomo/config"
 	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/hub"
 	"github.com/metacubex/mihomo/hub/executor"
 	"github.com/metacubex/mihomo/log"
 )
+
+// TunnelMTU is shared by NEPacketTunnelNetworkSettings and the Go packet reader.
+const TunnelMTU = 1500
 
 // Virtual TUN addresses installed in fd-mode. They MUST match the
 // NEPacketTunnelNetworkSettings configured by PacketTunnelProvider so
@@ -235,18 +240,12 @@ func Start() error {
 		return fmt.Errorf("mihomo already started")
 	}
 
-	settings := loadSettings()
-	yaml, err := loadActiveYAML(settings)
-	if err != nil {
-		return err
-	}
-	cfg, err := prepareConfig(yaml, settings)
-	if err != nil {
+	startOOMKiller()
+	if err := applyActiveConfig(); err != nil {
+		stopOOMKiller()
 		return err
 	}
 
-	hub.ApplyConfig(cfg)
-	startOOMKiller()
 	if path := socketPath.Load(); path != "" {
 		if err := StartCommandServer(path); err != nil {
 			log.Warnln("[command] start server: %v", err)
@@ -278,18 +277,26 @@ func Reload() error {
 	if !started.Load() {
 		return errMihomoNotStarted
 	}
+	return applyActiveConfig()
+}
 
+func applyActiveConfig() error {
 	settings := loadSettings()
 	yaml, err := loadActiveYAML(settings)
 	if err != nil {
 		return err
 	}
+	finishMatchers := geodata.BeginMatcherUpdate()
 	cfg, err := prepareConfig(yaml, settings)
 	if err != nil {
+		finishMatchers(false)
+		runtimeDebug.FreeOSMemory()
 		return err
 	}
 
 	hub.ApplyConfig(cfg)
+	finishMatchers(true)
+	runtimeDebug.FreeOSMemory()
 	return nil
 }
 
@@ -300,7 +307,14 @@ func Reload() error {
 func prepareConfig(yamlConfig []byte, settings RuntimeSettings) (*config.Config, error) {
 	applyHomeDir()
 
-	cfg, err := executor.ParseWithBytes(yamlConfig)
+	raw, err := unmarshalMobileConfig(yamlConfig)
+	if err != nil {
+		return nil, err
+	}
+	// The extension uses mapping mode. Selecting it here avoids constructing
+	// fake-IP pools and domain filters that would never serve a query.
+	raw.DNS.EnhancedMode = C.DNSMapping
+	cfg, err := config.ParseRawConfig(raw)
 	if err != nil {
 		return nil, err
 	}
@@ -321,15 +335,25 @@ func prepareConfig(yamlConfig []byte, settings RuntimeSettings) (*config.Config,
 	return cfg, nil
 }
 
+// A desktop profile can request the standard loader, which decodes the entire
+// GeoIP/GeoSite database for a single lookup. Select the on-disk, per-list
+// implementation before ParseRawConfig loads the rules.
+func unmarshalMobileConfig(yamlConfig []byte) (*config.RawConfig, error) {
+	raw, err := config.UnmarshalRawConfig(yamlConfig)
+	if err != nil {
+		return nil, err
+	}
+	if raw.GeodataLoader == "standard" {
+		raw.GeodataLoader = "memconservative"
+	}
+	return raw, nil
+}
+
 // applyIOSDefaults asserts the few cfg fields that the YAML must not be
 // allowed to override on iOS. Profile state is persisted to disk so the
-// user's manual proxy selection survives reloads; the geodata loader is
-// cleared so mihomo doesn't try to fetch external geo files at startup
-// (we ship them bundled).
+// user's manual proxy selection survives reloads.
 func applyIOSDefaults(cfg *config.Config) {
 	cfg.DNS.Enable = true
-	cfg.DNS.EnhancedMode = C.DNSMapping
-	cfg.General.GeodataLoader = ""
 	cfg.Profile.StoreSelected = true
 	cfg.Profile.StoreFakeIP = true
 }
@@ -382,6 +406,11 @@ func applyTunFd(cfg *config.Config, fd int) {
 	cfg.General.Tun.FileDescriptor = fd
 	cfg.General.Tun.Device = "" // don't try to open by name
 	cfg.General.Tun.Stack = C.TunGvisor
+	cfg.General.Tun.MTU = TunnelMTU
+	// The Darwin batch reader holds a 512 KiB batch plus per-packet storage.
+	// One read and inline delivery keep bursts out of userspace worker queues.
+	cfg.General.Tun.RecvMsgX = false
+	cfg.General.Tun.ProcessorsPerChannel = 1
 	cfg.General.Tun.AutoRoute = false
 	cfg.General.Tun.AutoDetectInterface = false
 	cfg.General.Tun.AutoRedirect = false
@@ -417,6 +446,8 @@ func Stop() {
 	// well-formed even if Stop() is reached on an unexpected path.
 	StopLogFile()
 	executor.Shutdown()
+	geodata.ClearGeoSiteCache()
+	geodata.ClearGeoIPCache()
 	// Clear the cached fd. iOS may reuse the same integer for an
 	// unrelated descriptor on the next session — binding mihomo to a
 	// stale fd silently drops every packet.
@@ -448,11 +479,20 @@ func Validate(yamlConfig []byte) error {
 		return fmt.Errorf("config is empty")
 	}
 
-	if hd := homeDir.Load(); hd != "" {
-		C.SetHomeDir(hd)
-	}
+	startMu.Lock()
+	defer startMu.Unlock()
+	applyHomeDir()
+	finishMatchers := geodata.BeginMatcherUpdate()
+	defer finishMatchers(false)
 
-	_, err := executor.ParseWithBytes(yamlConfig)
+	raw, err := unmarshalMobileConfig(yamlConfig)
+	if err != nil {
+		return err
+	}
+	// Validation runs in the host app. Use in-memory fake-IP pools so the
+	// parser cannot hold the tunnel's cache.db lock when iOS suspends us.
+	raw.Profile.StoreFakeIP = false
+	_, err = config.ParseRawConfig(raw)
 	return err
 }
 

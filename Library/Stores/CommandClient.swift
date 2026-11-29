@@ -37,7 +37,7 @@ public final class CommandClient: ControllerTransport {
     /// usage (the host app has a separate, much larger jetsam budget).
     public private(set) var memory: MemoryStats = .zero
 
-    public static let maxLogBuffer = 1500
+    nonisolated public static let maxLogBuffer = 1500
 
     /// Soft cap above which we trim back down to `maxLogBuffer`. Trimming
     /// every append at exactly the cap is `removeFirst(1)` — O(n) on an
@@ -112,6 +112,7 @@ public final class CommandClient: ControllerTransport {
     }
 
     public func clearLogs() {
+        logBridge?.pendingLogs.clear()
         logs.removeAll(keepingCapacity: false)
     }
 
@@ -377,7 +378,7 @@ public final class CommandClient: ControllerTransport {
         onTrafficSample?(snapshot, date)
     }
 
-    fileprivate func didReceive(log entry: LogEntry, from bridgeID: UUID) {
+    fileprivate func didReceive(logs entries: [LogEntry], from bridgeID: UUID) {
         // Match only the log-stream bridge. The status bridge configures
         // subscribeLogs=false so it should never call this — but if a
         // future change ever enabled logs there, accepting frames from
@@ -387,7 +388,8 @@ public final class CommandClient: ControllerTransport {
         // buffer the view believes is empty.
         guard self.logBridgeID == bridgeID else { return }
         guard logBufferingEnabled else { return }
-        logs.append(entry)
+        guard !entries.isEmpty else { return }
+        logs.append(contentsOf: entries)
         if logs.count > Self.trimThreshold {
             logs.removeFirst(logs.count - Self.maxLogBuffer)
         }
@@ -397,11 +399,9 @@ public final class CommandClient: ControllerTransport {
 /// Glue between the gomobile-generated delegate protocol and our Swift
 /// view-model. Methods are invoked from arbitrary Go-runtime threads,
 /// so every UI-touching update is dispatched onto the main actor.
-/// `@unchecked Sendable`: the only stored state is a weak ref to the
-/// MainActor owner and an actor-protected one-shot signal, both safe
-/// to read concurrently.
 private final class ClientBridge: NSObject, LibmihomoCommandClientDelegateProtocol, @unchecked Sendable {
     let id = UUID()
+    let pendingLogs = PendingLogBatch(capacity: CommandClient.maxLogBuffer)
     private weak var owner: CommandClient?
     private let disconnect = AsyncOneShot()
 
@@ -435,7 +435,58 @@ private final class ClientBridge: NSObject, LibmihomoCommandClientDelegateProtoc
 
     func onLog(_ level: Int, payload: String?, timestampNs: Int64) {
         let entry = LogEntry(rawLevel: level, message: payload ?? "", timestampNs: timestampNs)
-        let id = id
-        Task { @MainActor [weak owner] in owner?.didReceive(log: entry, from: id) }
+        guard pendingLogs.enqueue(entry) else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            owner?.didReceive(logs: pendingLogs.drain(), from: id)
+        }
+    }
+}
+
+/// The Go callback can outpace the main actor. Keep only the newest pending
+/// lines and request one main-actor drain when the first line arrives.
+final class PendingLogBatch: @unchecked Sendable {
+    private let lock = NSLock()
+    private let capacity: Int
+    private var entries: [LogEntry] = []
+    private var oldest = 0
+    private var drainScheduled = false
+
+    init(capacity: Int) {
+        precondition(capacity > 0)
+        self.capacity = capacity
+    }
+
+    func enqueue(_ entry: LogEntry) -> Bool {
+        lock.withLock {
+            if entries.count < capacity {
+                entries.append(entry)
+            } else {
+                entries[oldest] = entry
+                oldest = (oldest + 1) % capacity
+            }
+            guard !drainScheduled else { return false }
+            drainScheduled = true
+            return true
+        }
+    }
+
+    func drain() -> [LogEntry] {
+        lock.withLock {
+            defer {
+                entries = []
+                oldest = 0
+                drainScheduled = false
+            }
+            guard oldest != 0 else { return entries }
+            return Array(entries[oldest...] + entries[..<oldest])
+        }
+    }
+
+    func clear() {
+        lock.withLock {
+            entries = []
+            oldest = 0
+        }
     }
 }

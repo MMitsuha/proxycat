@@ -89,9 +89,11 @@ Response-side actions:
 - `response-header`: rewrite response headers with `old` and `new`.
 - `response-body`: rewrite response body with `old` and `new`.
 
-For `302` and `307`, `new` may reference URL capture groups as `$1`, `$2`, and so on. For header and body rewrites, `old` is the regular expression to replace and `new` may also reference capture groups. If `old` is omitted for a header or body rewrite, it defaults to `.*`.
+For `302` and `307`, `new` may reference URL capture groups as `$1`, `$2`, and so on. For header and body rewrites, `old` is the regular expression to replace and `new` may also reference capture groups. Omitting `old` replaces each header line or the entire body.
 
-Body rewrites are intentionally limited to text-like payloads with a known `Content-Length`, including `text/*`, `application/json`, XML, Atom, XHTML, and form-encoded content. Gzip response bodies are decompressed before replacement, and the rewritten response is sent without `Content-Encoding`.
+Body rewrites apply to text, JSON, XML, Atom, XHTML, and form-encoded content. Requests need a known `Content-Length` and an uncompressed body. Responses can also be chunked or omit `Content-Length`. A changed gzip response is sent uncompressed with its new length.
+
+The rewrite buffer accepts up to 1 MiB of wire data and 1 MiB of decoded text per body. Larger bodies, event streams, partial responses, and bodies with unsupported encodings pass through unchanged.
 
 ## iOS Notes
 

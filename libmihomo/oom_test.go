@@ -1,8 +1,11 @@
 package libmihomo
 
 import (
+	"runtime/debug"
 	"testing"
 	"time"
+
+	"github.com/metacubex/mihomo/tunnel/statistic"
 )
 
 func TestNewOOMPolicyDefaultsAndThresholds(t *testing.T) {
@@ -19,9 +22,6 @@ func TestNewOOMPolicyDefaultsAndThresholds(t *testing.T) {
 	if policy.warnAt != policy.limit-2*policy.safety {
 		t.Fatalf("warnAt = %d, want %d", policy.warnAt, policy.limit-2*policy.safety)
 	}
-	if policy.resumeAt != policy.limit-4*policy.safety {
-		t.Fatalf("resumeAt = %d, want %d", policy.resumeAt, policy.limit-4*policy.safety)
-	}
 }
 
 func TestNewOOMPolicyCapsSafetyForSmallBudgets(t *testing.T) {
@@ -30,8 +30,106 @@ func TestNewOOMPolicyCapsSafetyForSmallBudgets(t *testing.T) {
 	if policy.safety != limit/4 {
 		t.Fatalf("safety = %d, want %d", policy.safety, limit/4)
 	}
-	if policy.resumeAt != 0 {
-		t.Fatalf("resumeAt = %d, want 0", policy.resumeAt)
+	if got := policy.classify(oomPressureCritical, 3*1024*1024); got != oomPressureNormal {
+		t.Fatalf("recovered small-budget tunnel remained in state %v", got)
+	}
+}
+
+func TestGoLimitReservesProcessOverhead(t *testing.T) {
+	const mib = 1 << 20
+	policy := newOOMPolicy(50 * mib)
+	for _, tt := range []struct {
+		name                     string
+		footprint, goUsage, want uint64
+	}{
+		{"native allocation", 22, 8, 26},
+		{"Go accounting exceeds footprint", 7, 8, 40},
+		{"unknown footprint", 0, 8, 40},
+		{"no headroom for growth", 56, 10, 10},
+		{"Go already exceeds warning", 61, 44, 40},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := policy.goMemoryLimit(tt.footprint*mib, tt.goUsage*mib); got != int64(tt.want*mib) {
+				t.Fatalf("Go memory limit = %d MiB, want %d MiB", got/mib, tt.want)
+			}
+		})
+	}
+}
+
+type oomTestConnection struct {
+	statistic.Tracker
+}
+
+func (*oomTestConnection) ID() string { return "oom-test-connection" }
+func (c *oomTestConnection) Close() error {
+	statistic.DefaultManager.Leave(c)
+	return nil
+}
+
+func TestWatchdogChecksFootprintBeforeDroppingConnections(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		budget        int64
+		wantPressure  oomPressure
+		wantConnected bool
+	}{
+		{"reclaimed spike", 1 << 40, oomPressureNormal, true},
+		{"sustained pressure", 1024, oomPressureCritical, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			policy := newOOMPolicy(tc.budget)
+			w := newOOMWatchdog(policy)
+			defer w.cancel()
+			conn := &oomTestConnection{}
+			statistic.DefaultManager.Join(conn)
+			defer statistic.DefaultManager.Leave(conn)
+
+			got := w.evaluate(policy, policy.triggerAt)
+			connected := statistic.DefaultManager.Get(conn.ID()) != nil
+			if got != tc.wantPressure || connected != tc.wantConnected {
+				t.Fatalf("after reclaim: pressure=%v connected=%t, want %v %t", got, connected, tc.wantPressure, tc.wantConnected)
+			}
+		})
+	}
+}
+
+func TestMemoryPressureNotificationCoalesces(t *testing.T) {
+	w := newOOMWatchdog(newOOMPolicy(0))
+	defer w.cancel()
+	if !killer.CompareAndSwap(nil, w) {
+		t.Fatal("watchdog already running")
+	}
+	defer killer.Store(nil)
+
+	NotifyMemoryPressure()
+	NotifyMemoryPressure()
+	select {
+	case <-w.wake:
+	default:
+		t.Fatal("missing wake after pressure notification")
+	}
+	select {
+	case <-w.wake:
+		t.Fatal("pending pressure notifications should coalesce")
+	default:
+	}
+}
+
+func TestWatchdogRestoresPreviousRuntimeSettings(t *testing.T) {
+	const previousLimit = 128 << 20
+	defer debug.SetMemoryLimit(debug.SetMemoryLimit(previousLimit))
+	defer debug.SetGCPercent(debug.SetGCPercent(75))
+	startOOMKiller()
+	defer stopOOMKiller()
+	if got := debug.SetMemoryLimit(-1); got > 40<<20 || got <= 0 {
+		t.Fatalf("running Go limit = %d, want within the default warning budget", got)
+	}
+	stopOOMKiller()
+	if got := debug.SetMemoryLimit(-1); got != previousLimit {
+		t.Fatalf("after stop: Go limit = %d, want %d", got, previousLimit)
+	}
+	if got := debug.SetGCPercent(75); got != 75 {
+		t.Fatalf("after stop: GC percent = %d, want 75", got)
 	}
 }
 
@@ -47,11 +145,28 @@ func TestOOMPolicyClassifyAndHysteresis(t *testing.T) {
 	if got := policy.classify(oomPressureWarning, policy.triggerAt); got != oomPressureCritical {
 		t.Fatalf("at trigger = %v, want critical", got)
 	}
-	if got := policy.classify(oomPressureCritical, policy.resumeAt); got != oomPressureCritical {
-		t.Fatalf("at resume while critical = %v, want critical", got)
+	if got := policy.classify(oomPressureCritical, policy.warnAt); got != oomPressureCritical {
+		t.Fatalf("at warning while critical = %v, want critical", got)
 	}
-	if got := policy.classify(oomPressureCritical, policy.resumeAt-1); got != oomPressureNormal {
-		t.Fatalf("below resume while critical = %v, want normal", got)
+	if got := policy.classify(oomPressureCritical, policy.warnAt-1); got != oomPressureNormal {
+		t.Fatalf("below warning while critical = %v, want normal", got)
+	}
+}
+
+func TestWatchdogRearmsAtRecoveredWorkingSet(t *testing.T) {
+	const mib = 1 << 20
+	policy := newOOMPolicy(50 * mib)
+	state := oomPressureNormal
+	episodes := 0
+	for _, usage := range []uint64{48 * mib, 43 * mib, 35 * mib, 48 * mib} {
+		next := policy.classify(state, usage)
+		if next == oomPressureCritical && state != oomPressureCritical {
+			episodes++
+		}
+		state = next
+	}
+	if episodes != 2 {
+		t.Fatalf("observed %d critical episodes, want 2", episodes)
 	}
 }
 

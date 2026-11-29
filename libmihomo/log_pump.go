@@ -7,12 +7,7 @@ import (
 	"github.com/metacubex/mihomo/log"
 )
 
-// logPump owns one subscription to mihomo's log observable and a
-// goroutine that calls a handler on every event. The Swift bridge
-// (log_bridge.go) and the on-disk persistence (log_persist.go) each
-// need exactly this — same select{stop, event} loop with the same
-// defensive recover — so they share this helper instead of inlining
-// the lifecycle twice.
+// logPump owns a mihomo log subscription for the session log file.
 //
 // Close drains the goroutine before returning, so callers can rely on
 // "after Close, the handler will not be invoked again" without an
@@ -40,14 +35,12 @@ func startLogPump(handler func(log.Event)) *logPump {
 
 func (p *logPump) run(handler func(log.Event)) {
 	defer close(p.done)
-	for {
+	// UnSubscribe needs the same lock that the observable holds while
+	// sending. Keep reading until it closes sub, even after the writer stops.
+	for event := range p.sub {
 		select {
 		case <-p.stop:
-			return
-		case event, ok := <-p.sub:
-			if !ok {
-				return
-			}
+		default:
 			safeHandleLogEvent(handler, event)
 		}
 	}

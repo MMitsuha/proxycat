@@ -3,6 +3,26 @@ import Testing
 @testable import Library
 
 @Suite struct LogEntryTests {
+    @Test func stalledLogConsumerKeepsTheNewestEntriesInOrder() {
+        let batch = PendingLogBatch(capacity: 3)
+        var drainRequests = 0
+        for message in ["a", "b", "c", "d", "e"] {
+            if batch.enqueue(LogEntry(level: .info, message: message)) { drainRequests += 1 }
+        }
+        #expect(drainRequests == 1)
+        #expect(batch.drain().map(\.message) == ["c", "d", "e"])
+        #expect(batch.enqueue(LogEntry(level: .info, message: "next")))
+        #expect(batch.drain().map(\.message) == ["next"])
+    }
+
+    @Test func clearingPendingLogsKeepsTheScheduledDrain() {
+        let batch = PendingLogBatch(capacity: 3)
+        #expect(batch.enqueue(LogEntry(level: .info, message: "before clear")))
+        batch.clear()
+        #expect(!batch.enqueue(LogEntry(level: .info, message: "after clear")))
+        #expect(batch.drain().map(\.message) == ["after clear"])
+    }
+
     @Test func rawLevelInitFallsBackToInfo() {
         let e = LogEntry(rawLevel: 99, message: "x", timestampNs: 0)
         #expect(e.level == .info)

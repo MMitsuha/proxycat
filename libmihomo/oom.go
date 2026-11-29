@@ -3,6 +3,7 @@ package libmihomo
 import (
 	"context"
 	runtimeDebug "runtime/debug"
+	"runtime/metrics"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -22,12 +23,13 @@ import (
 //     starts working harder before jetsam.
 //  2. Poll phys_footprint inside the extension process; this keeps the guard
 //     independent of Swift dispatch-source delivery.
-//  3. On critical pressure, force a GC, close tracked connections, then force
-//     another GC so connection buffers can be returned to the kernel.
+//  3. On critical pressure, return unused memory to the kernel and measure
+//     again before dropping tracked connections.
 
 const (
 	defaultMemoryLimit  = 50 * 1024 * 1024
 	defaultMemorySafety = 5 * 1024 * 1024
+	tunnelGCPercent     = 50
 
 	oomFastPoll = 100 * time.Millisecond
 	oomWarnPoll = 1 * time.Second
@@ -47,24 +49,26 @@ type oomPolicy struct {
 	safety    uint64
 	warnAt    uint64
 	triggerAt uint64
-	resumeAt  uint64
 }
 
 type oomWatchdog struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	done   chan struct{}
+	wake   chan struct{}
 
 	policyMu sync.RWMutex
 	policy   oomPolicy
 
 	state atomic.Uint32 // oomPressure
+
+	previousMemoryLimit int64
+	previousGCPercent   int
 }
 
 var (
-	killer atomic.Pointer[oomWatchdog]
-
 	memoryLimitMu sync.Mutex
+	killer        atomic.Pointer[oomWatchdog]
 	memoryLimit   int64 // 0 means use defaultMemoryLimit
 )
 
@@ -76,8 +80,8 @@ func SetMemoryLimit(limit int64) {
 		limit = 0
 	}
 	memoryLimitMu.Lock()
+	defer memoryLimitMu.Unlock()
 	memoryLimit = limit
-	memoryLimitMu.Unlock()
 
 	policy := newOOMPolicy(limit)
 	memBudget.Store(int64(policy.limit))
@@ -92,39 +96,51 @@ func MemoryUsage() int64 {
 	return int64(smemory.Total())
 }
 
+// NotifyMemoryPressure asks the watchdog to check the current process footprint
+// immediately when the OS delivers a warning or critical pressure event.
+func NotifyMemoryPressure() {
+	if watchdog := killer.Load(); watchdog != nil {
+		select {
+		case watchdog.wake <- struct{}{}:
+		default:
+		}
+	}
+}
+
 func startOOMKiller() {
-	policy := configuredOOMPolicy()
-	watchdog := newOOMWatchdog(policy)
-	if !killer.CompareAndSwap(nil, watchdog) {
+	memoryLimitMu.Lock()
+	defer memoryLimitMu.Unlock()
+	if killer.Load() != nil {
 		return
 	}
 
+	policy := newOOMPolicy(memoryLimit)
+	watchdog := newOOMWatchdog(policy)
+	goLimit := policy.goMemoryLimit(smemory.Total(), goMemoryUsage())
+	watchdog.previousMemoryLimit = runtimeDebug.SetMemoryLimit(goLimit)
+	watchdog.previousGCPercent = runtimeDebug.SetGCPercent(tunnelGCPercent)
+	killer.Store(watchdog)
 	memBudget.Store(int64(policy.limit))
-	runtimeDebug.SetMemoryLimit(int64(policy.warnAt))
-	log.Infoln("[OOM] watchdog armed: limit=%dMB warn=%dMB trigger=%dMB resume=%dMB",
+	log.Infoln("[OOM] watchdog armed: limit=%dMB warn=%dMB trigger=%dMB Go=%dMB",
 		policy.limit/1024/1024,
 		policy.warnAt/1024/1024,
 		policy.triggerAt/1024/1024,
-		policy.resumeAt/1024/1024,
+		goLimit/1024/1024,
 	)
 
 	go watchdog.run()
 }
 
 func stopOOMKiller() {
+	memoryLimitMu.Lock()
+	defer memoryLimitMu.Unlock()
 	watchdog := killer.Swap(nil)
 	if watchdog == nil {
 		return
 	}
 	watchdog.stop()
-	runtimeDebug.SetMemoryLimit(-1)
-}
-
-func configuredOOMPolicy() oomPolicy {
-	memoryLimitMu.Lock()
-	limit := memoryLimit
-	memoryLimitMu.Unlock()
-	return newOOMPolicy(limit)
+	runtimeDebug.SetMemoryLimit(watchdog.previousMemoryLimit)
+	runtimeDebug.SetGCPercent(watchdog.previousGCPercent)
 }
 
 func newOOMWatchdog(policy oomPolicy) *oomWatchdog {
@@ -133,6 +149,7 @@ func newOOMWatchdog(policy oomPolicy) *oomWatchdog {
 		ctx:    ctx,
 		cancel: cancel,
 		done:   make(chan struct{}),
+		wake:   make(chan struct{}, 1),
 		policy: policy,
 	}
 	watchdog.state.Store(uint32(oomPressureNormal))
@@ -148,11 +165,13 @@ func (w *oomWatchdog) updatePolicy(policy oomPolicy) {
 	w.policyMu.Lock()
 	w.policy = policy
 	w.policyMu.Unlock()
-	runtimeDebug.SetMemoryLimit(int64(policy.warnAt))
-	log.Infoln("[OOM] watchdog budget updated: limit=%dMB warn=%dMB trigger=%dMB",
+	goLimit := policy.goMemoryLimit(smemory.Total(), goMemoryUsage())
+	runtimeDebug.SetMemoryLimit(goLimit)
+	log.Infoln("[OOM] watchdog budget updated: limit=%dMB warn=%dMB trigger=%dMB Go=%dMB",
 		policy.limit/1024/1024,
 		policy.warnAt/1024/1024,
 		policy.triggerAt/1024/1024,
+		goLimit/1024/1024,
 	)
 }
 
@@ -174,23 +193,21 @@ func (w *oomWatchdog) run() {
 		case <-w.ctx.Done():
 			return
 		case <-timer.C:
-			usage := uint64(smemory.Total())
-			policy := w.currentPolicy()
-			pressure := w.evaluate(policy, usage)
-			interval = nextOOMInterval(interval, pressure)
-			timer.Reset(interval)
+		case <-w.wake:
 		}
+		pressure := w.evaluate(w.currentPolicy(), smemory.Total())
+		interval = nextOOMInterval(interval, pressure)
+		timer.Reset(interval)
 	}
 }
 
 func (w *oomWatchdog) evaluate(policy oomPolicy, usage uint64) oomPressure {
 	previous := oomPressure(w.state.Load())
 	next := policy.classify(previous, usage)
-	w.state.Store(uint32(next))
-
 	if next == oomPressureCritical && previous != oomPressureCritical {
-		respondToMemoryPressure(policy, usage)
+		next = respondToMemoryPressure(policy, usage)
 	}
+	w.state.Store(uint32(next))
 	return next
 }
 
@@ -203,21 +220,38 @@ func newOOMPolicy(limit int64) oomPolicy {
 	if maxSafety := budget / 4; safety > maxSafety {
 		safety = maxSafety
 	}
-	if safety == 0 {
-		safety = 1
-	}
 
 	return oomPolicy{
 		limit:     budget,
 		safety:    safety,
 		warnAt:    saturatingSub(budget, 2*safety),
 		triggerAt: saturatingSub(budget, safety),
-		resumeAt:  saturatingSub(budget, 4*safety),
 	}
 }
 
+// Go's soft limit covers total runtime memory minus released heap pages. Reserve
+// the measured excess footprint for the rest of the extension. If the process
+// already exceeds the warning threshold, avoid allowing further Go growth or
+// requesting an unattainable near-zero heap because native allocations are high.
+func (p oomPolicy) goMemoryLimit(footprint, goUsage uint64) int64 {
+	native := saturatingSub(footprint, goUsage)
+	target := saturatingSub(p.warnAt, native)
+	return int64(max(target, min(goUsage, p.warnAt)))
+}
+
+func goMemoryUsage() uint64 {
+	samples := [...]metrics.Sample{
+		{Name: "/memory/classes/total:bytes"},
+		{Name: "/memory/classes/heap/released:bytes"},
+	}
+	metrics.Read(samples[:])
+	return samples[0].Value.Uint64() - samples[1].Value.Uint64()
+}
+
 func (p oomPolicy) classify(previous oomPressure, usage uint64) oomPressure {
-	if previous == oomPressureCritical && usage >= p.resumeAt {
+	// Keep a sustained episode latched between the trigger and the warning
+	// threshold. A normal working set can then re-arm the next response.
+	if previous == oomPressureCritical && usage >= p.warnAt {
 		return oomPressureCritical
 	}
 	if usage >= p.triggerAt {
@@ -247,18 +281,21 @@ func nextOOMInterval(current time.Duration, pressure oomPressure) time.Duration 
 	}
 }
 
-func respondToMemoryPressure(policy oomPolicy, usage uint64) {
-	log.Warnln("[OOM] pressure critical: usage=%dMB/%dMB — releasing memory and closing connections",
+func respondToMemoryPressure(policy oomPolicy, usage uint64) oomPressure {
+	log.Warnln("[OOM] pressure critical: usage=%dMB/%dMB — releasing unused memory",
 		usage/1024/1024,
 		policy.limit/1024/1024,
 	)
 
 	runtimeDebug.FreeOSMemory()
-	closed := CloseAllConnections()
-	if closed > 0 {
-		log.Warnln("[OOM] closed %d active connections", closed)
+	if after := smemory.Total(); after > 0 && after < policy.triggerAt {
+		return policy.classify(oomPressureNormal, after)
 	}
-	runtimeDebug.FreeOSMemory()
+	if closed := CloseAllConnections(); closed > 0 {
+		log.Warnln("[OOM] closed %d active connections", closed)
+		runtimeDebug.FreeOSMemory()
+	}
+	return oomPressureCritical
 }
 
 func saturatingSub(a, b uint64) uint64 {

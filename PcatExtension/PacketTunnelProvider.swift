@@ -84,8 +84,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         //     captures it the moment we ask, before mihomo allocates much.
         let memory = MemoryMonitor.snapshot()
         let budget = Int64(memory.estimatedLimit)
+        LibmihomoBridge.setMemoryLimit(budget)
         if budget > 0 {
-            LibmihomoBridge.setMemoryLimit(budget)
             Self.logger.info("OOM budget set to \(budget) (resident=\(memory.resident) available=\(memory.available))")
         }
 
@@ -223,7 +223,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let dns = NEDNSSettings(servers: ["198.18.0.2", "fd00:7f::2"])
         dns.matchDomains = [""]
         settings.dnsSettings = dns
-        settings.mtu = 1500
+        settings.mtu = NSNumber(value: LibmihomoBridge.tunnelMTU)
 
         try await setTunnelNetworkSettings(settings)
     }
@@ -231,24 +231,20 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     // MARK: - Memory pressure
 
     private func startMemoryMonitor() {
-        MemoryMonitor.shared.start()
         memoryObserverToken = MemoryMonitor.shared.observe { [weak self] snapshot in
             self?.handleMemoryPressure(snapshot)
         }
+        MemoryMonitor.shared.start()
     }
 
     private func handleMemoryPressure(_ snapshot: MemoryMonitor.Snapshot) {
+        guard snapshot.pressure != .normal else { return }
         Self.logger.warning("memory pressure=\(snapshot.pressure.description) resident=\(snapshot.resident) available=\(snapshot.available)")
-        switch snapshot.pressure {
-        case .normal:
-            return
-        case .warning:
-            // Logs flow through the gRPC stream to the host; nothing to
-            // truncate here. The Go OOM killer also reacts on its own.
-            break
-        case .critical:
-            LibmihomoBridge.closeAllConnections()
+        // iOS may change the process limit while the tunnel is running.
+        if snapshot.estimatedLimit > 0 {
+            LibmihomoBridge.setMemoryLimit(Int64(snapshot.estimatedLimit))
         }
+        LibmihomoBridge.notifyMemoryPressure()
     }
 }
 

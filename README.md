@@ -221,15 +221,19 @@ XCODE_DEVELOPMENT_TEAM=ABCDE12345 PROXYCAT_BUILD_NUMBER=4242 python3 build.py pr
 
 ## 内存预算与 OOM 守护
 
-iOS 会对 `NEPacketTunnelProvider` 强制施加一个**未公开**的内存上限——历史上约 15MB，新版 iOS 上有时会到 50MB；Apple 明确建议[不要硬编码这个数字](https://developer.apple.com/forums/thread/106377)。ProxyCat 不依赖绝对值，而是对压力**信号**作出反应。
+iOS 对 `NEPacketTunnelProvider` 单独计算进程内存。扩展在启动时以 `phys_footprint + os_proc_available_memory()` 估算当前进程预算，取不到估值时使用 50 MiB 作为守护程序的默认值。Dashboard 经 gRPC 显示扩展的实际占用和本次预算。
 
-OOM 守护实现在 `libmihomo/oom.go`，从 sing-box 的 `service/oomkiller`（Apache-2.0）移植，分三层：
+扩展通过 `libmihomo/oom.go` 管理内存。
 
-1. **软 GC**：`runtime/debug.SetMemoryLimit(armed)` 让 Go 在 jetsam 介入之前就主动加大回收力度；
-2. **自适应轮询**：通过 `phys_footprint` 读取 mach `task_vm_info`，根据当前压力状态切换 100ms / 1s / 10s 三档间隔（纯 Go 实现，不依赖 Swift `DispatchSource`）；
-3. **触发响应**：`runtime/debug.FreeOSMemory()` 把 slab 还给内核 + `statistic.DefaultManager.Range(close)` 关闭所有活动连接（连接缓冲是稳态下最大的内存来源）。
+1. **启动。** 在解析配置前，根据进程占用和 Go 运行时已管理的内存估算原生开销，设置 Go GC 的软上限。仍被解析器或活动连接引用的对象会继续占用内存。
+2. **收包。** Go 与 Network Extension 共用 1500 字节的 MTU。gVisor 逐包读取，在同一收包线程交付数据。高流量下，这种模式会增加读取系统调用次数。
+3. **压力响应。** Go 定时检查进程占用，Swift 收到内存压力事件时也会唤醒同一守护程序。达到临界阈值后，先强制回收并重新测量；仍处于临界区时才关闭活动连接。
 
-宿主 App 通过 `SetMemoryLimit(int64)` 设置预算。该值会随 gRPC `StatusMessage.memory_budget` 推送给 Dashboard，UI 因此能展示 `已用 / 预算` 的实时比值。
+导入的配置若指定 `geodata-loader: standard`，iOS 会使用 `memconservative` 按分类读取 GeoIP 和 GeoSite。隧道在编译 DNS 规则前就选定运行时使用的 `redir-host` 模式，跳过仅供 fake-IP 使用的地址池和域名过滤器。编辑器保存配置时仍会校验 YAML 中的 fake-IP 规则。
+
+低内存构建会逐条解码域名来构建默认的 GeoSite 匹配器。隧道的两个 UDP DNS 入口合计最多同时转发 64 个查询。上游响应缓慢且名额已满时，会释放新到达的数据报；客户端可以重试，隧道线程可以继续收包。
+
+修改 `libmihomo/` 或 `mihomo/` 后，先运行 `python3 build.py libmihomo` 更新真机和模拟器的 XCFramework，再构建和安装 App。可在 Settings → Diagnostics 核对内核构建时间。
 
 mihomo 自身的运行时日志缓冲被刻意保持在很小的规模——真正的日志保留发生在宿主 App 中。
 
@@ -279,7 +283,7 @@ mihomo 自身的 REST 控制器（`external-controller`）同时绑定两条监�
 
 实时流路径（`ApplicationLibrary/Logs/LogView.swift`）：
 
-- `onAppear` → `CommandClient.enableLogBuffering()`：开第二个 `LibmihomoCommandClient`（只订阅 logs 不订阅 status），帧抵达后 append 到 `client.logs`（cap 1500，超出 25% 才一次性截尾摊销 O(n) 写）。
+- 打开 Logs 后，宿主单独订阅日志。Go 回调最多保留最新 1,500 条待显示记录，主线程按到达顺序成批取走。显示列表超过 1,875 条时，保留最新 1,500 条。
 - `onDisappear` → `disableLogBuffering()`：关订阅、清缓冲、把 paused 状态归位；下次进入 Logs 是一次全新的订阅。`MainView.scenePhase` 切到非 active 时也会通过 `setAppActive(false)` 关闭日志流（其他状态流不受影响）。
 - 等级筛选（`Debug / Info / Warning / Error / Silent`）纯在本地：`recompute` 走 `entry.level.rawValue >= cutoff` 一遍。选择项写回 `RuntimeSettings.logLevel` 持久化（同时被 iCloud 同步带走），但不再触发任何 IPC——扩展永远推全量。
 - 搜索框：`.searchable` + 内置去抖；命中部分在 `LogRow` 内联高亮。
@@ -361,7 +365,7 @@ HTTPS 重写前需要先在 Settings → MITM Certificate 中创建并安装本�
 
 `domain` 的匹配语法与 mihomo 的 `sniffer.force-domain`、`dns.fake-ip-filter` 等域名配置一致：`example.com` 只匹配自身，`+.example.com` 匹配自身和所有子域名，也支持 `*.example.com`、`.example.com`、`geosite:` 和 `rule-set:`。`encrypted-sni-policy` 控制检测到 ECH / Encrypted ClientHello 时的行为，可选 `skip`（默认，跳过 MITM）、`mitm`（仍然 MITM）和 `reject`（关闭连接）。
 
-支持的 `action` 包括 `reject`、`reject-200`、`reject-img`、`reject-dict`、`reject-array`、`302`、`307`、`request-header`、`request-body`、`response-header`、`response-body`。Header / body 重写使用 `old` 正则匹配和 `new` 替换，支持 `$1`、`$2` 等捕获组引用；body 重写仅适用于有明确 `Content-Length` 的文本类内容。更完整的说明见 [docs/mitm.md](docs/mitm.md)，`sample-profile.yaml` 也包含一份默认注释掉的 MITM 示例块。
+支持的 `action` 包括 `reject`、`reject-200`、`reject-img`、`reject-dict`、`reject-array`、`302`、`307`、`request-header`、`request-body`、`response-header`、`response-body`。Header / body 重写使用 `old` 正则匹配和 `new` 替换，支持 `$1`、`$2` 等捕获组引用。重写文本请求体需要明确的 `Content-Length`，响应体也支持分块传输或未知长度。正文传输大小和解压后大小的上限均为 1 MiB，超出后原样转发。`sample-profile.yaml` 提供了默认注释掉的 MITM 配置示例。详见 [docs/mitm.md](docs/mitm.md)。
 
 ## 网页配置编辑器
 
@@ -412,7 +416,7 @@ Settings → Diagnostics 页面展示 `Libmihomo.Version()` 返回的 `VersionIn
 | 现象 | 可能原因 |
 |---|---|
 | `No such module 'Libmihomo'` | 忘了跑 `python3 build.py libmihomo` |
-| 连上 5 秒就掉线 | 触发 jetsam — 在 Console.app 检查是否有 `PcatExtension` 的 `EXC_RESOURCE` |
+| 连上几秒就掉线 | 按掉线时间检查设备的 JetsamEvent 报告，核对系统终止的进程名和原因。也可在 Saved Logs 查看同次启动的 `[OOM]` 记录和最后加载的规则 |
 | `could not obtain TUN file descriptor` | 跨版本 iOS 的 KVC 路径变了 — 见 `TunnelFileDescriptor.locate(in:logger:)` |
 | 连接成功但所有流量直连 / 全黑 | 检查 YAML 的 `external-controller` 是否可达，并查 Logs 标签页 |
 | Dashboard 上 `Memory` 一直为 0 | 扩展尚未起来，`CommandClient` 还在重连退避中 |
