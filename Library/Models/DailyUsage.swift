@@ -14,7 +14,7 @@ public struct DailyUsageEntry: Codable, Equatable, Identifiable, Sendable {
     public var down: Int64
 
     public var id: String { day }
-    public var total: Int64 { up &+ down }
+    public var total: Int64 { TrafficSnapshot.addBytes(up, down) }
 
     public init(day: String, up: Int64, down: Int64) {
         self.day = day
@@ -38,6 +38,7 @@ public struct DailyUsageLog: Codable, Equatable, Sendable {
     /// and the new totals themselves are treated as the delta.
     public var lastObservedUpTotal: Int64?
     public var lastObservedDownTotal: Int64?
+    public var counterEpoch: String?
 
     public static let empty = DailyUsageLog(
         entries: [],
@@ -48,11 +49,13 @@ public struct DailyUsageLog: Codable, Equatable, Sendable {
     public init(
         entries: [DailyUsageEntry],
         lastObservedUpTotal: Int64?,
-        lastObservedDownTotal: Int64?
+        lastObservedDownTotal: Int64?,
+        counterEpoch: String? = nil
     ) {
         self.entries = entries
         self.lastObservedUpTotal = lastObservedUpTotal
         self.lastObservedDownTotal = lastObservedDownTotal
+        self.counterEpoch = counterEpoch
     }
 }
 
@@ -95,13 +98,14 @@ public enum DailyUsage {
         nextUp: Int64,
         nextDown: Int64
     ) -> (up: Int64, down: Int64) {
-        guard let pUp = previousUp, let pDown = previousDown else {
+        guard let pUp = previousUp, let pDown = previousDown,
+              min(pUp, pDown, nextUp, nextDown) >= 0 else {
             return (0, 0)
         }
         if nextUp < pUp || nextDown < pDown {
-            return (max(0, nextUp), max(0, nextDown))
+            return (nextUp, nextDown)
         }
-        return (nextUp &- pUp, nextDown &- pDown)
+        return (nextUp - pUp, nextDown - pDown)
     }
 
     /// Returns the subset of `entries` whose `day` falls within the
@@ -140,10 +144,10 @@ public enum DailyUsage {
     ) -> [DailyUsageEntry] {
         var merged = entries
         if let idx = merged.firstIndex(where: { $0.day == day }) {
-            merged[idx].up &+= up
-            merged[idx].down &+= down
+            merged[idx].up = TrafficSnapshot.addBytes(merged[idx].up, up)
+            merged[idx].down = TrafficSnapshot.addBytes(merged[idx].down, down)
         } else {
-            merged.append(DailyUsageEntry(day: day, up: up, down: down))
+            merged.append(DailyUsageEntry(day: day, up: max(0, up), down: max(0, down)))
         }
         merged.sort { $0.day < $1.day }
         if merged.count > retentionDays {

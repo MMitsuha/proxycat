@@ -78,6 +78,9 @@ func TestCommandClientStreamsStatusAndCloses(t *testing.T) {
 		if status == nil {
 			t.Fatal("status callback received nil status")
 		}
+		if status.CounterEpoch == "" {
+			t.Fatal("status stream missing counter epoch")
+		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for status callback")
 	}

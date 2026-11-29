@@ -28,16 +28,13 @@ import Observation
 public final class RuntimeSettings {
     public static let shared = RuntimeSettings()
 
-    public var activeProfileID: UUID? {
-        didSet {
-            guard loaded, !isReplacing, activeProfileID != oldValue else { return }
-            _ = persist()
-            // Asymmetric vs the other properties: ProfileStore.setActive
-            // is the user-facing entry point and posts
-            // activeContentDidChange itself, so we don't double-notify
-            // here. Direct writes (e.g. ProfileStore.delete clearing the
-            // selection) post the notification at the call site too.
-        }
+    public private(set) var activeProfileID: UUID?
+
+    func setActiveProfileID(_ id: UUID?) throws {
+        guard id != activeProfileID else { return }
+        var updated = snapshot
+        updated.activeProfileID = id
+        try replace(with: updated)
     }
 
     public var disableExternalController: Bool {
@@ -47,7 +44,12 @@ public final class RuntimeSettings {
             // settings reload coordinator) would call `Reload`, the Go
             // core would re-read the on-disk file with the OLD value,
             // and the toggle would silently revert.
-            guard persist() else { return }
+            guard persist() else {
+                isReplacing = true
+                disableExternalController = oldValue
+                isReplacing = false
+                return
+            }
             NotificationCenter.default.post(
                 name: AppConfiguration.runtimeSettingsDidChange,
                 object: nil
@@ -63,7 +65,12 @@ public final class RuntimeSettings {
             // and the Logs tab filters locally. There is no IPC nudge
             // — the notification only feeds iCloud sync so the choice
             // round-trips to other devices.
-            _ = persist()
+            guard persist() else {
+                isReplacing = true
+                logLevel = oldValue
+                isReplacing = false
+                return
+            }
             NotificationCenter.default.post(
                 name: AppConfiguration.runtimeLogLevelDidChange,
                 object: nil,
@@ -87,10 +94,13 @@ public final class RuntimeSettings {
     /// per field.
     @ObservationIgnored private var isReplacing = false
 
-    private init() {
+    @ObservationIgnored private let path: String
+
+    init(path: String = FilePath.runtimeSettingsFilePath) {
+        self.path = path
         let stored = JSONFileStore.load(
             Snapshot.self,
-            at: FilePath.runtimeSettingsFilePath,
+            at: path,
             default: .defaults
         )
         self.activeProfileID = stored.activeProfileID
@@ -108,7 +118,7 @@ public final class RuntimeSettings {
         )
         return JSONFileStore.saveOrLog(
             snapshot,
-            to: FilePath.runtimeSettingsFilePath,
+            to: path,
             category: "RuntimeSettings"
         )
     }
@@ -118,19 +128,19 @@ public final class RuntimeSettings {
     /// catalog and posted `activeContentDidChange`, so this only owns the
     /// runtime preference fields: persist once, then notify the
     /// consumers that actually care.
-    public func replace(with snapshot: Snapshot) {
+    public func replace(with snapshot: Snapshot) throws {
         let activeChanged = activeProfileID != snapshot.activeProfileID
         let controllerChanged = disableExternalController != snapshot.disableExternalController
         let logLevelChanged = logLevel != snapshot.logLevel
         guard activeChanged || controllerChanged || logLevelChanged else { return }
 
+        try JSONFileStore.save(snapshot, to: path)
         isReplacing = true
         activeProfileID = snapshot.activeProfileID
         disableExternalController = snapshot.disableExternalController
         logLevel = snapshot.logLevel
         isReplacing = false
 
-        guard persist() else { return }
         if controllerChanged {
             NotificationCenter.default.post(
                 name: AppConfiguration.runtimeSettingsDidChange,

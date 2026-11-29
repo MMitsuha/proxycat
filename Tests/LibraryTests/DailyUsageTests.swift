@@ -175,42 +175,73 @@ import Testing
         #expect(DailyUsage.entriesInWindow(entries, days: 0).isEmpty)
     }
 
-    // MARK: - Counter-reset double-count regression
+    @MainActor @Test func malformedFrameDoesNotMoveBaselineAcrossMidnight() throws {
+        let store = DailyUsageStore(loadingFrom: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path)
+        let before = Date(timeIntervalSince1970: 86_399)
+        let after = before.addingTimeInterval(2)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(secondsFromGMT: 0))
+        func record(_ up: Int64, _ down: Int64, _ date: Date) {
+            store.record(snapshot: .init(up: 0, down: 0, upTotal: up, downTotal: down, connections: 0), at: date, calendar: calendar)
+        }
 
-    @Test func zeroSampleAfterPersistedBaselineDoesNotCreditNextRealFrame() {
-        // Reproduces the host-launch scenario where the @Observable
-        // default `.zero` is read by a new subscriber. Before the
-        // dropFirst() fix, the zero would be treated as a counter reset
-        // (newTotal < persisted lastTotal), reseed the baseline at 0,
-        // and the next real frame would credit the entire extension
-        // cumulative as a delta — double-counting whatever the previous
-        // session already wrote.
-        //
-        // The pure delta() helper still treats nextTotal < prevTotal as
-        // a reset; this test pins the contract so the routing layer
-        // (TrafficCoordinator) must keep dropping the synthetic zero.
-        let resetSample = DailyUsage.delta(
-            previousUp: 100_000,
-            previousDown: 200_000,
-            nextUp: 0,
-            nextDown: 0
-        )
-        // After the reset, the new totals (0, 0) themselves are the
-        // delta — that is, no bytes credited (correct).
-        #expect(resetSample.up == 0)
-        #expect(resetSample.down == 0)
+        record(100, 200, before)
+        record(105, 210, before)
+        record(-1, 250, after)
+        record(115, 230, after)
+        #expect(store.entries == [
+            .init(day: "1970-01-01", up: 5, down: 10),
+            .init(day: "1970-01-02", up: 10, down: 20),
+        ])
+    }
 
-        // Now the *next* real frame would compare against the now-zero
-        // baseline. If we hadn't dropped the synthetic zero upstream,
-        // this would credit the whole extension cumulative.
-        let nextDelta = DailyUsage.delta(
-            previousUp: 0,
-            previousDown: 0,
-            nextUp: 200_500,
-            nextDown: 400_000
+    @MainActor @Test func disconnectAndIdleFramesPreserveTheUsageBaseline() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let initial = DailyUsageLog(entries: [], lastObservedUpTotal: 100, lastObservedDownTotal: 200)
+        try JSONFileStore.save(initial, to: file.path)
+        let store = DailyUsageStore(loadingFrom: file.path)
+        let client = CommandClient()
+        let coordinator = TrafficCoordinator(commandClient: client, usageStore: store)
+        coordinator.start()
+        defer { withExtendedLifetime(coordinator) {} }
+
+        let sample = TrafficSnapshot(up: 0, down: 0, upTotal: 110, downTotal: 220, connections: 0)
+        client.receiveTraffic(sample, at: .now)
+        client.disconnect()
+        #expect(client.traffic == .zero)
+        client.receiveTraffic(sample, at: .now)
+        #expect(store.entries.first?.up == 10)
+        #expect(store.entries.first?.down == 20)
+
+        // A real zero status from the core does start a fresh baseline.
+        client.receiveTraffic(.zero, at: .now)
+        client.receiveTraffic(sample, at: .now)
+        #expect(store.entries.first?.up == 120)
+        #expect(store.entries.first?.down == 240)
+    }
+
+    @MainActor @Test func restartDuringSuspensionCountsTheNewProcessEvenWhenTotalsMatch() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let saved = DailyUsageLog(entries: [], lastObservedUpTotal: 40, lastObservedDownTotal: 80, counterEpoch: "old")
+        try JSONFileStore.save(saved, to: url.path)
+        let store = DailyUsageStore(loadingFrom: url.path)
+        let sample = TrafficSnapshot(up: 0, down: 0, upTotal: 40, downTotal: 80, connections: 0, counterEpoch: "new")
+        store.record(snapshot: sample)
+        store.record(snapshot: sample)
+        #expect(store.entries.first?.up == 40)
+        #expect(store.entries.first?.down == 80)
+    }
+
+    @Test func trafficSumsStayRepresentableAcrossCounterResets() {
+        let entries = DailyUsage.merge(
+            entries: [.init(day: "2026-05-03", up: Int64.max - 2, down: 10)],
+            addingDayKey: "2026-05-03", up: 4, down: 3
         )
-        #expect(nextDelta.up == 200_500)
-        #expect(nextDelta.down == 400_000)
+        #expect(entries.first?.up == Int64.max)
+        #expect(entries.first?.down == 13)
+        #expect(entries.first?.total == Int64.max)
     }
 
     // MARK: - DailyUsageLog round-trip

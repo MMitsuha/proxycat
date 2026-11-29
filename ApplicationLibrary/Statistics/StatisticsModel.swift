@@ -69,7 +69,7 @@ struct UsageModel {
     let totalUp: Int64
     let totalDown: Int64
 
-    var total: Int64 { totalUp &+ totalDown }
+    var total: Int64 { TrafficSnapshot.addBytes(totalUp, totalDown) }
 }
 
 /// Pure shaping of the persisted daily log into the windowed model the
@@ -88,8 +88,8 @@ enum StatisticsUsage {
             endingAt: endingAt,
             calendar: calendar
         )
-        let totalUp = windowed.reduce(into: Int64(0)) { $0 &+= $1.up }
-        let totalDown = windowed.reduce(into: Int64(0)) { $0 &+= $1.down }
+        let totalUp = windowed.reduce(Int64(0)) { TrafficSnapshot.addBytes($0, $1.up) }
+        let totalDown = windowed.reduce(Int64(0)) { TrafficSnapshot.addBytes($0, $1.down) }
         return UsageModel(
             recent: Array(windowed.reversed()),
             series: series(entries: entries, range: range, endingAt: endingAt, calendar: calendar),

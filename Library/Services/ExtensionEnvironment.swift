@@ -49,7 +49,7 @@ public final class ExtensionEnvironment {
         self.profile = profile
         self.commandClient = commandClient
         self.lifecycle = VPNLifecycleCoordinator(profile: profile, commandClient: commandClient)
-        self.settings = SettingsChangeCoordinator(commandClient: commandClient)
+        self.settings = SettingsChangeCoordinator(commandClient: commandClient, profile: profile)
         self.autoConnect = AutoConnectCoordinator(profile: profile, store: HostSettingsStore.shared)
         self.traffic = TrafficCoordinator(commandClient: commandClient, usageStore: DailyUsageStore.shared)
     }

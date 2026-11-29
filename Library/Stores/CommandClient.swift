@@ -31,6 +31,7 @@ public final class CommandClient: ControllerTransport {
     public private(set) var lastDisconnectMessage: String?
     public private(set) var logs: [LogEntry] = []
     public private(set) var traffic: TrafficSnapshot = .zero
+    @ObservationIgnored var onTrafficSample: ((TrafficSnapshot, Date) -> Void)?
     /// Memory used by the *extension* process. Reported by the server in
     /// every Status frame so the host always reads the right process'
     /// usage (the host app has a separate, much larger jetsam budget).
@@ -353,19 +354,27 @@ public final class CommandClient: ControllerTransport {
         lastDisconnectMessage = message.isEmpty ? nil : message
     }
 
-    fileprivate func didReceive(status: LibmihomoCommandStatus, from bridgeID: UUID) {
+    fileprivate func didReceive(status: LibmihomoCommandStatus, from bridgeID: UUID, at date: Date) {
         guard self.bridgeID == bridgeID else { return }
-        traffic = TrafficSnapshot(
+        let snapshot = TrafficSnapshot(
             up: status.up,
             down: status.down,
             upTotal: status.upTotal,
             downTotal: status.downTotal,
-            connections: status.connections
+            connections: status.connections,
+            counterEpoch: status.counterEpoch
         )
+        receiveTraffic(snapshot, at: date)
         let resident = Int(status.memoryResident)
         let budget = Int(status.memoryBudget)
         let available = max(0, budget - resident)
         memory = MemoryStats(resident: resident, available: available)
+    }
+
+    func receiveTraffic(_ snapshot: TrafficSnapshot, at date: Date) {
+        guard snapshot.upTotal >= 0, snapshot.downTotal >= 0 else { return }
+        traffic = snapshot
+        onTrafficSample?(snapshot, date)
     }
 
     fileprivate func didReceive(log entry: LogEntry, from bridgeID: UUID) {
@@ -420,7 +429,8 @@ private final class ClientBridge: NSObject, LibmihomoCommandClientDelegateProtoc
     func onStatus(_ status: LibmihomoCommandStatus?) {
         guard let status else { return }
         let id = id
-        Task { @MainActor [weak owner] in owner?.didReceive(status: status, from: id) }
+        let receivedAt = Date()
+        Task { @MainActor [weak owner] in owner?.didReceive(status: status, from: id, at: receivedAt) }
     }
 
     func onLog(_ level: Int, payload: String?, timestampNs: Int64) {

@@ -1,7 +1,7 @@
 import XCTest
 
 final class WebEditorSettingsUITests: XCTestCase {
-    func testTokenIsHiddenAndPortAutoSaves() {
+    func testTokenIsHiddenAndPortAutoSaves() throws {
         let app = XCUIApplication()
         app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launchEnvironment["PROXYCAT_WEB_TOKEN"] = "ui-test-token"
@@ -54,15 +54,17 @@ final class WebEditorSettingsUITests: XCTestCase {
         // Editing the port applies automatically; there is no Save button.
         let portField = app.textFields["webEditor.port"]
         XCTAssertTrue(portField.waitForExistence(timeout: 5))
-        portField.tap()
-        let existingPort = (portField.value as? String) ?? ""
-        portField.typeText(
-            String(repeating: XCUIKeyboardKey.delete.rawValue, count: existingPort.count)
-        )
-        portField.typeText("47899")
+        let existingPort = try XCTUnwrap(portField.value as? String)
+        let replacementPort = existingPort == "47899" ? "47900" : "47899"
+        // The text is right aligned. Tapping the center can put the caret
+        // before the digits, where backspace has no effect.
+        portField.coordinate(withNormalizedOffset: CGVector(dx: 0.999, dy: 0.5)).tap()
+        let backspaces = String(repeating: XCUIKeyboardKey.delete.rawValue, count: existingPort.count)
+        portField.typeText(backspaces + replacementPort)
+        XCTAssertEqual(portField.value as? String, replacementPort)
 
         let updatedURL = expectation(
-            for: NSPredicate(format: "label CONTAINS %@", ":47899/"),
+            for: NSPredicate(format: "label CONTAINS %@", ":\(replacementPort)/"),
             evaluatedWith: accessURL
         )
         wait(for: [updatedURL], timeout: 10)

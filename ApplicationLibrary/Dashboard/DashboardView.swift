@@ -32,11 +32,13 @@ public struct DashboardView: View {
         .background(ProxyCatUI.pageBackground.ignoresSafeArea())
         .navigationTitle("ProxyCat")
         .navigationBarTitleDisplayMode(.large)
-        // Once OS status moves off `.disconnected`, hand the button-disabled
-        // state back to `isInTransition` / `profile.isConnected`. (Synchronous
-        // start failures don't move status; the `catch` arm in `toggle`
-        // clears `isStarting` itself.)
-        .onChange(of: profile.status) { _, _ in isStarting = false }
+        .onChange(of: profile.status) { previous, current in
+            // Installing the first configuration publishes .disconnected
+            // before iOS acknowledges the pending start request.
+            if previous != .invalid || current != .disconnected {
+                isStarting = false
+            }
+        }
         .errorAlert($connectError, title: "Cannot connect")
     }
 
@@ -70,7 +72,7 @@ public struct DashboardView: View {
             .buttonStyle(.borderedProminent)
             .controlSize(.regular)
             .tint(profile.isConnected ? .red : .accentColor)
-            .disabled(profileStore.active == nil || isInTransition || isStarting)
+            .disabled(isInTransition || isStarting || (!profile.isConnected && profileStore.active == nil))
             .accessibilityIdentifier("dashboard.connect")
 
             webUIRow
@@ -282,17 +284,9 @@ public struct DashboardView: View {
             connectError = String(localized: "Pick a profile first.")
             return
         }
-        // Lock the button before kicking off the start task. The system
-        // status notification only fires after `ExtensionProfile.start()`
-        // finishes its manager save and `startVPNTunnel` reaches the
-        // extension; without this local guard, a second tap during that
-        // window queues a duplicate start and surfaces an NEVPN error.
-        // `.onChange(of: profile.status)` clears the flag once the OS
-        // takes over (or when a synchronous failure leaves status put).
+        // Keep repeated taps from submitting another start during installation
+        // or while waiting for the first tunnel status change.
         isStarting = true
-        // The Go core reads the active profile YAML and runtime settings
-        // from the App Group container itself, so all the host has to do
-        // is await the manager save inside ExtensionProfile.start().
         Task {
             do {
                 try await profile.start()

@@ -82,7 +82,8 @@ import Testing
 
     private func makeCatalog(in directory: URL) throws {
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
-        try Data("[]".utf8).write(
+        let profile = Profile(name: "Test", fileName: "profile.yaml")
+        try JSONEncoder().encode([profile]).write(
             to: directory.appendingPathComponent(AppConfiguration.profileIndexFileName)
         )
         try Data("mixed-port: 7890\n".utf8).write(
@@ -157,5 +158,205 @@ import Testing
 
         #expect(hasCatalog(root.appendingPathComponent("Profiles")))
         #expect(!fm.fileExists(atPath: temporary.path))
+    }
+
+    @Test func recoversCompleteBackupAndPreservesDamagedLiveFiles() throws {
+        let root = try makeRoot()
+        defer { try? fm.removeItem(at: root) }
+        let live = root.appendingPathComponent("Profiles")
+        try makeCatalog(in: live)
+        let badIndex = Data("{".utf8)
+        try badIndex.write(to: live.appendingPathComponent(AppConfiguration.profileIndexFileName))
+        let previous = root.appendingPathComponent("Profiles.previous-\(UUID().uuidString)")
+        try makeCatalog(in: previous)
+        let index = AppConfiguration.profileIndexFileName
+        let expected = try Data(contentsOf: previous.appendingPathComponent(index))
+
+        ProfileStoreDirectoryRecovery.recover(root: root, fileManager: fm)
+
+        #expect(try Data(contentsOf: live.appendingPathComponent(index)) == expected)
+        let directories = try fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+        let displaced = try #require(directories.first { $0.lastPathComponent.hasPrefix("Profiles.damaged-") })
+        #expect(try Data(contentsOf: displaced.appendingPathComponent(index)) == badIndex)
+    }
+
+    @Test func skipsBackupWhoseIndexReferencesMissingYAML() throws {
+        let root = try makeRoot()
+        defer { try? fm.removeItem(at: root) }
+        let previous = root.appendingPathComponent("Profiles.previous-\(UUID().uuidString)")
+        try makeCatalog(in: previous)
+        try fm.removeItem(at: previous.appendingPathComponent("profile.yaml"))
+        let temporary = root.appendingPathComponent("Profiles.restore-\(UUID().uuidString)")
+        try makeCatalog(in: temporary)
+
+        ProfileStoreDirectoryRecovery.recover(root: root, fileManager: fm)
+
+        #expect(hasCatalog(root.appendingPathComponent("Profiles")))
+    }
+
+    @Test func retainsBackupWhenLivePathIsBlockedAndSucceedsOnRetry() throws {
+        let root = try makeRoot()
+        defer { try? fm.removeItem(at: root) }
+        let live = root.appendingPathComponent("Profiles")
+        let obstruction = Data("unrelated".utf8)
+        try obstruction.write(to: live)
+        let previous = root.appendingPathComponent("Profiles.previous-\(UUID().uuidString)")
+        try makeCatalog(in: previous)
+
+        #expect(!ProfileStoreDirectoryRecovery.recover(root: root, fileManager: fm))
+        #expect(hasCatalog(previous))
+        #expect(try Data(contentsOf: live) == obstruction)
+
+        try fm.removeItem(at: live)
+        #expect(ProfileStoreDirectoryRecovery.recover(root: root, fileManager: fm))
+        #expect(hasCatalog(live))
+    }
+
+    @Test func failedPromotionRollsBackLiveDirectoryAndKeepsBackup() throws {
+        final class FailPromotion: FileManager, @unchecked Sendable {
+            override func moveItem(at source: URL, to destination: URL) throws {
+                if source.lastPathComponent.hasPrefix("Profiles.previous-") {
+                    throw CocoaError(.fileWriteUnknown)
+                }
+                try super.moveItem(at: source, to: destination)
+            }
+        }
+        let root = try makeRoot()
+        defer { try? fm.removeItem(at: root) }
+        let live = root.appendingPathComponent("Profiles")
+        try makeCatalog(in: live)
+        let index = live.appendingPathComponent(AppConfiguration.profileIndexFileName)
+        let damaged = Data("{".utf8)
+        try damaged.write(to: index)
+        let previous = root.appendingPathComponent("Profiles.previous-\(UUID().uuidString)")
+        try makeCatalog(in: previous)
+
+        #expect(!ProfileStoreDirectoryRecovery.recover(root: root, fileManager: FailPromotion()))
+
+        #expect(try Data(contentsOf: index) == damaged)
+        #expect(hasCatalog(previous))
+    }
+}
+
+@MainActor @Suite struct ProfileMutationTests {
+    private let fm = FileManager.default
+    private let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    private var directory: URL { root.appendingPathComponent("Profiles") }
+    private var index: URL { directory.appendingPathComponent("index.json") }
+    private var runtimeURL: URL { root.appendingPathComponent("runtime_settings.json") }
+    private func makeStore() -> ProfileStore {
+        ProfileStore(root: root, runtime: RuntimeSettings(path: runtimeURL.path))
+    }
+
+    @Test func failedDeletionKeepsProfileYAML() async throws {
+        defer { try? fm.removeItem(at: root) }
+        let store = makeStore()
+        let yaml = ValidatedProfileYAML(content: "mixed-port: 7890\n")
+        let profile = try await store.importYAML(yaml, name: "Before")
+        try fm.removeItem(at: index)
+        try fm.createDirectory(at: index, withIntermediateDirectories: false)
+        #expect(throws: (any Error).self) { try store.delete(profile) }
+        #expect(store.profiles == [profile])
+        #expect(store.activeProfileID == profile.id)
+        #expect(try String(contentsOf: directory.appendingPathComponent(profile.fileName), encoding: .utf8) == yaml.content)
+    }
+
+    @Test func deletionAndEditsRespectFilenameReassignmentDuringRestore() async throws {
+        defer { try? fm.removeItem(at: root) }
+        let store = makeStore()
+        let stale = try await store.importYAML(.init(content: "mixed-port: 7890\n"), name: "Original")
+        let restored = Profile(id: stale.id, name: "Local", fileName: "restored.yaml")
+        let other = Profile(name: "Other", fileName: stale.fileName)
+        let restoredContent = "mixed-port: 7891\n"
+        let otherContent = "mixed-port: 7892\n"
+        try await store.replaceAll(
+            with: [restored, other], contentsByID: [restored.id: restoredContent, other.id: otherContent],
+            activeProfileID: restored.id
+        )
+        await #expect(throws: CancellationError.self) {
+            try await store.updateContent(of: stale, validatedYAML: .init(content: "mixed-port: 7893\n"))
+        }
+        #expect(try String(contentsOf: directory.appendingPathComponent(stale.fileName), encoding: .utf8) == otherContent)
+        try store.delete(stale)
+        #expect(makeStore().profiles == [other])
+        #expect(fm.fileExists(atPath: directory.appendingPathComponent(other.fileName).path))
+        #expect(!fm.fileExists(atPath: directory.appendingPathComponent(restored.fileName).path))
+    }
+
+    @Test func failedImportCanBeRetriedWithoutDuplicateFilesOrRows() async throws {
+        defer { try? fm.removeItem(at: root) }
+        let store = makeStore()
+        try fm.createDirectory(at: index, withIntermediateDirectories: true)
+        let yaml = ValidatedProfileYAML(content: "mixed-port: 7890\n")
+        await #expect(throws: (any Error).self) { try await store.importYAML(yaml, name: "First") }
+        #expect(store.profiles.isEmpty)
+        #expect(try fm.contentsOfDirectory(atPath: directory.path) == ["index.json"])
+        try fm.removeItem(at: index)
+        let profile = try await store.importYAML(yaml, name: "First")
+        #expect(makeStore().profiles == [profile])
+    }
+
+    @Test func failedEditPreservesOldBytesAndMetadata() async throws {
+        defer { try? fm.removeItem(at: root) }
+        let store = makeStore()
+        let yaml = ValidatedProfileYAML(content: "mixed-port: 7890\n")
+        let profile = try await store.importYAML(yaml, name: "Before")
+        try fm.removeItem(at: index)
+        try fm.createDirectory(at: index, withIntermediateDirectories: false)
+        await #expect(throws: (any Error).self) {
+            try await store.updateContent(of: profile, validatedYAML: .init(content: "mixed-port: 7891\n"), name: "After")
+        }
+        #expect(store.profiles == [profile])
+        #expect(try String(contentsOf: directory.appendingPathComponent(profile.fileName), encoding: .utf8) == yaml.content)
+    }
+
+    @Test func failedRestoreSelectionRollsBackWholeCatalogAndCanRetry() async throws {
+        defer { try? fm.removeItem(at: root) }
+        let store = makeStore()
+        let yaml = ValidatedProfileYAML(content: "mixed-port: 7890\n")
+        let old = try await store.importYAML(yaml, name: "Original")
+        let restored = Profile(name: "Restored", fileName: "restored.yaml")
+        try fm.removeItem(at: runtimeURL)
+        try fm.createDirectory(at: runtimeURL, withIntermediateDirectories: false)
+        await #expect(throws: (any Error).self) {
+            try await store.replaceAll(with: [restored], contentsByID: [restored.id: yaml.content], activeProfileID: restored.id)
+        }
+        #expect(store.profiles == [old])
+        #expect(try JSONDecoder().decode([Profile].self, from: Data(contentsOf: index)) == [old])
+        #expect(try String(contentsOf: directory.appendingPathComponent(old.fileName), encoding: .utf8) == yaml.content)
+        try fm.removeItem(at: runtimeURL)
+        try await store.replaceAll(with: [restored], contentsByID: [restored.id: yaml.content], activeProfileID: restored.id)
+        let reopened = makeStore()
+        #expect(reopened.profiles == [restored])
+        #expect(reopened.activeProfileID == restored.id)
+    }
+
+    @Test func corruptIndexSurvivesAnImportAttemptAndCanBeExplicitlyRestored() async throws {
+        defer { try? fm.removeItem(at: root) }
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        let corrupt = Data("incomplete catalog".utf8)
+        try corrupt.write(to: index)
+        let store = makeStore()
+        let yaml = ValidatedProfileYAML(content: "mixed-port: 7890\n")
+        await #expect(throws: (any Error).self) { try await store.importYAML(yaml, name: "First") }
+        #expect(try Data(contentsOf: index) == corrupt)
+        let restored = Profile(name: "Restored", fileName: "restored.yaml")
+        try await store.replaceAll(with: [restored], contentsByID: [restored.id: yaml.content], activeProfileID: restored.id)
+        #expect(makeStore().profiles == [restored])
+    }
+
+    @Test func selectionWriteFailureLeavesPreviousSelectionAndAllowsRetry() async throws {
+        defer { try? fm.removeItem(at: root) }
+        let store = makeStore()
+        let yaml = ValidatedProfileYAML(content: "mixed-port: 7890\n")
+        let first = try await store.importYAML(yaml, name: "First")
+        let second = try await store.importYAML(yaml, name: "Second")
+        try fm.removeItem(at: runtimeURL)
+        try fm.createDirectory(at: runtimeURL, withIntermediateDirectories: false)
+        #expect(throws: (any Error).self) { try store.setActive(second) }
+        #expect(store.activeProfileID == first.id)
+        try fm.removeItem(at: runtimeURL)
+        try store.setActive(second)
+        #expect(makeStore().activeProfileID == second.id)
     }
 }

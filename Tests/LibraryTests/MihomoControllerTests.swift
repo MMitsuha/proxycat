@@ -61,6 +61,7 @@ import Testing
     @MainActor
     private final class RecordingTransport: ControllerTransport {
         private(set) var requests: [ControllerHTTPRequest] = []
+        var beforeResponse: (() -> Void)?
         private let response: ControllerHTTPResponse
 
         init(response: ControllerHTTPResponse) {
@@ -72,43 +73,46 @@ import Testing
             timeout _: TimeInterval
         ) async throws -> ControllerHTTPResponse {
             requests.append(request)
+            beforeResponse?()
             return response
         }
     }
 
-    private static let snapshotJSON = """
-    {
-      "downloadTotal": 4096,
-      "uploadTotal": 1024,
-      "connections": [
+    private static func snapshotJSON(upload: Int64 = 10, download: Int64 = 20) -> Data {
+        """
         {
-          "id": "abc-123",
-          "metadata": {
-            "network": "tcp",
-            "type": "HTTP",
-            "sourceIP": "192.0.2.10",
-            "destinationIP": "198.51.100.7",
-            "sourcePort": "54321",
-            "destinationPort": "443",
-            "host": "example.com",
-            "process": "Safari",
-            "processPath": "/Applications/Safari"
-          },
-          "upload": 10,
-          "download": 20,
-          "start": "2026-05-11T14:00:00.123Z",
-          "chains": ["Proxy", "DIRECT"],
-          "rule": "DomainSuffix",
-          "rulePayload": "example.com"
+          "downloadTotal": 4096,
+          "uploadTotal": 1024,
+          "connections": [
+            {
+              "id": "abc-123",
+              "metadata": {
+                "network": "tcp",
+                "type": "HTTP",
+                "sourceIP": "192.0.2.10",
+                "destinationIP": "198.51.100.7",
+                "sourcePort": "54321",
+                "destinationPort": "443",
+                "host": "example.com",
+                "process": "Safari",
+                "processPath": "/Applications/Safari"
+              },
+              "upload": \(upload),
+              "download": \(download),
+              "start": "2026-05-11T14:00:00.123Z",
+              "chains": ["Proxy", "DIRECT"],
+              "rule": "DomainSuffix",
+              "rulePayload": "example.com"
+            }
+          ],
+          "memory": 0
         }
-      ],
-      "memory": 0
+        """.data(using: .utf8)!
     }
-    """.data(using: .utf8)!
 
     @Test func connectionsDecodesSnapshotAndDate() async throws {
         let transport = RecordingTransport(
-            response: ControllerHTTPResponse(status: 200, body: Self.snapshotJSON)
+            response: ControllerHTTPResponse(status: 200, body: Self.snapshotJSON())
         )
         let controller = MihomoController(transport: transport)
 
@@ -139,6 +143,72 @@ import Testing
 
         #expect(transport.requests.first?.method == "DELETE")
         #expect(transport.requests.first?.path == "/connections/abc%2Fdef")
+    }
+
+    private func snapshot(upload: Int64, download: Int64) async throws -> ConnectionsSnapshot {
+        let payload = Self.snapshotJSON(upload: upload, download: download)
+        let transport = RecordingTransport(response: .init(status: 200, body: payload))
+        return try await MihomoController(transport: transport).connections()
+    }
+
+    @Test func negativeCountersDoNotBecomeRateBaselines() async throws {
+        let transport = RecordingTransport(response: .init(status: 200, body: Data()))
+        let store = ConnectionsStore(transport: transport)
+        let start = ContinuousClock.now
+        let invalid = try await snapshot(upload: -10, download: 15)
+        let next = try await snapshot(upload: 500, download: 50)
+        store.apply(invalid, at: start)
+        #expect(store.connections.isEmpty)
+        store.apply(next, at: start + .seconds(1))
+        #expect(store.connections.first?.uploadSpeed == 0)
+    }
+
+    @Test func chainRateSaturatesWhenConnectionsShareAnOutbound() async throws {
+        let transport = RecordingTransport(response: .init(status: 200, body: Data()))
+        let store = ConnectionsStore(transport: transport)
+        let sample = try await snapshot(upload: 0, download: 0)
+        let template = try #require(sample.connections?.first)
+        func frame(download: Int64) -> ConnectionsSnapshot {
+            let connections = ["a", "b"].map { id in
+                Connection(id: id, metadata: template.metadata, upload: 0, download: download,
+                           start: template.start, chains: ["Proxy"], rule: template.rule,
+                           rulePayload: template.rulePayload)
+            }
+            return ConnectionsSnapshot(downloadTotal: .max, uploadTotal: 0, connections: connections, memory: nil)
+        }
+        let start = ContinuousClock.now
+        store.apply(frame(download: 0), at: start)
+        store.apply(frame(download: Int64.max / 2 + 1), at: start + .seconds(1))
+        #expect(store.speedByChain["Proxy"] == .max)
+    }
+
+    @Test(arguments: [true, false]) func oldCloseErrorDoesNotSurviveStop(closeAll: Bool) async {
+        let transport = RecordingTransport(response: .init(status: 503, body: Data()))
+        let store = ConnectionsStore(transport: transport)
+        transport.beforeResponse = { [weak store] in store?.stop() }
+        if closeAll {
+            await store.closeAll()
+        } else {
+            await store.close(id: "abc-123")
+        }
+        #expect(store.loadError == nil)
+    }
+
+    @Test func connectionRatesUseTimeBetweenSuccessfulSnapshots() async throws {
+        let transport = RecordingTransport(response: .init(status: 200, body: Self.snapshotJSON()))
+        let store = ConnectionsStore(transport: transport)
+        let start = ContinuousClock.now
+        let first = try await snapshot(upload: 100, download: 200)
+        let next = try await snapshot(upload: 150, download: 400)
+        store.apply(first, at: start)
+        #expect(store.connections.first?.downloadSpeed == 0)
+        store.apply(next, at: start + .milliseconds(2500))
+        #expect(store.connections.first?.uploadSpeed == 20)
+        #expect(store.connections.first?.downloadSpeed == 80)
+        #expect(store.speedByChain["Proxy"] == 80)
+        store.stop()
+        store.apply(next, at: start + .seconds(5))
+        #expect(store.connections.first?.uploadSpeed == 0)
     }
 
     @Test func closeAllConnectionsUsesCollectionPath() async throws {

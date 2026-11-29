@@ -55,6 +55,7 @@ public final class ConnectionsStore {
     /// dictionary at 1 Hz. Never published to SwiftUI, so the buffer
     /// keeps its storage between polls.
     @ObservationIgnored private var prevByID: [String: Connection] = [:]
+    @ObservationIgnored private var lastSnapshotTime: ContinuousClock.Instant?
 
     /// Polling interval. Matches the WebSocket cadence the server-side
     /// /connections endpoint pushes at, so the UI feels identical.
@@ -124,6 +125,7 @@ public final class ConnectionsStore {
         speedByChain = [:]
         loadError = nil
         prevByID.removeAll(keepingCapacity: true)
+        lastSnapshotTime = nil
     }
 
     deinit {
@@ -135,18 +137,22 @@ public final class ConnectionsStore {
     /// next snapshot frame, so we don't optimistically remove it locally
     /// — that would cause a row to flash back if the close fails.
     public func close(id: String) async {
+        let generation = self.generation
         do {
             try await controller.closeConnection(id: id)
         } catch {
+            guard generation == self.generation else { return }
             loadError = error.localizedDescription
         }
     }
 
     /// `DELETE /connections`.
     public func closeAll() async {
+        let generation = self.generation
         do {
             try await controller.closeAllConnections()
         } catch {
+            guard generation == self.generation else { return }
             loadError = error.localizedDescription
         }
     }
@@ -191,7 +197,10 @@ public final class ConnectionsStore {
         return true
     }
 
-    private func apply(_ snapshot: ConnectionsSnapshot) {
+    func apply(_ snapshot: ConnectionsSnapshot, at instant: ContinuousClock.Instant = .now) {
+        // Poll latency and retry delays both count toward the sampling interval.
+        let seconds = lastSnapshotTime.map { $0.duration(to: instant) / .seconds(1) } ?? 0
+        lastSnapshotTime = instant
         let prev = connections
         prevByID.removeAll(keepingCapacity: true)
         prevByID.reserveCapacity(prev.count)
@@ -203,21 +212,19 @@ public final class ConnectionsStore {
         var chainSpeeds: [String: Int64] = [:]
         chainSpeeds.reserveCapacity(prevByID.count)
 
-        for var c in incoming {
-            if let p = prevByID[c.id] {
-                // Bytes are monotonic per connection. Clamp to 0 to
-                // defend against the edge case where mihomo's snapshot
-                // reorders frames (we've never seen it but the cost is
-                // a single max).
-                c.uploadSpeed = max(0, c.upload - p.upload)
-                c.downloadSpeed = max(0, c.download - p.download)
+        // A negative cumulative count cannot establish a baseline. Once the
+        // row returns with valid totals, its first rate starts at zero.
+        for var c in incoming where c.upload >= 0 && c.download >= 0 {
+            if let p = prevByID[c.id], seconds > 0 {
+                c.uploadSpeed = Self.bytesPerSecond(delta: c.upload - p.upload, seconds: seconds)
+                c.downloadSpeed = Self.bytesPerSecond(delta: c.download - p.download, seconds: seconds)
             } else {
                 c.uploadSpeed = 0
                 c.downloadSpeed = 0
             }
             next.append(c)
             for chain in c.chains {
-                chainSpeeds[chain, default: 0] += c.downloadSpeed
+                chainSpeeds[chain] = TrafficSnapshot.addBytes(chainSpeeds[chain, default: 0], c.downloadSpeed)
             }
         }
 
@@ -229,9 +236,14 @@ public final class ConnectionsStore {
             return lhs.id < rhs.id
         }
         connections = next
-        uploadTotal = snapshot.uploadTotal
-        downloadTotal = snapshot.downloadTotal
+        uploadTotal = max(0, snapshot.uploadTotal)
+        downloadTotal = max(0, snapshot.downloadTotal)
         speedByChain = chainSpeeds
         recomputeFilter()
+    }
+
+    private static func bytesPerSecond(delta: Int64, seconds: Double) -> Int64 {
+        let rate = Double(max(0, delta)) / seconds
+        return Int64(exactly: rate.rounded(.towardZero)) ?? .max
     }
 }

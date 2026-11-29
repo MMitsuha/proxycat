@@ -68,7 +68,7 @@ struct ConnectionRow: View {
     }
 
     private var totalString: String {
-        let total = connection.upload + connection.download
+        let total = TrafficSnapshot.addBytes(connection.upload, connection.download)
         return ByteFormatter.string(total)
     }
 }

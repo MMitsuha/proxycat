@@ -1,4 +1,6 @@
 import Foundation
+import NetworkExtension
+import Observation
 import Testing
 @testable import Library
 
@@ -70,5 +72,215 @@ import Testing
         #expect(LogRetention.last10.rawValue == 10)
         #expect(LogRetention.last50.rawValue == 50)
         #expect(LogRetention.last100.rawValue == 100)
+    }
+}
+
+@MainActor
+@Suite struct TunnelInstallationTests {
+    private enum Permission: Error { case denied }
+
+    @Test func loadingOnFirstLaunchDoesNotInstallTheVPNConfiguration() async throws {
+        var saves = 0
+        let profile = ExtensionProfile(loadManagers: { [] }, persist: { _ in saves += 1 })
+        try await profile.load()
+        #expect(saves == 0)
+        #expect(profile.manager == nil)
+        #expect(profile.status == .invalid)
+    }
+
+    @Test func connectRetriesPermissionAfterDenial() async {
+        var saves = 0
+        let profile = ExtensionProfile(loadManagers: { [] }, persist: { _ in
+            saves += 1
+            throw Permission.denied
+        })
+        for _ in 0..<2 {
+            await #expect(throws: Permission.denied) { try await profile.start() }
+        }
+        #expect(saves == 2)
+        #expect(profile.manager == nil)
+    }
+
+    @Test func restoredOrEditedRulesWaitForFirstConnect() async throws {
+        var saves = 0
+        var config = AutoConnectConfig.defaults
+        config.enabled = true
+        let profile = ExtensionProfile(loadManagers: { [] }, persist: { _ in saves += 1 })
+        try await profile.applyAutoConnect(config)
+        #expect(saves == 0)
+        #expect(profile.manager == nil)
+    }
+
+    @Test func enablingAutoConnectUpdatesAndEnablesAnInstalledManager() async throws {
+        let existing = NETunnelProviderManager()
+        existing.isEnabled = false
+        var saves = 0
+        var config = AutoConnectConfig.defaults
+        config.enabled = true
+        config.cellular = .connect
+        let profile = ExtensionProfile(loadManagers: { [existing] }, persist: { _ in saves += 1 })
+        try await profile.applyAutoConnect(config)
+        #expect(saves == 1)
+        #expect(existing.isEnabled)
+        #expect(existing.isOnDemandEnabled)
+        #expect(existing.onDemandRules?.first is NEOnDemandRuleConnect)
+    }
+
+    @Test func ruleEditWhileFirstConnectAwaitsApprovalReachesNewManager() async throws {
+        var installed: NETunnelProviderManager?
+        var saves = 0
+        let (entered, signalEntry) = AsyncStream<Void>.makeStream()
+        let (release, signalRelease) = AsyncStream<Void>.makeStream()
+        let profile = ExtensionProfile(loadManagers: { installed.map { [$0] } ?? [] }, persist: { manager in
+            if installed == nil {
+                signalEntry.yield()
+                for await _ in release { break }
+                installed = manager
+            }
+            saves += 1
+        })
+        let connect = Task { try await profile.start() }
+        for await _ in entered { break }
+        var config = AutoConnectConfig.defaults
+        config.enabled = true
+        config.cellular = .connect
+        let edit = Task { try await profile.applyAutoConnect(config) }
+        signalRelease.finish()
+        // The unregistered simulator manager can reject the tunnel start.
+        _ = await connect.result
+        try await edit.value
+        #expect(saves == 2)
+        #expect(installed?.isOnDemandEnabled == true)
+        #expect(installed?.onDemandRules?.first is NEOnDemandRuleConnect)
+    }
+}
+
+@MainActor
+@Suite struct VPNLifecycleTests {
+    private final class Connected: NEVPNConnection {
+        var startCalls = 0
+        override var status: NEVPNStatus { .connected }
+
+        override func startVPNTunnel(options: [String: NSObject]? = nil) throws {
+            startCalls += 1
+        }
+    }
+
+    private final class Installed: NETunnelProviderManager {
+        let connected = Connected()
+        override var connection: NEVPNConnection { connected }
+    }
+
+    @Test func statusChangeDuringObserverStartupConnectsCommandClient() async throws {
+        let installed = Installed()
+        var coordinator: VPNLifecycleCoordinator?
+        let profile = ExtensionProfile(loadManagers: {
+            coordinator?.start()
+            return [installed]
+        }, persist: { _ in })
+        let client = CommandClient()
+        defer { client.disconnect() }
+        coordinator = VPNLifecycleCoordinator(profile: profile, commandClient: client)
+        try await profile.load()
+        let deadline = ContinuousClock.now + .seconds(1)
+        while client.connectionState == .disconnected, client.lastDisconnectMessage == nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(client.connectionState != .disconnected || client.lastDisconnectMessage != nil)
+        coordinator = nil
+    }
+
+    @Test func startRecognizesAnAlreadyRunningSystemTunnel() async throws {
+        let installed = Installed()
+        installed.isEnabled = true
+        let profile = ExtensionProfile(loadManagers: { [installed] }, persist: { _ in })
+        try await profile.start()
+        #expect(profile.isConnected)
+        #expect(installed.connected.startCalls == 0)
+    }
+
+    @Test func stalePreferencesAreReloadedOnceBeforeRetryingASave() async throws {
+        let old = NETunnelProviderManager()
+        let replacement = NETunnelProviderManager()
+        var loads = 0
+        var saves = 0
+        let profile = ExtensionProfile(loadManagers: {
+            loads += 1
+            return [loads == 1 ? old : replacement]
+        }, persist: { manager in
+            saves += 1
+            if manager === old { throw NEVPNError(.configurationStale) }
+        })
+        try await profile.applyAutoConnect(.defaults)
+        #expect(loads == 2)
+        #expect(saves == 2)
+        #expect(profile.manager === replacement)
+    }
+
+    @Test func deletingAnInstalledManagerClearsStatusEvenIfReinstallFails() async throws {
+        enum Permission: Error { case denied }
+        var installed: [NETunnelProviderManager] = [Installed()]
+        let profile = ExtensionProfile(loadManagers: { installed }, persist: { _ in throw Permission.denied })
+        try await profile.load()
+        #expect(profile.isConnected)
+        installed = []
+        await #expect(throws: Permission.denied) { try await profile.start() }
+        #expect(profile.manager == nil)
+        #expect(profile.status == .invalid)
+    }
+
+    @Test func systemRemovalNotificationRefreshesDashboardWithoutInstalling() async throws {
+        var installed: [NETunnelProviderManager] = [Installed()]
+        var saves = 0
+        let profile = ExtensionProfile(loadManagers: { installed }, persist: { _ in saves += 1 })
+        try await profile.load()
+        installed = []
+        NotificationCenter.default.post(name: .NEVPNConfigurationChange, object: profile.manager)
+        let deadline = ContinuousClock.now + .seconds(1)
+        while profile.manager != nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(profile.manager == nil)
+        #expect(profile.status == .invalid)
+        #expect(saves == 0)
+    }
+
+    @Test func syncAfterSystemRemovalDropsTheOldConnection() async throws {
+        var installed: [NETunnelProviderManager] = [Installed()]
+        var saves = 0
+        let profile = ExtensionProfile(loadManagers: { installed }, persist: { _ in saves += 1 })
+        try await profile.load()
+        installed = []
+        try await profile.applyAutoConnect(.defaults)
+        #expect(profile.manager == nil)
+        #expect(profile.status == .invalid)
+        #expect(saves == 0)
+    }
+}
+
+@MainActor
+@Suite struct SettingsReloadTests {
+    @Observable final class Session {
+        var availability = SettingsChangeCoordinator.Availability.waitingForClient
+        var reloads = 0
+    }
+
+    @Test func editsWhileCommandClientReconnectsReloadLatestSettingsOnce() async throws {
+        let session = Session()
+        let center = NotificationCenter()
+        let coordinator = SettingsChangeCoordinator(center: center, availability: { session.availability },
+                                                   reload: { session.reloads += 1 })
+        coordinator.start()
+        center.post(name: ProfileStore.activeContentDidChange, object: nil)
+        center.post(name: AppConfiguration.runtimeSettingsDidChange, object: nil)
+        try await Task.sleep(for: .milliseconds(25))
+        #expect(session.reloads == 0)
+        session.availability = .ready
+        let deadline = ContinuousClock.now + .seconds(1)
+        while session.reloads == 0, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(session.reloads == 1)
+        withExtendedLifetime(coordinator) {}
     }
 }

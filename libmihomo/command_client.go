@@ -72,6 +72,7 @@ func normalizeCommandClientConfig(config *CommandClientConfig) commandClientConf
 // CommandStatus mirrors the gRPC StatusMessage but uses a gomobile-friendly
 // shape with flat exported fields and no protobuf runtime state.
 type CommandStatus struct {
+	CounterEpoch   string
 	Up             int64
 	Down           int64
 	UpTotal        int64
@@ -203,11 +204,21 @@ func (s *commandClientSession) start(config commandClientConfig) {
 		stream, err := s.client.SubscribeStatus(s.ctx, &pb.StatusRequest{
 			IntervalMs: config.statusIntervalMs,
 		})
+		// Read headers after the first frame, on the stream goroutine. Older
+		// servers send no epoch and continue to use counter-decrease detection.
+		epoch := sync.OnceValue(func() string {
+			header, _ := stream.Header()
+			if values := header.Get(counterEpochHeader); len(values) > 0 {
+				return values[0]
+			}
+			return ""
+		})
 		go runCommandStream(s, stream, err, func(msg *pb.StatusMessage) {
 			if s.delegate == nil {
 				return
 			}
 			s.delegate.OnStatus(&CommandStatus{
+				CounterEpoch:   epoch(),
 				Up:             msg.Up,
 				Down:           msg.Down,
 				UpTotal:        msg.UpTotal,

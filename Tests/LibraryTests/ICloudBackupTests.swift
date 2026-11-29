@@ -3,6 +3,47 @@ import Testing
 @testable import Library
 
 @Suite struct ICloudBackupTests {
+    @Test func coordinatedReadWaitsForPresentedBackup() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let snapshot = ICloudBackupSnapshot(
+            sourceDeviceID: UUID(), appVersion: nil,
+            content: .init(runtimeSettings: .defaults, hostSettings: .defaults, profiles: [])
+        )
+        // The file becomes available when Foundation asks the presenter to save.
+        let presenter = PendingBackup(url: url, data: try ICloudBackupSnapshot.fileEncoder.encode(snapshot))
+        NSFileCoordinator.addFilePresenter(presenter)
+        defer { NSFileCoordinator.removeFilePresenter(presenter) }
+
+        let downloaded = try await ICloudBackupStore.readSnapshotIfExists(at: url)
+        #expect(downloaded == snapshot)
+    }
+
+    @Test func absentBackupAllowsFirstUpload() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let snapshot = try await ICloudBackupStore.readSnapshotIfExists(at: url)
+        #expect(snapshot == nil)
+    }
+
+    @Test func duplicateProfileIDIsReportedBeforeRestore() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let first = Profile(name: "One", fileName: "one.yaml")
+        let second = Profile(id: first.id, name: "Two", fileName: "two.yaml")
+        let snapshot = ICloudBackupSnapshot(
+            sourceDeviceID: UUID(), appVersion: nil,
+            content: .init(runtimeSettings: .defaults, hostSettings: .defaults, profiles: [
+                .init(profile: first, yaml: "mode: rule"),
+                .init(profile: second, yaml: "mode: direct"),
+            ])
+        )
+        try ICloudBackupSnapshot.fileEncoder.encode(snapshot).write(to: url)
+
+        await #expect(throws: ProfileRestoreError.duplicateProfileID(first.id)) {
+            _ = try await ICloudBackupStore.readSnapshotIfExists(at: url)
+        }
+    }
+
     @Test func snapshotRoundTripsProfileAndSettings() throws {
         let id = UUID()
         let profile = Profile(
@@ -127,6 +168,27 @@ import Testing
             #expect(error == .duplicateFileName(fileName))
         } catch {
             Issue.record("Unexpected error: \(error)")
+        }
+    }
+}
+
+private final class PendingBackup: NSObject, NSFilePresenter {
+    let url: URL
+    let data: Data
+    var presentedItemURL: URL? { url }
+    let presentedItemOperationQueue = OperationQueue()
+
+    init(url: URL, data: Data) {
+        self.url = url
+        self.data = data
+    }
+
+    func savePresentedItemChanges(completionHandler: @escaping @Sendable (Error?) -> Void) {
+        do {
+            try data.write(to: url, options: .atomic)
+            completionHandler(nil)
+        } catch {
+            completionHandler(error)
         }
     }
 }

@@ -319,9 +319,8 @@ public final class ICloudBackupStore {
 
     private func apply(_ snapshot: ICloudBackupSnapshot) async throws {
         try ensureEnabled()
-        try Self.validate(snapshot)
+        let contentsByID = try Self.validatedContents(of: snapshot)
         let profiles = snapshot.content.profiles.map(\.profile)
-        let contentsByID = Dictionary(uniqueKeysWithValues: snapshot.content.profiles.map { ($0.profile.id, $0.yaml) })
         let repairedActiveProfileID = ProfileStore.repairedActiveProfileID(
             profiles: profiles,
             storedID: snapshot.content.runtimeSettings.activeProfileID
@@ -333,7 +332,7 @@ public final class ICloudBackupStore {
             contentsByID: contentsByID,
             activeProfileID: repairedActiveProfileID
         )
-        RuntimeSettings.shared.replace(with: runtimeSettings)
+        try RuntimeSettings.shared.replace(with: runtimeSettings)
         var hostSettings = snapshot.content.hostSettings
         hostSettings.webEditor = HostSettingsStore.shared.webEditor
         HostSettingsStore.shared.replace(with: hostSettings)
@@ -403,13 +402,13 @@ public final class ICloudBackupStore {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
     }
 
-    private nonisolated static func validate(_ snapshot: ICloudBackupSnapshot) throws {
+    private nonisolated static func validatedContents(of snapshot: ICloudBackupSnapshot) throws -> [UUID: String] {
         guard snapshot.schemaVersion == ICloudBackupSnapshot.currentSchemaVersion else {
             throw ICloudBackupError.unsupportedVersion(snapshot.schemaVersion)
         }
         let profiles = snapshot.content.profiles.map(\.profile)
-        let contentsByID = Dictionary(uniqueKeysWithValues: snapshot.content.profiles.map { ($0.profile.id, $0.yaml) })
-        _ = try ProfileStore.validatedRestoreProfiles(profiles, contentsByID: contentsByID)
+        try ProfileStore.validateProfileIdentities(profiles)
+        return Dictionary(uniqueKeysWithValues: snapshot.content.profiles.map { ($0.profile.id, $0.yaml) })
     }
 
     private nonisolated static func profileEntries(from profiles: [Profile]) async throws -> [ICloudBackupProfile] {
@@ -439,23 +438,39 @@ public final class ICloudBackupStore {
         }.value
     }
 
-    private nonisolated static func readSnapshotIfExists(at url: URL) async throws -> ICloudBackupSnapshot? {
+    nonisolated static func readSnapshotIfExists(at url: URL) async throws -> ICloudBackupSnapshot? {
         try await Task.detached(priority: .userInitiated) {
-            let fm = FileManager.default
-            guard fm.fileExists(atPath: url.path) else { return nil }
-            try? fm.startDownloadingUbiquitousItem(at: url)
-            let data = try Data(contentsOf: url)
+            // A cloud-only item may have no local file until a coordinated read
+            // downloads it. Only confirmed absence may trigger a first upload.
+            var coordinationError: NSError?
+            var read = Result<Data, Error>.failure(CocoaError(.fileReadUnknown))
+            NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { locatedURL in
+                read = Result { try Data(contentsOf: locatedURL) }
+            }
+            let data: Data
+            do {
+                if let coordinationError { throw coordinationError }
+                data = try read.get()
+            } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+                return nil
+            }
             let snapshot = try ICloudBackupSnapshot.decoder.decode(ICloudBackupSnapshot.self, from: data)
-            try validate(snapshot)
+            _ = try validatedContents(of: snapshot)
             return snapshot
         }.value
     }
 
     private nonisolated static func writeSnapshot(_ snapshot: ICloudBackupSnapshot, to url: URL) async throws {
         try await Task.detached(priority: .userInitiated) {
-            try validate(snapshot)
+            _ = try validatedContents(of: snapshot)
             let data = try ICloudBackupSnapshot.fileEncoder.encode(snapshot)
-            try data.write(to: url, options: .atomic)
+            var coordinationError: NSError?
+            var write = Result<Void, Error>.failure(CocoaError(.fileWriteUnknown))
+            NSFileCoordinator().coordinate(writingItemAt: url, options: [], error: &coordinationError) { locatedURL in
+                write = Result { try data.write(to: locatedURL, options: .atomic) }
+            }
+            if let coordinationError { throw coordinationError }
+            try write.get()
         }.value
     }
 

@@ -3,6 +3,7 @@ package libmihomo
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"io"
 	"net"
@@ -18,6 +19,7 @@ import (
 	"github.com/metacubex/mihomo/log"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
 	pb "github.com/proxycat/libmihomo/proto/command"
@@ -131,8 +133,16 @@ type commandServiceImpl struct {
 	pb.UnimplementedCommandServer
 }
 
+// The cumulative counters live for the lifetime of the mihomo process.
+const counterEpochHeader = "proxycat-counter-epoch"
+
+var counterEpoch = rand.Text()
+
 // SubscribeStatus pushes a StatusMessage at every tick.
 func (s *commandServiceImpl) SubscribeStatus(req *pb.StatusRequest, stream pb.Command_SubscribeStatusServer) error {
+	if err := stream.SetHeader(metadata.Pairs(counterEpochHeader, counterEpoch)); err != nil {
+		return err
+	}
 	interval := time.Duration(req.GetIntervalMs()) * time.Millisecond
 	switch {
 	case interval <= 0:

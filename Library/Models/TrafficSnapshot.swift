@@ -6,15 +6,23 @@ public struct TrafficSnapshot: Equatable, Sendable {
     public let upTotal: Int64
     public let downTotal: Int64
     public let connections: Int64
+    public let counterEpoch: String?
 
     public static let zero = TrafficSnapshot(up: 0, down: 0, upTotal: 0, downTotal: 0, connections: 0)
 
-    public init(up: Int64, down: Int64, upTotal: Int64, downTotal: Int64, connections: Int64) {
+    /// Aggregates byte counters within the range the dashboard can display.
+    public static func addBytes(_ lhs: Int64, _ rhs: Int64) -> Int64 {
+        let (sum, overflow) = max(0, lhs).addingReportingOverflow(max(0, rhs))
+        return overflow ? .max : sum
+    }
+
+    public init(up: Int64, down: Int64, upTotal: Int64, downTotal: Int64, connections: Int64, counterEpoch: String? = nil) {
         self.up = up
         self.down = down
         self.upTotal = upTotal
         self.downTotal = downTotal
         self.connections = connections
+        self.counterEpoch = counterEpoch == "" ? nil : counterEpoch
     }
 }
 

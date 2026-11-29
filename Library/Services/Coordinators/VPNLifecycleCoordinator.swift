@@ -21,13 +21,16 @@ public final class VPNLifecycleCoordinator {
     public func start() {
         // Honor the current state immediately for cold launches that
         // resume an already-connected VPN session.
-        apply(profile.status)
+        let initial = profile.status
+        apply(initial)
         observationTask?.cancel()
-        observationTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            // dropFirst skips the initial replay we already applied above.
-            for await status in Observed.values({ self.profile.status }).dropFirst() {
-                self.apply(status)
+        observationTask = Task { @MainActor [weak self, profile] in
+            var last = initial
+            for await status in Observed.values({ profile.status }) {
+                guard !Task.isCancelled else { return }
+                guard status != last else { continue }
+                last = status
+                self?.apply(status)
             }
         }
     }

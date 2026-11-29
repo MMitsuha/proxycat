@@ -26,6 +26,7 @@ public final class DailyUsageStore {
     /// Most-recent-last. Caps at `DailyUsage.maxRetainedDays` (30).
     public private(set) var entries: [DailyUsageEntry]
 
+    @ObservationIgnored private var counterEpoch: String?
     @ObservationIgnored private var lastObservedUpTotal: Int64?
     @ObservationIgnored private var lastObservedDownTotal: Int64?
 
@@ -48,21 +49,17 @@ public final class DailyUsageStore {
         qos: .utility
     )
 
-    private init() {
-        let stored = JSONFileStore.load(
-            DailyUsageLog.self,
-            at: FilePath.dailyUsageFilePath,
-            default: .empty
-        )
-        self.entries = stored.entries
-        self.lastObservedUpTotal = stored.lastObservedUpTotal
-        self.lastObservedDownTotal = stored.lastObservedDownTotal
+    private let persistPath: String
+
+    private convenience init() {
+        self.init(loadingFrom: FilePath.dailyUsageFilePath)
     }
 
-    /// Test-only initializer that loads from a custom path.
     init(loadingFrom path: String) {
+        self.persistPath = path
         let stored = JSONFileStore.load(DailyUsageLog.self, at: path, default: .empty)
         self.entries = stored.entries
+        self.counterEpoch = stored.counterEpoch
         self.lastObservedUpTotal = stored.lastObservedUpTotal
         self.lastObservedDownTotal = stored.lastObservedDownTotal
     }
@@ -79,13 +76,20 @@ public final class DailyUsageStore {
     /// reduction as an extension counter reset (see
     /// `DailyUsage.delta`).
     public func record(snapshot: TrafficSnapshot, at date: Date = Date(), calendar: Calendar = .current) {
+        guard snapshot.upTotal >= 0, snapshot.downTotal >= 0 else { return }
+        guard snapshot.counterEpoch != counterEpoch || snapshot.upTotal != lastObservedUpTotal || snapshot.downTotal != lastObservedDownTotal else {
+            if dirty { scheduleFlush() }
+            return
+        }
+        let restarted = counterEpoch != nil && snapshot.counterEpoch != nil && counterEpoch != snapshot.counterEpoch
         let (upDelta, downDelta) = DailyUsage.delta(
-            previousUp: lastObservedUpTotal,
-            previousDown: lastObservedDownTotal,
+            previousUp: restarted ? 0 : lastObservedUpTotal,
+            previousDown: restarted ? 0 : lastObservedDownTotal,
             nextUp: snapshot.upTotal,
             nextDown: snapshot.downTotal
         )
 
+        counterEpoch = snapshot.counterEpoch
         lastObservedUpTotal = snapshot.upTotal
         lastObservedDownTotal = snapshot.downTotal
 
@@ -115,6 +119,7 @@ public final class DailyUsageStore {
     /// "Reset statistics" action in the UI.
     public func reset() {
         entries = []
+        counterEpoch = nil
         lastObservedUpTotal = nil
         lastObservedDownTotal = nil
         dirty = false
@@ -142,7 +147,7 @@ public final class DailyUsageStore {
         let delay = persistInterval
         flushTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(delay))
-            guard let self else { return }
+            guard !Task.isCancelled, let self else { return }
             self.flushTask = nil
             if self.dirty {
                 self.persist()
@@ -154,7 +159,8 @@ public final class DailyUsageStore {
         let snapshot = DailyUsageLog(
             entries: entries,
             lastObservedUpTotal: lastObservedUpTotal,
-            lastObservedDownTotal: lastObservedDownTotal
+            lastObservedDownTotal: lastObservedDownTotal,
+            counterEpoch: counterEpoch
         )
         // Optimistically clear `dirty`; any record() arriving while the
         // write is queued will set it back to true and the next scheduled
@@ -165,10 +171,10 @@ public final class DailyUsageStore {
     }
 
     private func enqueuePersist(_ snapshot: DailyUsageLog) {
-        writeQueue.async { [weak self] in
+        writeQueue.async { [weak self, persistPath] in
             let ok = JSONFileStore.saveOrLog(
                 snapshot,
-                to: FilePath.dailyUsageFilePath,
+                to: persistPath,
                 category: "DailyUsageStore"
             )
             guard !ok else { return }

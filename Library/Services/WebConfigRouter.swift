@@ -68,8 +68,12 @@ final class WebConfigRouter {
                 guard request.method == "POST" else {
                     return .empty(status: 405)
                 }
-                ProfileStore.shared.setActive(profile)
-                return .json(profileSummary(profile))
+                do {
+                    try ProfileStore.shared.setActive(profile)
+                    return .json(profileSummary(profile))
+                } catch {
+                    return .jsonError(error.localizedDescription, status: 500)
+                }
             }
         }
 

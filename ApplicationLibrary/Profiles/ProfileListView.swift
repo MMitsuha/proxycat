@@ -17,7 +17,7 @@ public struct ProfileListView: View {
                 profileRow(profile)
                     .contentShape(Rectangle())
                     .onTapGesture {
-                        profileStore.setActive(profile)
+                        run { try profileStore.setActive(profile) }
                     }
                     .accessibilityIdentifier("profile.row.\(profile.id.uuidString)")
                     .swipeActions(edge: .leading, allowsFullSwipe: false) {

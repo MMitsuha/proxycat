@@ -21,9 +21,32 @@ public final class ExtensionProfile {
     public private(set) var status: NEVPNStatus = .invalid
     public private(set) var manager: NETunnelProviderManager?
 
+    @ObservationIgnored private var configurationObservationTask: Task<Void, Never>?
     @ObservationIgnored private var statusObservationTask: Task<Void, Never>?
 
-    public init() {}
+    // Main-actor methods can interleave while NetworkExtension waits for permission
+    // or writes preferences. Apply queued rule changes after installation completes.
+    @ObservationIgnored private var pendingUpdate: Task<Void, Error>?
+    private let loadManagers: @MainActor () async throws -> [NETunnelProviderManager]
+    private let persist: @MainActor (NETunnelProviderManager) async throws -> Void
+
+    public convenience init() {
+        self.init(
+            loadManagers: { try await NETunnelProviderManager.loadAllFromPreferences() },
+            persist: { manager in
+                try await manager.saveToPreferences()
+                try await manager.loadFromPreferences()
+            }
+        )
+    }
+
+    init(
+        loadManagers: @escaping @MainActor () async throws -> [NETunnelProviderManager],
+        persist: @escaping @MainActor (NETunnelProviderManager) async throws -> Void
+    ) {
+        self.loadManagers = loadManagers
+        self.persist = persist
+    }
 
     public var isConnected: Bool {
         switch status {
@@ -33,61 +56,93 @@ public final class ExtensionProfile {
     }
 
     public func load() async throws {
-        let managers = try await NETunnelProviderManager.loadAllFromPreferences()
-        let mgr: NETunnelProviderManager
-        if let existing = managers.first {
-            mgr = existing
-        } else {
-            mgr = NETunnelProviderManager()
-            let proto = NETunnelProviderProtocol()
-            proto.providerBundleIdentifier = AppConfiguration.extensionBundleID
-            proto.serverAddress = "ProxyCat"
-            mgr.protocolConfiguration = proto
-            mgr.localizedDescription = "ProxyCat"
-            mgr.isEnabled = true
-            try await mgr.saveToPreferences()
-            try await mgr.loadFromPreferences()
+        if configurationObservationTask == nil {
+            let changes = NotificationCenter.default.notifications(named: .NEVPNConfigurationChange)
+            configurationObservationTask = Task { @MainActor [weak self] in
+                for await _ in changes {
+                    try? await self?.load()
+                }
+            }
         }
-        manager = mgr
-        status = mgr.connection.status
-        attachObserver(mgr)
+        try await performInOrder { [self] in
+            _ = try await refreshManager()
+        }
+    }
+
+    private func refreshManager() async throws -> NETunnelProviderManager? {
+        let current = try await loadManagers().first
+        observe(current)
+        return current
     }
 
     public func start() async throws {
-        guard let manager else { throw ExtensionProfileError.notLoaded }
-        if !manager.isEnabled {
-            // Re-enabling has to be persisted before startVPNTunnel will
-            // accept it. Awaiting inline lets the caller surface real
-            // save errors and avoids the previous retry round-trip.
-            manager.isEnabled = true
-            try await manager.saveToPreferences()
-            try await manager.loadFromPreferences()
+        try await performInOrder { [self] in
+            let existing = try await refreshManager()
+            switch existing?.connection.status {
+            case .connecting, .connected, .reasserting:
+                return
+            default:
+                break
+            }
+            let manager = existing ?? Self.newManager()
+            if existing == nil || !manager.isEnabled {
+                if existing == nil {
+                    Self.configureAutoConnect(HostSettingsStore.shared.autoConnect, on: manager)
+                }
+                manager.isEnabled = true
+                try await persist(manager)
+            }
+            observe(manager)
+            try manager.connection.startVPNTunnel(options: nil)
         }
-        // No options dictionary: the extension reads the active profile
-        // YAML and runtime settings from the App Group container itself.
-        try manager.connection.startVPNTunnel(options: nil)
     }
 
     public func stop() {
         manager?.connection.stopVPNTunnel()
     }
 
-    /// Pushes the user's Auto Connect configuration onto the
-    /// NETunnelProviderManager: flips `isOnDemandEnabled` and rebuilds
-    /// the `onDemandRules` array, then persists. Idempotent — if the
-    /// derived state already matches what the manager has, the
-    /// `saveToPreferences` is still cheap. Safe to call while
-    /// connected; iOS picks up the new rules on the next network
-    /// change without restarting the tunnel.
     public func applyAutoConnect(_ config: AutoConnectConfig) async throws {
-        guard let manager else { return }
+        try await performInOrder { [self] in
+            // The Connect button is the only entry point for first installation.
+            // Local edits and iCloud restores remain in HostSettings until then.
+            guard let manager = try await refreshManager() else { return }
+            if config.enabled { manager.isEnabled = true }
+            Self.configureAutoConnect(config, on: manager)
+            try await persist(manager)
+            observe(manager)
+        }
+    }
+
+    private static func newManager() -> NETunnelProviderManager {
+        let manager = NETunnelProviderManager()
+        let proto = NETunnelProviderProtocol()
+        proto.providerBundleIdentifier = AppConfiguration.extensionBundleID
+        proto.serverAddress = "ProxyCat"
+        manager.protocolConfiguration = proto
+        manager.localizedDescription = "ProxyCat"
+        manager.isEnabled = true
+        return manager
+    }
+
+    private static func configureAutoConnect(_ config: AutoConnectConfig, on manager: NETunnelProviderManager) {
         manager.isOnDemandEnabled = config.enabled
-        manager.onDemandRules = Self.buildOnDemandRules(from: config)
-        try await manager.saveToPreferences()
-        // Re-read so the in-memory manager mirrors what the system
-        // actually persisted (saveToPreferences can normalize fields).
-        // Mirrors the save+load pattern in load() and start().
-        try await manager.loadFromPreferences()
+        manager.onDemandRules = buildOnDemandRules(from: config)
+    }
+
+    private func performInOrder(_ operation: @MainActor @escaping () async throws -> Void) async throws {
+        let previous = pendingUpdate
+        let task = Task {
+            _ = await previous?.result
+            do {
+                try await operation()
+            } catch let error as NEVPNError where error.code == .configurationStale {
+                // Another preferences writer won the race after we loaded. Each
+                // operation starts with a fresh read, so retry it once.
+                try await operation()
+            }
+        }
+        pendingUpdate = task
+        try await task.value
     }
 
     private static func buildOnDemandRules(from c: AutoConnectConfig) -> [NEOnDemandRule] {
@@ -123,18 +178,25 @@ public final class ExtensionProfile {
         }
     }
 
-    private func attachObserver(_ manager: NETunnelProviderManager) {
+    private func observe(_ manager: NETunnelProviderManager?) {
         statusObservationTask?.cancel()
-        let connection = manager.connection
+        self.manager = manager
+        guard let connection = manager?.connection else {
+            status = .invalid
+            return
+        }
+        let changes = NotificationCenter.default.notifications(named: .NEVPNStatusDidChange, object: connection)
+        status = connection.status
         statusObservationTask = Task { @MainActor [weak self] in
-            for await note in NotificationCenter.default.notifications(named: .NEVPNStatusDidChange, object: connection) {
-                guard let conn = note.object as? NEVPNConnection else { continue }
-                self?.status = conn.status
+            for await _ in changes {
+                guard !Task.isCancelled else { return }
+                self?.status = connection.status
             }
         }
     }
 
     deinit {
+        configurationObservationTask?.cancel()
         statusObservationTask?.cancel()
     }
 }

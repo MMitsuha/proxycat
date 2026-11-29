@@ -21,29 +21,43 @@ public final class ProfileStore {
     public static let catalogDidChange = Notification.Name("io.proxycat.ProfileStore.catalogDidChange")
 
     public private(set) var profiles: [Profile] = []
-    /// Mirror of `RuntimeSettings.shared.activeProfileID`. Read-only
+    /// Mirror of `runtime.activeProfileID`. Read-only
     /// from outside; mutate exclusively through `setActive` / `delete`
     /// so RuntimeSettings (the cross-process source of truth) stays
     /// in sync. A SwiftUI binding writing this directly would silently
     /// lose persistence.
     public private(set) var activeProfileID: UUID?
 
-    @ObservationIgnored private let indexURL = URL(fileURLWithPath: FilePath.profileIndexFilePath)
+    @ObservationIgnored private let root: URL
+    @ObservationIgnored private let runtime: RuntimeSettings
+    private var directory: URL { root.appendingPathComponent("Profiles", isDirectory: true) }
+    private var indexURL: URL { directory.appendingPathComponent(AppConfiguration.profileIndexFileName) }
     @ObservationIgnored private let logger = ProxyCatLogger(
         subsystem: "io.proxycat.Library",
         category: "ProfileStore"
     )
 
-    private init() {
+    @ObservationIgnored private var restoreGeneration = 0
+    @ObservationIgnored private var isRestoring = false
+    @ObservationIgnored private var catalogLoaded = false
+    @ObservationIgnored private var isSeeding = false
+
+    init(root: URL = FilePath.sharedDirectory, runtime: RuntimeSettings = .shared) {
+        self.root = root
+        self.runtime = runtime
         reload()
     }
 
     public func reload() {
-        // A crash between the two directory renames in
-        // `replaceProfileDirectory` can leave the live catalog missing
-        // while the last complete copy sits under `Profiles.previous-*`.
-        // Recover it before treating the empty directory as "no profiles".
-        ProfileStoreDirectoryRecovery.recover(root: FilePath.sharedDirectory)
+        guard !isRestoring else { return }
+        catalogLoaded = false
+        guard ProfileStoreDirectoryRecovery.recover(root: root) else { return }
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        } catch {
+            logger.error("Could not access profile directory: \(error.localizedDescription)")
+            return
+        }
         if FileManager.default.fileExists(atPath: indexURL.path) {
             // A present-but-undecodable index is a transient / corruption
             // problem, not "the user has no profiles". Treating it as an
@@ -54,7 +68,8 @@ public final class ProfileStore {
                 logger.error("Could not read profile index at \(indexURL.path)")
                 return
             }
-            guard let decoded = try? JSONDecoder().decode([Profile].self, from: data) else {
+            guard let decoded = try? JSONDecoder().decode([Profile].self, from: data),
+                  (try? Self.validateProfileIdentities(decoded)) != nil else {
                 logger.error("Could not decode profile index at \(indexURL.path)")
                 return
             }
@@ -66,11 +81,15 @@ public final class ProfileStore {
         // extension. Repair it when the stored id is missing from the
         // index; otherwise SwiftUI would show the first profile as
         // selected while the Go core still reads the stale id from disk.
-        let storedID = RuntimeSettings.shared.activeProfileID
+        let storedID = runtime.activeProfileID
         let repairedID = Self.repairedActiveProfileID(profiles: profiles, storedID: storedID)
-        activeProfileID = repairedID
-        if repairedID != storedID {
-            RuntimeSettings.shared.activeProfileID = repairedID
+        do {
+            try runtime.setActiveProfileID(repairedID)
+            activeProfileID = repairedID
+            catalogLoaded = true
+        } catch {
+            logger.error("Could not repair active profile: \(error.localizedDescription)")
+            activeProfileID = runtime.activeProfileID
         }
     }
 
@@ -79,17 +98,19 @@ public final class ProfileStore {
         return profiles.first(where: { $0.id == id })
     }
 
-    public func setActive(_ profile: Profile) {
-        let previous = activeProfileID
+    private func checkWritable() throws {
+        guard !isRestoring else { throw CancellationError() }
+        if !catalogLoaded { reload() }
+        guard catalogLoaded else { throw CocoaError(.fileReadCorruptFile) }
+    }
+
+    public func setActive(_ profile: Profile) throws {
+        try checkWritable()
+        guard profiles.contains(where: { $0.id == profile.id }) else { throw ProfileError.profileDeleted }
+        guard activeProfileID != profile.id else { return }
+        try runtime.setActiveProfileID(profile.id)
         activeProfileID = profile.id
-        // RuntimeSettings persists to runtime_settings.json; the Go
-        // core picks up the new id on the next gRPC Reload. Only post
-        // activeContentDidChange when the selection actually changed —
-        // re-selecting the same profile is a no-op for the tunnel.
-        RuntimeSettings.shared.activeProfileID = profile.id
-        if previous != profile.id {
-            NotificationCenter.default.post(name: Self.activeContentDidChange, object: self)
-        }
+        NotificationCenter.default.post(name: Self.activeContentDidChange, object: self)
     }
 
     /// Reads a profile's YAML off the main actor. Editor surfaces call
@@ -114,33 +135,44 @@ public final class ProfileStore {
     /// be 100KB–1MB for large rule sets, and a synchronous write on the
     /// MainActor would visibly hitch the editor's save action.
     public func updateContent(of profile: Profile, yaml: String, name: String? = nil) async throws {
+        let generation = restoreGeneration
         let validated = try await Self.validateYAML(yaml)
-        try await updateContent(of: profile, validatedYAML: validated, name: name)
+        try await saveContent(validated, of: profile, name: name, generation: generation)
     }
 
     public func updateContent(of profile: Profile, validatedYAML: ValidatedProfileYAML, name: String? = nil) async throws {
-        let fileName = profile.fileName
-        // Validation is asynchronous, so a concurrent DELETE can land
-        // before the write. Refuse to revive a profile that is gone.
-        guard profiles.contains(where: { $0.id == profile.id }) else {
-            throw ProfileError.profileDeleted
+        try await saveContent(validatedYAML, of: profile, name: name, generation: restoreGeneration)
+    }
+
+    private func saveContent(
+        _ yaml: ValidatedProfileYAML, of profile: Profile, name: String?, generation: Int,
+        skipUnchanged: Bool = false
+    ) async throws {
+        let before = try profiles[currentIndex(for: profile, generation: generation)]
+        let destination = directory.appendingPathComponent(profile.fileName)
+        var item = StagedItem()
+        let staging = item.url
+        let changed = try await Task.detached(priority: .userInitiated) {
+            if skipUnchanged, let existing = try? Data(contentsOf: destination), existing.elementsEqual(yaml.content.utf8) {
+                return false
+            }
+            try Data(yaml.content.utf8).write(to: staging, options: .atomic)
+            return true
+        }.value
+        defer { item.cleanUp() }
+        let index = try currentIndex(for: profile, generation: generation)
+        guard profiles[index] == before else { throw CancellationError() }
+        var updated = profiles
+        updated[index].lastUpdated = .now
+        if let name, !name.isEmpty { updated[index].name = name }
+        if changed {
+            try item.install(at: destination) {
+                try JSONFileStore.save(updated, to: indexURL.path)
+            }
+        } else {
+            try JSONFileStore.save(updated, to: indexURL.path)
         }
-        try await Self.writeYAML(validatedYAML.content, fileName: fileName)
-        guard let idx = profiles.firstIndex(where: { $0.id == profile.id }) else {
-            // Deleted while the detached write was in flight. Remove the
-            // freshly written file so the index and Profiles/ can't drift
-            // apart (which would leave an orphan YAML on disk).
-            try? FileManager.default.removeItem(at: FilePath.profileURL(named: fileName))
-            throw ProfileError.profileDeleted
-        }
-        profiles[idx].lastUpdated = .init()
-        if let name, !name.isEmpty, name != profiles[idx].name {
-            profiles[idx].name = name
-        }
-        try persist()
-        if profile.id == activeProfileID {
-            NotificationCenter.default.post(name: Self.activeContentDidChange, object: self)
-        }
+        publish(updated, active: activeProfileID, reloadActive: changed && profile.id == activeProfileID)
     }
 
     /// Seeds the bundled default profile on a truly fresh install.
@@ -151,7 +183,10 @@ public final class ProfileStore {
     /// Failures are logged and retried on the next launch because the
     /// index is only written after a successful import.
     public func seedDefaultProfileIfNeeded() async {
-        guard !FileManager.default.fileExists(atPath: indexURL.path) else { return }
+        guard !isSeeding, (try? checkWritable()) != nil,
+              !FileManager.default.fileExists(atPath: indexURL.path) else { return }
+        isSeeding = true
+        defer { isSeeding = false }
         guard let template = BundledAssets.defaultProfileYAML,
               !template.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { return }
@@ -172,28 +207,35 @@ public final class ProfileStore {
     /// whether the caller validated interactively first.
     @discardableResult
     public func importYAML(_ content: String, name: String, remoteURL: URL? = nil) async throws -> Profile {
+        let generation = restoreGeneration
         let validated = try await Self.validateYAML(content)
+        guard generation == restoreGeneration else { throw CancellationError() }
         return try await importYAML(validated, name: name, remoteURL: remoteURL)
     }
 
     @discardableResult
     public func importYAML(_ validatedYAML: ValidatedProfileYAML, name: String, remoteURL: URL? = nil) async throws -> Profile {
+        try checkWritable()
+        let generation = restoreGeneration
         let id = UUID()
-        let fileName = id.uuidString + ".yaml"
-        try await Self.writeYAML(validatedYAML.content, fileName: fileName)
-
         let profile = Profile(
-            id: id,
-            name: name,
-            fileName: fileName,
-            remoteURL: remoteURL,
-            lastUpdated: remoteURL != nil ? .init() : nil
+            id: id, name: name, fileName: id.uuidString + ".yaml", remoteURL: remoteURL,
+            lastUpdated: remoteURL != nil ? .now : nil
         )
-        profiles.append(profile)
-        try persist()
-        if activeProfileID == nil {
-            setActive(profile)
+        var item = StagedItem()
+        let staging = item.url
+        defer { item.cleanUp() }
+        try await Task.detached(priority: .userInitiated) {
+            try Data(validatedYAML.content.utf8).write(to: staging, options: .atomic)
+        }.value
+        try checkWritable()
+        guard generation == restoreGeneration else { throw CancellationError() }
+        let updated = profiles + [profile]
+        let selection = activeProfileID ?? id
+        try item.install(at: directory.appendingPathComponent(profile.fileName)) {
+            try writeIndex(updated, active: selection)
         }
+        publish(updated, active: selection)
         return profile
     }
 
@@ -202,7 +244,9 @@ public final class ProfileStore {
     /// fetched YAML is never parsed twice before being written.
     @discardableResult
     public func importRemote(from url: URL, name: String) async throws -> Profile {
+        let generation = restoreGeneration
         let validated = try await Self.fetchAndValidateRemote(url)
+        guard generation == restoreGeneration else { throw CancellationError() }
         return try await importYAML(validated, name: name, remoteURL: url)
     }
 
@@ -216,31 +260,39 @@ public final class ProfileStore {
     /// `String(contentsOf:)` decide produces a more accurate error.
     @discardableResult
     public func importYAML(from url: URL) async throws -> Profile {
+        let generation = restoreGeneration
         let didStart = url.startAccessingSecurityScopedResource()
         defer { if didStart { url.stopAccessingSecurityScopedResource() } }
         let content = try await Task.detached(priority: .userInitiated) {
             try String(contentsOf: url, encoding: .utf8)
         }.value
+        guard generation == restoreGeneration else { throw CancellationError() }
         let name = url.deletingPathExtension().lastPathComponent
         return try await importYAML(content, name: name)
     }
 
-    /// Re-downloads `profile.remoteURL`, overwrites the on-disk YAML, and
-    /// bumps `lastUpdated`. Throws if the profile has no remote URL.
+    /// Records each successful refresh and reloads the active profile only
+    /// when its downloaded content differs from the file on disk.
     public func refreshRemote(_ profile: Profile) async throws {
         guard let url = profile.remoteURL else { throw ProfileError.notRemote }
+        let generation = restoreGeneration
+        let before = try profiles[currentIndex(for: profile, generation: generation)]
         let validated = try await Self.fetchAndValidateRemote(url)
-        try await updateContent(of: profile, validatedYAML: validated)
+        let index = try currentIndex(for: profile, generation: generation)
+        guard profiles[index] == before else { throw CancellationError() }
+        try await saveContent(validated, of: profile, name: nil, generation: generation, skipUnchanged: true)
     }
 
-    /// Writes a YAML payload to the profiles directory off the MainActor.
-    /// Centralizes the disk-write pattern so importYAML and updateContent
-    /// share one I/O path.
-    private static func writeYAML(_ content: String, fileName: String) async throws {
-        let url = FilePath.profileURL(named: fileName)
-        try await Task.detached(priority: .userInitiated) {
-            try content.write(to: url, atomically: true, encoding: .utf8)
-        }.value
+    private func currentIndex(for profile: Profile, generation: Int) throws -> Int {
+        try checkWritable()
+        guard let index = profiles.firstIndex(where: { $0.id == profile.id }) else {
+            throw ProfileError.profileDeleted
+        }
+        let current = profiles[index]
+        guard generation == restoreGeneration,
+              current.fileName == profile.fileName, current.remoteURL == profile.remoteURL
+        else { throw CancellationError() }
+        return index
     }
 
     public nonisolated static func validateYAML(_ content: String) async throws -> ValidatedProfileYAML {
@@ -260,34 +312,73 @@ public final class ProfileStore {
     }
 
     public func delete(_ profile: Profile) throws {
-        let url = FilePath.profileURL(named: profile.fileName)
-        try? FileManager.default.removeItem(at: url)
-        profiles.removeAll { $0.id == profile.id }
-        if activeProfileID == profile.id {
-            if let next = profiles.first {
-                // Do NOT pre-set activeProfileID here. setActive needs to
-                // see the old (deleted) id as `previous` so that
-                // previous != next.id and it posts activeContentDidChange.
-                // Pre-setting silently suppresses the reload notification,
-                // leaving the running tunnel serving the deleted config.
-                setActive(next)
-            } else {
-                activeProfileID = nil
-                RuntimeSettings.shared.activeProfileID = nil
-                // Tunnel may be running with the now-deleted profile.
-                // Posting the same notification ExtensionEnvironment
-                // listens for makes it surface a reload error rather
-                // than silently keep serving the old in-memory config.
-                NotificationCenter.default.post(name: Self.activeContentDidChange, object: self)
-            }
-        }
-        try persist()
+        try checkWritable()
+        guard let current = profiles.first(where: { $0.id == profile.id }) else { return }
+        let remaining = profiles.filter { $0.id != current.id }
+        let selection = Self.repairedActiveProfileID(profiles: remaining, storedID: activeProfileID)
+        try writeIndex(remaining, active: selection)
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent(current.fileName))
+        publish(remaining, active: selection)
     }
 
-    private func persist() throws {
-        let data = try JSONEncoder().encode(profiles)
-        try data.write(to: indexURL, options: .atomic)
+    private func writeIndex(_ catalog: [Profile], active: UUID?) throws {
+        guard active != runtime.activeProfileID else {
+            try JSONFileStore.save(catalog, to: indexURL.path)
+            return
+        }
+        var item = StagedItem()
+        defer { item.cleanUp() }
+        try JSONFileStore.save(catalog, to: item.url.path)
+        try item.install(at: indexURL) {
+            try runtime.setActiveProfileID(active)
+        }
+    }
+
+    private func publish(_ catalog: [Profile], active: UUID?, reloadActive: Bool = false) {
+        let selectionChanged = active != activeProfileID
+        profiles = catalog
+        activeProfileID = active
         NotificationCenter.default.post(name: Self.catalogDidChange, object: self)
+        if selectionChanged || reloadActive {
+            NotificationCenter.default.post(name: Self.activeContentDidChange, object: self)
+        }
+    }
+
+    /// A staged YAML, index, or profile directory on the same APFS volume as its destination.
+    private struct StagedItem {
+        let url: URL
+        private var containsOnlyBackup = false
+
+        init(at url: URL = FileManager.default.temporaryDirectory.appendingPathComponent("profile-\(UUID().uuidString)")) {
+            self.url = url
+        }
+
+        func cleanUp() {
+            if !containsOnlyBackup { try? FileManager.default.removeItem(at: url) }
+        }
+
+        /// Keep the old item at the staged path until the dependent index or settings write succeeds.
+        mutating func install(at destination: URL, commit: () throws -> Void) throws {
+            var isDirectory: ObjCBool = false
+            let existed = FileManager.default.fileExists(atPath: destination.path, isDirectory: &isDirectory)
+            if existed {
+                let attributes = try url.resourceValues(forKeys: [.isDirectoryKey])
+                guard attributes.isDirectory == isDirectory.boolValue else { throw CocoaError(.fileWriteFileExists) }
+            }
+            let flags = UInt32(existed ? RENAME_SWAP : RENAME_EXCL)
+            guard renamex_np(url.path, destination.path, flags) == 0 else {
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+            }
+            do {
+                try commit()
+            } catch {
+                if renamex_np(destination.path, url.path, flags) != 0 {
+                    containsOnlyBackup = existed
+                    throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno), userInfo: [NSFilePathErrorKey: url.path])
+                }
+                throw error
+            }
+        }
     }
 
     public func replaceAll(
@@ -295,24 +386,31 @@ public final class ProfileStore {
         contentsByID: [UUID: String],
         activeProfileID requestedActiveProfileID: UUID?
     ) async throws {
-        let restoredProfiles = try Self.validatedRestoreProfiles(profiles, contentsByID: contentsByID)
-        for profile in restoredProfiles {
-            guard let content = contentsByID[profile.id] else {
-                throw ProfileRestoreError.missingContent(profile.name)
+        guard !isRestoring else { throw CancellationError() }
+        isRestoring = true
+        restoreGeneration += 1
+        defer { isRestoring = false }
+        let restored = try Self.validatedRestoreProfiles(profiles, contentsByID: contentsByID)
+        let staging = root.appendingPathComponent("Profiles.restore-\(UUID().uuidString)", isDirectory: true)
+        var item = StagedItem(at: staging)
+        defer { item.cleanUp() }
+        try await Task.detached(priority: .userInitiated) {
+            try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: false)
+            for profile in restored {
+                guard let content = contentsByID[profile.id] else { throw ProfileRestoreError.missingContent(profile.name) }
+                _ = try await Self.validateYAML(content)
+                try Data(content.utf8).write(to: staging.appendingPathComponent(profile.fileName))
             }
-            _ = try await Self.validateYAML(content)
+            // Write the manifest last so interrupted staging cannot look complete.
+            try JSONFileStore.save(restored, to: staging.appendingPathComponent(AppConfiguration.profileIndexFileName).path)
+        }.value
+        try Task.checkCancellation()
+        let selection = Self.repairedActiveProfileID(profiles: restored, storedID: requestedActiveProfileID)
+        try item.install(at: directory) {
+            try runtime.setActiveProfileID(selection)
         }
-
-        try await Self.replaceProfileDirectory(profiles: restoredProfiles, contentsByID: contentsByID)
-        self.profiles = restoredProfiles
-        let repairedID = Self.repairedActiveProfileID(
-            profiles: restoredProfiles,
-            storedID: requestedActiveProfileID
-        )
-        activeProfileID = repairedID
-        RuntimeSettings.shared.activeProfileID = repairedID
-        NotificationCenter.default.post(name: Self.catalogDidChange, object: self)
-        NotificationCenter.default.post(name: Self.activeContentDidChange, object: self)
+        catalogLoaded = true
+        publish(restored, active: selection, reloadActive: true)
     }
 
     nonisolated static func repairedActiveProfileID(profiles: [Profile], storedID: UUID?) -> UUID? {
@@ -326,23 +424,27 @@ public final class ProfileStore {
         _ profiles: [Profile],
         contentsByID: [UUID: String]
     ) throws -> [Profile] {
+        try validateProfileIdentities(profiles)
+        for profile in profiles where contentsByID[profile.id] == nil {
+            throw ProfileRestoreError.missingContent(profile.name)
+        }
+        return profiles
+    }
+
+    nonisolated static func validateProfileIdentities(_ profiles: [Profile]) throws {
         var ids = Set<UUID>()
         var fileNames = Set<String>()
         for profile in profiles {
             guard ids.insert(profile.id).inserted else {
                 throw ProfileRestoreError.duplicateProfileID(profile.id)
             }
-            guard contentsByID[profile.id] != nil else {
-                throw ProfileRestoreError.missingContent(profile.name)
-            }
             guard Self.isRestorableFileName(profile.fileName) else {
                 throw ProfileRestoreError.invalidFileName(profile.fileName)
             }
-            guard fileNames.insert(profile.fileName).inserted else {
+            guard fileNames.insert(profile.fileName.lowercased()).inserted else {
                 throw ProfileRestoreError.duplicateFileName(profile.fileName)
             }
         }
-        return profiles
     }
 
     private nonisolated static func isRestorableFileName(_ fileName: String) -> Bool {
@@ -352,166 +454,113 @@ public final class ProfileStore {
         let ext = URL(fileURLWithPath: fileName).pathExtension.lowercased()
         return ext == "yaml" || ext == "yml"
     }
-
-    private nonisolated static func replaceProfileDirectory(
-        profiles: [Profile],
-        contentsByID: [UUID: String]
-    ) async throws {
-        // See `ProfileStoreDirectoryRecovery` for the crash window this
-        // naming scheme creates; keep the prefixes in sync.
-        try await Task.detached(priority: .userInitiated) {
-            let fm = FileManager.default
-            let root = FilePath.sharedDirectory
-            let finalDirectory = root.appendingPathComponent("Profiles", isDirectory: true)
-            let tempDirectory = root.appendingPathComponent("Profiles.restore-\(UUID().uuidString)", isDirectory: true)
-            let backupDirectory = root.appendingPathComponent("Profiles.previous-\(UUID().uuidString)", isDirectory: true)
-
-            try fm.createDirectory(at: tempDirectory, withIntermediateDirectories: true)
-            do {
-                for profile in profiles {
-                    guard let content = contentsByID[profile.id] else {
-                        throw ProfileRestoreError.missingContent(profile.name)
-                    }
-                    let destination = tempDirectory.appendingPathComponent(profile.fileName)
-                    try content.write(to: destination, atomically: true, encoding: .utf8)
-                }
-                let indexData = try JSONEncoder().encode(profiles)
-                try indexData.write(
-                    to: tempDirectory.appendingPathComponent(AppConfiguration.profileIndexFileName),
-                    options: .atomic
-                )
-
-                if fm.fileExists(atPath: finalDirectory.path) {
-                    try fm.moveItem(at: finalDirectory, to: backupDirectory)
-                }
-
-                do {
-                    try fm.moveItem(at: tempDirectory, to: finalDirectory)
-                    if fm.fileExists(atPath: backupDirectory.path) {
-                        try? fm.removeItem(at: backupDirectory)
-                    }
-                } catch {
-                    if fm.fileExists(atPath: backupDirectory.path),
-                       !fm.fileExists(atPath: finalDirectory.path) {
-                        try? fm.moveItem(at: backupDirectory, to: finalDirectory)
-                    }
-                    throw error
-                }
-            } catch {
-                try? fm.removeItem(at: tempDirectory)
-                throw error
-            }
-        }.value
-    }
 }
 
-/// Repairs the directory state left behind when the app is killed in the
-/// middle of `ProfileStore.replaceProfileDirectory`'s swap:
-///
-/// 1. write `Profiles.restore-<uuid>` with the new catalog;
-/// 2. rename `Profiles` → `Profiles.previous-<uuid>`;
-/// 3. rename the temp directory → `Profiles`;
-/// 4. delete the previous directory.
-///
-/// A crash between 2 and 3 leaves no live catalog (the app may recreate
-/// an empty `Profiles` directory on launch), so the newest previous
-/// directory is promoted back. Crash debris from step 1 is always
-/// discarded, and stale previous directories left after step 3 are
-/// removed.
+/// Previous releases used two renames and could leave the only complete catalog in
+/// `Profiles.previous-*`. Current restores atomically swap with `Profiles.restore-*`;
+/// either version can leave a staging directory behind after a process exit.
+/// Prefer the live catalog when complete, then a previous catalog, then a staged one.
 enum ProfileStoreDirectoryRecovery {
     private static let logger = ProxyCatLogger(
         subsystem: "io.proxycat.Library",
         category: "ProfileStoreRecovery"
     )
 
-    static func recover(root: URL, fileManager fm: FileManager = .default) {
-        let profilesURL = root.appendingPathComponent("Profiles", isDirectory: true)
-        let entries = (try? fm.contentsOfDirectory(
-            at: root,
-            includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey],
-            options: [.skipsHiddenFiles]
-        )) ?? []
+    @discardableResult
+    static func recover(root: URL, fileManager fm: FileManager = .default) -> Bool {
+        let live = root.appendingPathComponent("Profiles", isDirectory: true)
+        guard fm.fileExists(atPath: root.path) else { return true }
+        do {
+            let entries = try fm.contentsOfDirectory(
+                at: root,
+                includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey],
+                options: [.skipsHiddenFiles]
+            )
+            let candidates = directories(in: entries, prefix: "Profiles.previous-")
+                + directories(in: entries, prefix: "Profiles.restore-")
+            guard !candidates.isEmpty else { return true }
 
-        let previous = directories(
-            in: entries,
-            prefix: "Profiles.previous-",
-            fileManager: fm
-        )
-        let temporary = directories(
-            in: entries,
-            prefix: "Profiles.restore-",
-            fileManager: fm
-        )
-
-        if !hasCatalog(profilesURL, fileManager: fm) {
-            guard !hasVisibleFile(profilesURL, fileManager: fm) else {
-                // Someone put non-catalog files in the managed directory.
-                // Don't delete them (or the backups) behind their back.
-                logger.error("Profiles directory has unexpected files; skipping recovery")
-                return
-            }
-            // The live catalog is missing or empty. Prefer the last
-            // complete pre-restore catalog; a fully written restore temp
-            // is the only remaining candidate if the crash happened even
-            // earlier.
-            if let candidate = previous.first ?? temporary.first {
-                try? fm.removeItem(at: profilesURL)
-                do {
-                    try fm.moveItem(at: candidate, to: profilesURL)
-                    logger.warning("recovered interrupted restore from \(candidate.lastPathComponent)")
-                } catch {
-                    logger.error("could not recover \(candidate.lastPathComponent): \(error.localizedDescription)")
+            if try !hasCompleteCatalog(live, fileManager: fm) {
+                guard let candidate = try candidates.first(where: { try hasCompleteCatalog($0, fileManager: fm) }) else {
+                    logger.error("No complete profile catalog available for recovery")
+                    return false
                 }
+                try promote(candidate, to: live, fileManager: fm)
+                logger.warning("Recovered profile catalog from \(candidate.lastPathComponent)")
             }
-        }
 
-        // Anything still present is either stale (the swap completed) or
-        // an incomplete temp directory. Neither should accumulate.
-        for url in previous + temporary where fm.fileExists(atPath: url.path) {
-            try? fm.removeItem(at: url)
-        }
-    }
-
-    private static func directories(
-        in entries: [URL],
-        prefix: String,
-        fileManager fm: FileManager
-    ) -> [URL] {
-        entries
-            .filter { url in
-                url.lastPathComponent.hasPrefix(prefix)
-                    && (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+            // Cleanup is safe only after verifying or recovering the live catalog.
+            for candidate in candidates where fm.fileExists(atPath: candidate.path) {
+                try? fm.removeItem(at: candidate)
             }
-            .sorted { lhs, rhs in
-                modifiedAt(lhs, fileManager: fm) > modifiedAt(rhs, fileManager: fm)
-            }
-    }
-
-    private static func hasCatalog(_ url: URL, fileManager fm: FileManager) -> Bool {
-        guard let entries = try? fm.contentsOfDirectory(at: url, includingPropertiesForKeys: nil) else {
+            return true
+        } catch {
+            logger.error("Could not recover profile catalog: \(error.localizedDescription)")
             return false
         }
-        return entries.contains { entry in
-            let name = entry.lastPathComponent
-            return name == AppConfiguration.profileIndexFileName
-                || name.hasSuffix(".yaml")
-                || name.hasSuffix(".yml")
+    }
+
+    private static func directories(in entries: [URL], prefix: String) -> [URL] {
+        entries.filter { url in
+            let name = url.lastPathComponent
+            return name.hasPrefix(prefix) && UUID(uuidString: String(name.dropFirst(prefix.count))) != nil
+                && (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+        }.sorted { lhs, rhs in
+            let leftDate = try? lhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            let rightDate = try? rhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            return (leftDate ?? .distantPast) > (rightDate ?? .distantPast)
         }
     }
 
-    private static func hasVisibleFile(_ url: URL, fileManager fm: FileManager) -> Bool {
-        guard let entries = try? fm.contentsOfDirectory(
-            at: url,
-            includingPropertiesForKeys: [.isRegularFileKey],
-            options: [.skipsHiddenFiles]
-        ) else { return false }
-        return entries.contains {
-            (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+    private static func hasCompleteCatalog(_ directory: URL, fileManager fm: FileManager) throws -> Bool {
+        guard fm.fileExists(atPath: directory.path),
+              try directory.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true
+        else { return false }
+        let index = directory.appendingPathComponent(AppConfiguration.profileIndexFileName)
+        guard fm.fileExists(atPath: index.path),
+              try index.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
+        else { return false }
+        let data = try Data(contentsOf: index)
+        guard let profiles = try? JSONDecoder().decode([Profile].self, from: data),
+              (try? ProfileStore.validateProfileIdentities(profiles)) != nil
+        else { return false }
+
+        return try profiles.allSatisfy { profile in
+            let file = directory.appendingPathComponent(profile.fileName)
+            guard fm.fileExists(atPath: file.path) else { return false }
+            let values = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            return values.isRegularFile == true && (values.fileSize ?? 0) > 0
         }
     }
 
-    private static func modifiedAt(_ url: URL, fileManager _: FileManager) -> Date {
-        (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
-            ?? .distantPast
+    private static func promote(_ candidate: URL, to live: URL, fileManager fm: FileManager) throws {
+        var displaced: URL?
+        if fm.fileExists(atPath: live.path) {
+            guard try live.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else {
+                throw CocoaError(.fileWriteFileExists)
+            }
+            let entries = try fm.contentsOfDirectory(at: live, includingPropertiesForKeys: nil)
+            if entries.isEmpty {
+                try fm.removeItem(at: live)
+            } else {
+                // Preserve partially recoverable YAML and metadata at a path outside cleanup.
+                guard entries.contains(where: {
+                    $0.lastPathComponent == AppConfiguration.profileIndexFileName
+                        || ["yaml", "yml"].contains($0.pathExtension.lowercased())
+                }) else { throw CocoaError(.fileWriteFileExists) }
+                let damaged = live.deletingLastPathComponent()
+                    .appendingPathComponent("Profiles.damaged-\(UUID().uuidString)", isDirectory: true)
+                try fm.moveItem(at: live, to: damaged)
+                displaced = damaged
+            }
+        }
+        do {
+            try fm.moveItem(at: candidate, to: live)
+        } catch {
+            if let displaced, !fm.fileExists(atPath: live.path) {
+                try fm.moveItem(at: displaced, to: live)
+            }
+            throw error
+        }
     }
 }

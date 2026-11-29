@@ -3,6 +3,7 @@ import SwiftUI
 
 public struct ConnectionsView: View {
     @Environment(ExtensionProfile.self) private var profile
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var store: ConnectionsStore
     @State private var confirmCloseAll: Bool = false
@@ -26,15 +27,14 @@ public struct ConnectionsView: View {
         }
         .navigationTitle("Connections")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { syncStreaming() }
+        .task(id: shouldPoll) {
+            if shouldPoll {
+                store.start()
+            } else {
+                store.stop()
+            }
+        }
         .onDisappear { store.stop() }
-        // Defensive: if the tunnel drops mid-view, stop the poll loop
-        // and let the empty state take over instead of letting the
-        // store hammer a closed socket. The "Disable Web Controller"
-        // toggle no longer affects this view — the native poller
-        // dials a sibling Unix socket that's always bound while the
-        // tunnel is up.
-        .onChange(of: profile.isConnected) { _, _ in syncStreaming() }
         .sheet(item: $detail) { conn in
             ConnectionDetailSheet(connection: conn)
         }
@@ -51,12 +51,8 @@ public struct ConnectionsView: View {
         )
     }
 
-    private func syncStreaming() {
-        if profile.isConnected {
-            store.start()
-        } else {
-            store.stop()
-        }
+    private var shouldPoll: Bool {
+        profile.isConnected && scenePhase == .active
     }
 
     @ViewBuilder
