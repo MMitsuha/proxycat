@@ -1,7 +1,11 @@
 import Foundation
 import Observation
 
-// MARK: - Store
+public enum ConnectionSortOrder: CaseIterable, Hashable, Sendable {
+    case newest
+    case traffic
+    case speed
+}
 
 /// Polls mihomo's `/connections` over the App-Group Unix-domain socket
 /// once per second and exposes the live list to SwiftUI. One instance
@@ -20,7 +24,10 @@ public final class ConnectionsStore {
     public private(set) var uploadTotal: Int64 = 0
     public private(set) var downloadTotal: Int64 = 0
     public private(set) var isStreaming: Bool = false
+    public private(set) var hasSnapshot: Bool = false
     public private(set) var loadError: String?
+    public private(set) var actionError: String?
+    public private(set) var isClosing: Bool = false
 
     /// User's search box content. Two-way: the view binds it to a
     /// `.searchable` field; the didSet debounces and recomputes
@@ -34,10 +41,13 @@ public final class ConnectionsStore {
         }
     }
 
-    /// `connections` filtered by `searchQuery` (debounced). Views read
-    /// this directly rather than re-running the predicate on every body
-    /// pass — under heavy traffic that ran the 6-field match across
-    /// hundreds of rows on every redraw, even when the query was empty.
+    public var sortOrder: ConnectionSortOrder = .newest {
+        didSet {
+            if sortOrder != oldValue { recomputeFilter() }
+        }
+    }
+
+    /// Visible connections in display order, updated before rendering.
     public private(set) var filteredConnections: [Connection] = []
 
     /// `chain → bytes/sec` aggregate, mirroring metacubexd's
@@ -47,6 +57,7 @@ public final class ConnectionsStore {
     @ObservationIgnored private let controller: MihomoController
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     @ObservationIgnored private var filterDebounceTask: Task<Void, Never>?
+    @ObservationIgnored private var appliedQuery = ""
     /// Bumped by stop(); a poll task that outlives its generation must
     /// not apply a snapshot or clear `isStreaming` after a restart.
     @ObservationIgnored private var generation = 0
@@ -67,34 +78,47 @@ public final class ConnectionsStore {
 
     private func scheduleFilterDebounce() {
         filterDebounceTask?.cancel()
+        let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        if query.isEmpty {
+            appliedQuery = ""
+            recomputeFilter()
+            return
+        }
         filterDebounceTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(150))
             guard !Task.isCancelled, let self else { return }
+            self.appliedQuery = query
             self.recomputeFilter()
         }
     }
 
     private func recomputeFilter() {
-        filteredConnections = Self.applyFilter(query: searchQuery, to: connections)
+        let matches = Self.applyFilter(query: appliedQuery, to: connections)
+        // Swift's stable sort keeps newest-first order for equal metrics.
+        switch sortOrder {
+        case .newest: filteredConnections = matches
+        case .traffic: filteredConnections = matches.sorted { $0.totalBytes > $1.totalBytes }
+        case .speed: filteredConnections = matches.sorted { $0.totalSpeed > $1.totalSpeed }
+        }
     }
 
     private static func applyFilter(query: String, to connections: [Connection]) -> [Connection] {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return connections }
-        let needle = trimmed.lowercased()
-        return connections.filter { conn in
-            if conn.metadata.host.lowercased().contains(needle) { return true }
-            if conn.metadata.destinationIP.contains(needle) { return true }
-            if conn.metadata.sourceIP.contains(needle) { return true }
-            if conn.metadata.process.lowercased().contains(needle) { return true }
-            if conn.rule.lowercased().contains(needle) { return true }
-            if conn.chains.contains(where: { $0.lowercased().contains(needle) }) { return true }
-            return false
+        guard !query.isEmpty else { return connections }
+        return connections.filter { connection in
+            let metadata = connection.metadata
+            let fields = [
+                metadata.targetAddress, metadata.destinationAddress, metadata.sourceAddress,
+                metadata.sniffHost ?? "", metadata.process, metadata.processPath,
+                metadata.network, metadata.type, connection.rule, connection.rulePayload
+            ]
+            return fields.contains { $0.localizedStandardContains(query) }
+                || connection.chains.contains { $0.localizedStandardContains(query) }
         }
     }
 
     public func start() {
         guard pollTask == nil else { return }
+        appliedQuery = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         generation &+= 1
         let generation = self.generation
         pollTask = Task { @MainActor [weak self] in
@@ -114,6 +138,8 @@ public final class ConnectionsStore {
         filterDebounceTask?.cancel()
         filterDebounceTask = nil
         isStreaming = false
+        hasSnapshot = false
+        isClosing = false
         // Drop the snapshot too — otherwise on reconnect, rows from the
         // previous session render until the first fresh poll lands, and
         // a swipe-close in that gap would target a stale ID against the
@@ -124,6 +150,7 @@ public final class ConnectionsStore {
         downloadTotal = 0
         speedByChain = [:]
         loadError = nil
+        actionError = nil
         prevByID.removeAll(keepingCapacity: true)
         lastSnapshotTime = nil
     }
@@ -133,35 +160,36 @@ public final class ConnectionsStore {
         filterDebounceTask?.cancel()
     }
 
-    /// `DELETE /connections/{id}`. The connection disappears from the
-    /// next snapshot frame, so we don't optimistically remove it locally
-    /// — that would cause a row to flash back if the close fails.
     public func close(id: String) async {
-        let generation = self.generation
-        do {
-            try await controller.closeConnection(id: id)
-        } catch {
-            guard generation == self.generation else { return }
-            loadError = error.localizedDescription
-        }
+        await performClose(id: id)
     }
 
-    /// `DELETE /connections`.
     public func closeAll() async {
-        let generation = self.generation
-        do {
-            try await controller.closeAllConnections()
-        } catch {
-            guard generation == self.generation else { return }
-            loadError = error.localizedDescription
-        }
+        await performClose(id: nil)
     }
 
-    /// Lets the view dismiss an error alert. `loadError` stays
-    /// `private(set)` so external code can't fabricate one, but an alert
-    /// binding does need to clear on user dismissal.
-    public func clearLoadError() {
-        loadError = nil
+    public func clearActionError() {
+        actionError = nil
+    }
+
+    private func performClose(id: String?) async {
+        guard !isClosing else { return }
+        let generation = self.generation
+        isClosing = true
+        actionError = nil
+        defer {
+            if generation == self.generation { isClosing = false }
+        }
+        do {
+            if let id {
+                try await controller.closeConnection(id: id)
+            } else {
+                try await controller.closeAllConnections()
+            }
+        } catch {
+            guard generation == self.generation, !Task.isCancelled else { return }
+            actionError = error.localizedDescription
+        }
     }
 
     // MARK: - Private
@@ -169,10 +197,7 @@ public final class ConnectionsStore {
     /// One iteration of the poll-and-sleep cycle. Returns true on a
     /// successfully decoded snapshot so `RetryLoop` resets its backoff —
     /// transport / HTTP failures keep the backoff growing so a stuck
-    /// extension doesn't pin the loop hot. A malformed snapshot is
-    /// surfaced through `loadError` but still counts as progress: the
-    /// stream is alive, so we keep the regular cadence instead of
-    /// backing off.
+    /// extension doesn't pin the loop hot.
     private func runPollLoop(generation: Int) async -> Bool {
         do {
             let snapshot = try await controller.connections()
@@ -240,6 +265,7 @@ public final class ConnectionsStore {
         downloadTotal = max(0, snapshot.downloadTotal)
         speedByChain = chainSpeeds
         recomputeFilter()
+        hasSnapshot = true
     }
 
     private static func bytesPerSecond(delta: Int64, seconds: Double) -> Int64 {

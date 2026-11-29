@@ -15,7 +15,7 @@
 
 - **配置管理**：本地 YAML、订阅 URL、粘贴导入，导入/保存前用 mihomo 解析校验；支持分享、重命名与左滑编辑 MITM 子配置。
 - **仪表盘**：连接状态、实时上下行、累计流量、扩展内存预算与活动连接数。
-- **原生 Proxies / Connections**：代理组选择、延迟测试、连接列表与逐条关闭，全部走 App Group 私有 Unix socket。
+- **代理与连接监视**。支持代理组选择和延迟测试。连接页提供实时速率、累计流量、搜索、排序和关闭操作。
 - **日志**：等级过滤、搜索高亮、暂停/复制；按会话保存 mihomo 与 ProxyCat 日志，标记正在写入的 LIVE 文件并支持保留策略。
 - **MITM**：每个 profile 独立的域名 / 端口 / ECH 策略 / 重写规则编辑器，配合本地根 CA 安装与信任检测。
 - **网页配置**：在电脑浏览器中通过局域网编辑 profile YAML；需要访问令牌，仅在 App 前台运行。
@@ -269,7 +269,17 @@ mihomo 自身的 REST 控制器（`external-controller`）同时绑定两条监�
 - **HTTP 回环**（`127.0.0.1:9090`，搭配 `metacubexd` 作为 `external-ui`）：面向 Dashboard 上的 "Open Web UI" 内嵌浏览器。用户可以在 Settings → "Disable Web Controller" 关闭它（写入 `runtime_settings.json` 的 `disableExternalController`，下一次 reload 生效）。
 - **App Group 内的 Unix 域 socket**（`controller.sock`，路径来自 `Library/Support/FilePath.swift`）：扩展端的 `ControllerRequest` RPC 走这一条，用 Go 标准 `net/http` 调用 `/proxies`、`/group/.../delay`、`/connections` 等。Unix 监听始终开启（与 "Disable Web Controller" 无关），原生的 Proxies / Connections 标签页不再受该开关影响——开关只控制内嵌的 metacubexd 浏览页。
 
-`Library/Services/ControllerTransport.swift` 定义了原生 UI 的轻量 request/response 抽象；生产实现是 `CommandClient`。`MihomoController` 统一封装 `/proxies`、`/connections`、`/group/.../delay` 等请求与解码，`ProxiesStore` / `ConnectionsStore` 只消费它，不在 Swift 里手写 HTTP/1.1 over AF_UNIX 解析，避免 chunked/EOF/timeout 等边界条件落在 UI 进程。`ConnectionsStore` 仍每秒请求一次 `/connections`（替代原本的 WebSocket），UI 视感与 WebSocket 轮询节拍一致。
+`Library/Services/ControllerTransport.swift` 定义了原生 UI 的轻量请求与响应接口，生产实现是 `CommandClient`。`ProxiesStore` 和 `ConnectionsStore` 通过 `MihomoController` 发送请求并解码 `/proxies`、`/connections`、`/group/.../delay` 等接口的响应。
+
+## 连接监视器
+
+VPN 接通后，轻点仪表盘上的活动连接数即可进入「连接」页。顶部显示活动连接数和累计上传、下载量。列表显示每条连接的目标地址、协议、路由、实时速率和累计流量。
+
+- 搜索支持主机名、IP、端口、协议、规则和代理链。右上角可以按最新连接、累计流量或实时速率排序。
+- 点开连接可查看实时流量、源地址、目标地址和命中的规则。连接结束后，详情保留最后一次采样的数据。
+- 左滑列表项或从详情关闭单条连接。右上角的「全部关闭」需确认，对所有活动连接生效。
+
+`ConnectionsStore` 在连接页可见、App 处于前台且 VPN 已连接时，通过私有 Unix socket 轮询 `/connections`。临时刷新失败时保留最近一次快照并自动重试。关闭请求失败时会单独提示。
 
 ## 日志视图
 

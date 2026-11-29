@@ -18,15 +18,23 @@ public struct ConnectionMetadata: Codable, Hashable, Sendable {
     public let sniffHost: String?
 
     public var displayHost: String {
-        // Mirror metacubexd's host column: prefer host (sniffed/SNI),
-        // fall back to destinationIP. Either may be empty for very early
-        // packets so we end up with a "—" placeholder downstream.
         if !host.isEmpty { return host }
+        if let sniffHost, !sniffHost.isEmpty { return sniffHost }
         return destinationIP
     }
 
     public var displayPort: String {
         destinationPort
+    }
+
+    public var targetAddress: String { Self.endpoint(displayHost, port: destinationPort) }
+    public var destinationAddress: String { Self.endpoint(destinationIP, port: destinationPort) }
+    public var sourceAddress: String { Self.endpoint(sourceIP, port: sourcePort) }
+
+    private static func endpoint(_ host: String, port: String) -> String {
+        guard !host.isEmpty, !port.isEmpty, port != "0" else { return host }
+        let address = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
+        return "\(address):\(port)"
     }
 }
 
@@ -40,8 +48,7 @@ public struct Connection: Codable, Hashable, Sendable, Identifiable {
     public let rule: String
     public let rulePayload: String
 
-    /// Bytes/sec since the previous snapshot. Computed on the Swift side
-    /// (see ConnectionsStore.diff) — not a wire field.
+    /// Bytes/sec since the previous snapshot, calculated by ConnectionsStore.
     public var uploadSpeed: Int64 = 0
     public var downloadSpeed: Int64 = 0
 
@@ -49,6 +56,8 @@ public struct Connection: Codable, Hashable, Sendable, Identifiable {
     /// relative to display order (DIRECT/Proxy first), and this is the
     /// one users care about. Empty when no chain has been established yet.
     public var primaryChain: String { chains.first ?? "" }
+    public var totalBytes: Int64 { TrafficSnapshot.addBytes(upload, download) }
+    public var totalSpeed: Int64 { TrafficSnapshot.addBytes(uploadSpeed, downloadSpeed) }
 
     enum CodingKeys: String, CodingKey {
         case id, metadata, upload, download, start, chains, rule, rulePayload

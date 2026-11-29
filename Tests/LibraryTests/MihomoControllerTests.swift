@@ -62,6 +62,7 @@ import Testing
     private final class RecordingTransport: ControllerTransport {
         private(set) var requests: [ControllerHTTPRequest] = []
         var beforeResponse: (() -> Void)?
+        var snapshotResponse: ControllerHTTPResponse?
         private let response: ControllerHTTPResponse
 
         init(response: ControllerHTTPResponse) {
@@ -74,6 +75,7 @@ import Testing
         ) async throws -> ControllerHTTPResponse {
             requests.append(request)
             beforeResponse?()
+            if request.method == "GET", let snapshotResponse { return snapshotResponse }
             return response
         }
     }
@@ -192,6 +194,83 @@ import Testing
             await store.close(id: "abc-123")
         }
         #expect(store.loadError == nil)
+        #expect(store.actionError == nil)
+        #expect(!store.isClosing)
+    }
+
+    @Test func closeFailureLeavesSnapshotErrorClear() async throws {
+        let transport = RecordingTransport(response: .init(status: 503, body: Data()))
+        transport.snapshotResponse = .init(status: 200, body: Self.snapshotJSON())
+        let store = ConnectionsStore(transport: transport)
+        defer { store.stop() }
+
+        await store.close(id: "abc-123")
+
+        #expect(store.loadError == nil)
+        let closeError = try #require(store.actionError)
+        store.start()
+        let deadline = ContinuousClock.now + .seconds(2)
+        while !store.hasSnapshot, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(store.hasSnapshot)
+        #expect(store.isStreaming)
+        #expect(store.actionError == closeError)
+    }
+
+    @Test func sortingUsesCombinedTrafficAndSpeedWithStableTies() async throws {
+        let transport = RecordingTransport(response: .init(status: 200, body: Data()))
+        let store = ConnectionsStore(transport: transport)
+        let sample = try await snapshot(upload: 0, download: 0)
+        let template = try #require(sample.connections?.first)
+        func frame(increment: Int64) -> ConnectionsSnapshot {
+            let connections = ["large", "hot-b", "hot-a"].map { id in
+                let upload: Int64 = id == "large" ? 1_000 : increment
+                return Connection(
+                    id: id, metadata: template.metadata, upload: upload, download: increment,
+                    start: template.start, chains: [], rule: "", rulePayload: ""
+                )
+            }
+            return ConnectionsSnapshot(downloadTotal: 0, uploadTotal: 0, connections: connections, memory: nil)
+        }
+        let start = ContinuousClock.now
+        store.apply(frame(increment: 0), at: start)
+        store.apply(frame(increment: 300), at: start + .seconds(1))
+
+        #expect(store.filteredConnections.map(\.id) == ["hot-a", "hot-b", "large"])
+        store.sortOrder = .traffic
+        #expect(store.filteredConnections.map(\.id) == ["large", "hot-a", "hot-b"])
+        store.sortOrder = .speed
+        #expect(store.filteredConnections.map(\.id) == ["hot-a", "hot-b", "large"])
+    }
+
+    @Test func searchMatchesFullIPv6EndpointAndClearsImmediately() async throws {
+        let json = String(decoding: Self.snapshotJSON(), as: UTF8.self)
+            .replacingOccurrences(of: "198.51.100.7", with: "2001:db8::7")
+        let transport = RecordingTransport(response: .init(status: 200, body: Data(json.utf8)))
+        let sample = try await MihomoController(transport: transport).connections()
+        let store = ConnectionsStore(transport: transport)
+        let connection = try #require(sample.connections?.first)
+        #expect(connection.metadata.destinationAddress == "[2001:db8::7]:443")
+        store.apply(sample)
+
+        store.searchQuery = "no-such-host.example"
+        let nonmatchDeadline = ContinuousClock.now + .seconds(2)
+        while !store.filteredConnections.isEmpty, ContinuousClock.now < nonmatchDeadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(store.filteredConnections.isEmpty)
+
+        store.searchQuery = "  [2001:DB8::7]:443 "
+        let matchDeadline = ContinuousClock.now + .seconds(2)
+        while store.filteredConnections.isEmpty, ContinuousClock.now < matchDeadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(store.filteredConnections.map(\.id) == [connection.id])
+
+        store.searchQuery = "no-such-host.example"
+        store.searchQuery = ""
+        #expect(store.filteredConnections.map(\.id) == [connection.id])
     }
 
     @Test func connectionRatesUseTimeBetweenSuccessfulSnapshots() async throws {

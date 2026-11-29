@@ -1,79 +1,139 @@
 import Library
 import SwiftUI
 
-// MARK: - Row
+struct ConnectionOverview: View {
+    let count: Int?
+    let download: Int64?
+    let upload: Int64?
+    let isLive: Bool
+    let isRetrying: Bool
 
-struct ConnectionRow: View {
-    let connection: Connection
+    @Environment(\.dynamicTypeSize) private var dynamicType
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(displayHost)
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                if let count {
+                    Label {
+                        Text("\(count) active connections")
+                    } icon: {
+                        Image(systemName: "circle.fill")
+                            .imageScale(.small)
+                            .foregroundStyle(isLive ? Color.green : Color.secondary)
+                    }
                     .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Spacer(minLength: 0)
-                NetworkBadge(network: connection.metadata.network)
-            }
-            HStack(spacing: 8) {
-                if !connection.primaryChain.isEmpty {
-                    Text(connection.primaryChain)
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.tint)
-                        .lineLimit(1)
                 }
-                if !connection.rule.isEmpty {
-                    ProxyCatBadge(text: connection.rule)
+                if isRetrying {
+                    Label("Retrying updates", systemImage: "arrow.clockwise")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                } else if count == nil {
+                    Label("Waiting for updates", systemImage: "circle.dotted")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
                 }
-                Spacer(minLength: 0)
-                Text(ageString)
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
             }
-            HStack(spacing: 12) {
-                Label(ByteFormatter.rate(connection.downloadSpeed), systemImage: "arrow.down")
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                Label(ByteFormatter.rate(connection.uploadSpeed), systemImage: "arrow.up")
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-                Text(totalString)
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.tertiary)
+            .padding(.horizontal, 2)
+
+            let layout = dynamicType.isAccessibilitySize
+                ? AnyLayout(VStackLayout(spacing: 8))
+                : AnyLayout(HStackLayout(spacing: 8))
+            layout {
+                metric("Total downloaded", image: "arrow.down", tint: .green, bytes: download)
+                metric("Total uploaded", image: "arrow.up", tint: .blue, bytes: upload)
             }
         }
         .padding(.vertical, 4)
     }
 
-    private var displayHost: String {
-        let host = connection.metadata.displayHost
-        let port = connection.metadata.displayPort
-        if !host.isEmpty, !port.isEmpty, port != "0" {
-            return "\(host):\(port)"
+    private func metric(_ title: LocalizedStringKey, image: String, tint: Color, bytes: Int64?) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ProxyCatMetricHeader(title: title, systemImage: image, tint: tint)
+            Text(bytes.map(ByteFormatter.string) ?? "—")
+                .font(.system(.title3, design: .rounded, weight: .semibold).monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
         }
-        return host.isEmpty ? "—" : host
-    }
-
-    private var ageString: String {
-        let interval = max(0, Date().timeIntervalSince(connection.start))
-        let s = Int(interval)
-        if s < 60 { return "\(s)s" }
-        let m = s / 60
-        if m < 60 { return "\(m)m" }
-        let h = m / 60
-        if h < 24 { return "\(h)h" }
-        return "\(h / 24)d"
-    }
-
-    private var totalString: String {
-        let total = TrafficSnapshot.addBytes(connection.upload, connection.download)
-        return ByteFormatter.string(total)
+        .proxyCatCard()
+        .accessibilityElement(children: .combine)
     }
 }
 
-struct NetworkBadge: View {
+struct ConnectionRow: View {
+    let connection: Connection
+    let isLive: Bool
+
+    @Environment(\.dynamicTypeSize) private var dynamicType
+
+    var body: some View {
+        let target = connection.metadata.targetAddress
+        let route = [connection.rule, connection.primaryChain]
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
+        let total = ByteFormatter.string(connection.totalBytes)
+
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(target.isEmpty ? "—" : target)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(dynamicType.isAccessibilitySize ? 2 : 1)
+                    .truncationMode(.middle)
+                    .layoutPriority(1)
+                Spacer(minLength: 0)
+                if !connection.metadata.network.isEmpty {
+                    NetworkBadge(network: connection.metadata.network)
+                }
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if !route.isEmpty {
+                    Label(route, systemImage: "arrow.triangle.branch")
+                        .lineLimit(dynamicType.isAccessibilitySize ? 2 : 1)
+                }
+                Spacer(minLength: 0)
+                Text(connection.start, style: .relative)
+                    .lineLimit(1)
+                    .accessibilityLabel("Started")
+                    .accessibilityValue(connection.start.formatted(date: .abbreviated, time: .standard))
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+
+            let layout = dynamicType.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                : AnyLayout(HStackLayout(spacing: 12))
+            layout {
+                if isLive {
+                    rate(connection.downloadSpeed, title: "Download", image: "arrow.down", tint: .green)
+                    rate(connection.uploadSpeed, title: "Upload", image: "arrow.up", tint: .blue)
+                }
+                Text(total)
+                    .frame(maxWidth: .infinity, alignment: dynamicType.isAccessibilitySize ? .leading : .trailing)
+                    .accessibilityLabel("Total")
+                    .accessibilityValue(total)
+            }
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func rate(_ bytes: Int64, title: LocalizedStringKey, image: String, tint: Color) -> some View {
+        let speed = ByteFormatter.rate(bytes)
+        return HStack(spacing: 4) {
+            Image(systemName: image)
+                .foregroundStyle(tint)
+            Text(speed)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(speed)
+    }
+}
+
+private struct NetworkBadge: View {
     let network: String
 
     var body: some View {
@@ -82,54 +142,88 @@ struct NetworkBadge: View {
 
     private var color: Color {
         switch network.lowercased() {
-        case "tcp": return .blue
-        case "udp": return .purple
-        default: return .secondary
+        case "tcp": .blue
+        case "udp": .purple
+        default: .secondary
         }
     }
 }
 
-// MARK: - Detail sheet
-
 struct ConnectionDetailSheet: View {
-    let connection: Connection
+    let store: ConnectionsStore
+    @State private var lastConnection: Connection
     @Environment(\.dismiss) private var dismiss
 
+    init(connection: Connection, store: ConnectionsStore) {
+        self.store = store
+        _lastConnection = State(initialValue: connection)
+    }
+
+    private var currentConnection: Connection? {
+        store.connections.first { $0.id == lastConnection.id }
+    }
+
     var body: some View {
+        let current = currentConnection
+        let connection = current ?? lastConnection
+        let metadata = connection.metadata
+        let isLive = store.isStreaming && current != nil
+
         NavigationStack {
             List {
-                Section("Target") {
-                    field("Host", connection.metadata.host)
-                    field("Destination", "\(connection.metadata.destinationIP):\(connection.metadata.destinationPort)")
-                    field("Network", connection.metadata.network)
-                    field("Type", connection.metadata.type)
-                    if let sniff = connection.metadata.sniffHost, !sniff.isEmpty {
-                        field("SNI", sniff)
+                Section {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(metadata.targetAddress.isEmpty ? "—" : metadata.targetAddress)
+                            .font(.headline)
+                            .textSelection(.enabled)
+                        status(isLive: isLive)
+                            .font(.caption.weight(.medium))
                     }
+                    .padding(.vertical, 4)
                 }
-                Section("Source") {
-                    field("Address", "\(connection.metadata.sourceIP):\(connection.metadata.sourcePort)")
-                    if !connection.metadata.process.isEmpty {
-                        field("Process", connection.metadata.process)
+
+                Section("Traffic") {
+                    if isLive {
+                        field("Download speed", ByteFormatter.rate(connection.downloadSpeed))
+                        field("Upload speed", ByteFormatter.rate(connection.uploadSpeed))
                     }
-                    if !connection.metadata.processPath.isEmpty {
-                        field("Process Path", connection.metadata.processPath)
-                    }
+                    field("Download", ByteFormatter.string(connection.download))
+                    field("Upload", ByteFormatter.string(connection.upload))
+                    field("Started", connection.start.formatted(date: .abbreviated, time: .standard))
                 }
+
                 Section("Routing") {
                     field("Rule", connection.rule)
-                    if !connection.rulePayload.isEmpty {
-                        field("Payload", connection.rulePayload)
-                    }
+                    if !connection.rulePayload.isEmpty { field("Payload", connection.rulePayload) }
                     field("Chain", connection.chains.joined(separator: " ← "))
                 }
-                Section("Traffic") {
-                    field("Upload", ByteFormatter.string(connection.upload))
-                    field("Download", ByteFormatter.string(connection.download))
-                    field("Started", connection.start.formatted(date: .abbreviated, time: .standard))
+
+                Section("Target") {
+                    if !metadata.host.isEmpty { field("Host", metadata.host) }
+                    if !metadata.destinationAddress.isEmpty { field("Destination", metadata.destinationAddress) }
+                    field("Network", metadata.network.uppercased())
+                    field("Type", metadata.type)
+                    if let sniff = metadata.sniffHost, !sniff.isEmpty { field("SNI", sniff) }
+                }
+
+                Section("Source") {
+                    field("Address", metadata.sourceAddress)
+                    if !metadata.process.isEmpty { field("Process", metadata.process) }
+                    if !metadata.processPath.isEmpty { field("Process Path", metadata.processPath) }
                     field("ID", connection.id)
                 }
+
+                if isLive {
+                    Section {
+                        Button("Close connection", role: .destructive) {
+                            Task { await store.close(id: connection.id) }
+                        }
+                        .disabled(store.isClosing)
+                    }
+                }
             }
+            .listStyle(.insetGrouped)
+            .proxyCatForm()
             .navigationTitle("Connection")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -137,19 +231,46 @@ struct ConnectionDetailSheet: View {
                     Button("Done") { dismiss() }
                 }
             }
+            .errorAlert(
+                Binding(
+                    get: { store.actionError },
+                    set: { if $0 == nil { store.clearActionError() } }
+                ),
+                title: "Action failed"
+            )
+        }
+        .onChange(of: current, initial: true) { _, connection in
+            if let connection { lastConnection = connection }
+        }
+    }
+
+    @ViewBuilder
+    private func status(isLive: Bool) -> some View {
+        if isLive {
+            Label {
+                Text("Active")
+            } icon: {
+                Image(systemName: "circle.fill")
+                    .foregroundStyle(.green)
+            }
+        } else if store.isStreaming {
+            Label("Connection ended", systemImage: "stop.circle")
+                .foregroundStyle(.secondary)
+        } else {
+            Label("Waiting for updates", systemImage: "circle.dotted")
+                .foregroundStyle(.secondary)
         }
     }
 
     private func field(_ key: LocalizedStringKey, _ value: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Text(key)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            Spacer(minLength: 12)
+        LabeledContent {
             Text(value.isEmpty ? "—" : value)
                 .font(.subheadline.monospaced())
                 .multilineTextAlignment(.trailing)
                 .textSelection(.enabled)
+        } label: {
+            Text(key)
+                .font(.subheadline)
         }
     }
 }

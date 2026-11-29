@@ -6,143 +6,160 @@ public struct ConnectionsView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var store: ConnectionsStore
-    @State private var confirmCloseAll: Bool = false
-    @State private var detail: Connection?
+    @State private var confirmCloseAll = false
+    @State private var selectedConnection: Connection?
 
     public init(transport: any ControllerTransport) {
         _store = State(initialValue: ConnectionsStore(transport: transport))
     }
 
     public var body: some View {
-        @Bindable var store = store
-        return Group {
-            if !profile.isConnected {
-                ContentUnavailableView(
-                    localizedTitle: "Connect first to view connections",
+        Group {
+            if profile.isConnected {
+                monitor
+            } else {
+                ProxyCatEmptyState(
+                    title: "Connect first to view connections",
                     systemImage: "powerplug.portrait"
                 )
-            } else {
-                content
             }
         }
         .navigationTitle("Connections")
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: shouldPoll) {
-            if shouldPoll {
+        .background(ProxyCatUI.pageBackground.ignoresSafeArea())
+        .task(id: profile.isConnected && scenePhase == .active) {
+            if !Task.isCancelled, profile.isConnected, scenePhase == .active {
                 store.start()
-            } else {
+            } else if !Task.isCancelled {
                 store.stop()
             }
         }
         .onDisappear { store.stop() }
-        .sheet(item: $detail) { conn in
-            ConnectionDetailSheet(connection: conn)
+        .onChange(of: profile.isConnected) { _, connected in
+            if !connected {
+                selectedConnection = nil
+                confirmCloseAll = false
+            }
         }
-        // Once the list has data, close / closeAll / decode failures
-        // only update `loadError` and the empty-state ContentUnavailable
-        // branch can't render — the user would otherwise see "swipe did
-        // nothing". Surface those as an alert once data is on screen.
+        .sheet(item: $selectedConnection) { connection in
+            ConnectionDetailSheet(connection: connection, store: store)
+        }
         .errorAlert(
             Binding(
-                get: { store.connections.isEmpty ? nil : store.loadError },
-                set: { newValue in if newValue == nil { store.clearLoadError() } }
+                get: { selectedConnection == nil ? store.actionError : nil },
+                set: { if $0 == nil { store.clearActionError() } }
             ),
             title: "Action failed"
         )
     }
 
-    private var shouldPoll: Bool {
-        profile.isConnected && scenePhase == .active
-    }
+    private var monitor: some View {
+        @Bindable var store = store
 
-    @ViewBuilder
-    private var content: some View {
-        VStack(spacing: 0) {
-            summaryBar
-            if let err = store.loadError, store.connections.isEmpty {
-                ProxyCatLoadFailureView(message: err)
-            } else if store.connections.isEmpty {
-                if store.isStreaming {
-                    ContentUnavailableView(localizedTitle: "No active connections", systemImage: "tray")
+        return List {
+            ConnectionOverview(
+                count: store.hasSnapshot ? store.connections.count : nil,
+                download: store.hasSnapshot ? store.downloadTotal : nil,
+                upload: store.hasSnapshot ? store.uploadTotal : nil,
+                isLive: store.isStreaming,
+                isRetrying: store.loadError != nil
+            )
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+
+            Section {
+                if store.filteredConnections.isEmpty {
+                    emptyState
+                        .listRowBackground(Color.clear)
                 } else {
-                    ProxyCatLoadingView()
-                }
-            } else {
-                List {
-                    ForEach(store.filteredConnections) { conn in
-                        ConnectionRow(connection: conn)
-                            .contentShape(Rectangle())
-                            .onTapGesture { detail = conn }
-                            .accessibilityIdentifier("connections.row.\(conn.id)")
-                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                Button(role: .destructive) {
-                                    Task { await store.close(id: conn.id) }
-                                } label: {
-                                    Label("Close", systemImage: "xmark.circle")
-                                }
-                            }
-                    }
-                }
-                .listStyle(.plain)
-                .accessibilityIdentifier("connections.list")
-                .searchable(text: $store.searchQuery, placement: .navigationBarDrawer(displayMode: .always))
-                .overlay {
-                    // The list branch is taken whenever there are
-                    // connections; if the user types a query that matches
-                    // nothing, the List would otherwise render blank and
-                    // look like the data vanished.
-                    if store.filteredConnections.isEmpty {
-                        ContentUnavailableView(
-                            localizedTitle: "No matching connections",
-                            systemImage: "magnifyingglass",
-                            localizedDescription: "Try another search term."
-                        )
+                    ForEach(store.filteredConnections) { connection in
+                        connectionButton(connection)
                     }
                 }
             }
         }
+        .listStyle(.insetGrouped)
+        .proxyCatForm()
+        .accessibilityIdentifier("connections.list")
+        .searchable(text: $store.searchQuery, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search connections")
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Menu {
+                    Picker("Sort connections", selection: $store.sortOrder) {
+                        ForEach(ConnectionSortOrder.allCases, id: \.self) { order in
+                            Text(order.title).tag(order)
+                        }
+                    }
+                } label: {
+                    Label("Sort connections", systemImage: "arrow.up.arrow.down")
+                }
+                .accessibilityValue(store.sortOrder.title)
+                .accessibilityIdentifier("connections.sort")
+
                 Button(role: .destructive) {
                     confirmCloseAll = true
                 } label: {
-                    Image(systemName: "xmark.circle")
+                    Label("Close all", systemImage: "xmark.circle")
                 }
-                .disabled(store.connections.isEmpty)
-                .accessibilityLabel(Text("Close all connections?"))
+                .disabled(!store.isStreaming || store.connections.isEmpty || store.isClosing)
                 .accessibilityIdentifier("connections.closeAll")
             }
         }
         .alert("Close all connections?", isPresented: $confirmCloseAll) {
             Button("Close all", role: .destructive) {
+                guard store.isStreaming, !store.connections.isEmpty else { return }
                 Task { await store.closeAll() }
             }
             Button("Cancel", role: .cancel) {}
         }
     }
 
-    private var summaryBar: some View {
-        HStack(spacing: 16) {
-            Label {
-                // "\(Int) active" auto-extracts to key "%lld active",
-                // and the catalog has a translation under that key.
-                Text("\(store.connections.count) active connections")
-                    .font(.subheadline.weight(.medium))
-            } icon: {
-                Circle()
-                    .fill(store.isStreaming ? Color.green : .gray)
-                    .frame(width: 8, height: 8)
-            }
-            Spacer()
-            Label(ByteFormatter.string(store.uploadTotal), systemImage: "arrow.up")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-            Label(ByteFormatter.string(store.downloadTotal), systemImage: "arrow.down")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+    private func connectionButton(_ connection: Connection) -> some View {
+        Button {
+            selectedConnection = connection
+        } label: {
+            ConnectionRow(connection: connection, isLive: store.isStreaming)
+                .contentShape(Rectangle())
         }
-        .padding(.horizontal, ProxyCatUI.pageHorizontalPadding)
-        .padding(.vertical, 8)
-        .background(ProxyCatUI.cardBackground)
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("connections.row.\(connection.id)")
+        .swipeActions(edge: .trailing) {
+            if store.isStreaming && !store.isClosing {
+                Button(role: .destructive) {
+                    Task { await store.close(id: connection.id) }
+                } label: {
+                    Label("Close", systemImage: "xmark.circle")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var emptyState: some View {
+        if let error = store.loadError, store.connections.isEmpty {
+            ProxyCatLoadFailureView(message: error)
+        } else if !store.hasSnapshot {
+            ProgressView()
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 24)
+        } else if store.connections.isEmpty {
+            ProxyCatEmptyState(title: "No active connections", systemImage: "tray")
+        } else {
+            ProxyCatEmptyState(
+                title: "No matching connections",
+                systemImage: "magnifyingglass",
+                description: "Try another search term."
+            )
+        }
+    }
+}
+
+private extension ConnectionSortOrder {
+    var title: LocalizedStringKey {
+        switch self {
+        case .newest: "Newest first"
+        case .traffic: "Most traffic"
+        case .speed: "Highest speed"
+        }
     }
 }
