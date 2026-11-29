@@ -6,59 +6,95 @@
   <meta name="color-scheme" content="light dark">
   <title>ProxyCat Web Editor</title>
   <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
 </head>
 <body>
-  <header>
-    <div class="brand">ProxyCat <span>Web Editor</span></div>
-    <div class="status" id="status"><span class="dot" id="statusDot"></span><span id="statusText">Loading…</span></div>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-name">ProxyCat</span>
+        <h1>Web Editor</h1>
+      </div>
+      <div class="connection" id="connection" role="status">
+        <span class="connection-dot" aria-hidden="true"></span>
+        <span id="statusText">Connecting…</span>
+      </div>
+    </div>
   </header>
 
   <main>
-    <aside>
-      <div class="side-head">
-        <h2>Profiles</h2>
-        <div class="side-actions">
-          <button id="refreshBtn" type="button">Refresh</button>
-          <button id="newBtn" type="button" class="primary">New</button>
-        </div>
-      </div>
-      <ul id="profileList"></ul>
-    </aside>
-
-    <section>
-      <div class="banner">
-        Edits are validated by mihomo before saving. Keep ProxyCat in the
-        foreground on the device, and only use this editor on a trusted local
-        network.
-      </div>
-
-      <div class="empty" id="emptyState">
-        <strong>Select a profile</strong>
-        <span>Choose a profile from the sidebar, or create a new one.</span>
-      </div>
-
-      <div class="auth" id="authPane" hidden>
-        <strong>Access token required</strong>
-        <span>Open the link copied from ProxyCat → Settings → Web Editor, or paste the token copied there with Copy Token.</span>
-        <input id="tokenInput" type="password" autocomplete="off" placeholder="Access token">
-        <button id="tokenBtn" type="button" class="primary">Open editor</button>
-      </div>
-
-      <div id="editor" hidden>
-        <div class="toolbar">
-          <input id="nameInput" type="text" spellcheck="false" placeholder="Profile name">
-          <button id="saveBtn" type="button" class="primary">Save</button>
-          <button id="activateBtn" type="button" disabled>Activate</button>
-          <button id="deleteBtn" type="button" class="danger" disabled>Delete</button>
-        </div>
-        <textarea id="yamlInput" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"></textarea>
-        <div class="hint" id="hint">Save validates the full YAML with mihomo.</div>
-      </div>
+    <section class="gate" id="loginView" aria-labelledby="loginTitle">
+      <form class="login" id="loginForm" hidden>
+        <h2 id="loginTitle">Connect to ProxyCat</h2>
+        <p>In ProxyCat, open <strong>Settings → Web Editor</strong>. Open the copied link directly, or use <strong>Copy Token</strong> and paste it below.</p>
+        <label for="tokenInput">Access token</label>
+        <input id="tokenInput" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+        <p class="feedback" id="loginError" role="alert" hidden></p>
+        <button id="tokenBtn" class="primary" type="submit">Open editor</button>
+        <p class="local-note">Keep ProxyCat open on your device and use a trusted local network.</p>
+      </form>
     </section>
+
+    <div class="workspace" id="workspace" hidden>
+      <aside class="sidebar" aria-labelledby="profilesTitle">
+        <div class="sidebar-heading">
+          <h2 id="profilesTitle">Profiles</h2>
+          <button class="icon-button" id="refreshBtn" type="button" aria-label="Refresh profiles" title="Refresh profiles">
+            <span class="icon-refresh" aria-hidden="true">↻</span>
+          </button>
+        </div>
+        <nav class="profile-nav" aria-label="Profiles">
+          <ul id="profileList"></ul>
+        </nav>
+        <button class="new-button" id="newBtn" type="button">
+          <span class="icon-add" aria-hidden="true"></span>
+          New profile
+        </button>
+        <p class="sidebar-note">Keep ProxyCat open on your device. Use a trusted local network.</p>
+      </aside>
+
+      <section class="work-area" aria-label="Profile workspace">
+        <div class="empty" id="emptyState">
+          <span class="empty-icon" aria-hidden="true"><span class="icon-file"></span></span>
+          <h2 id="emptyTitle">Select a profile</h2>
+          <p id="emptyText">Choose a profile from the list to edit its YAML.</p>
+        </div>
+
+        <form id="editor" class="editor" aria-label="Profile editor" hidden>
+          <div class="document-bar">
+            <div class="document-name">
+              <label for="nameInput">Profile name</label>
+              <input id="nameInput" type="text" spellcheck="false" autocomplete="off">
+            </div>
+            <div class="document-actions">
+              <button id="deleteBtn" class="danger" type="button">Delete</button>
+              <button id="activateBtn" type="button">Activate</button>
+              <button id="saveBtn" class="primary" type="submit" aria-keyshortcuts="Control+S Meta+S">Save</button>
+            </div>
+          </div>
+
+          <p class="feedback" id="feedback" role="status" hidden></p>
+
+          <div class="code-panel">
+            <div class="code-header">
+              <label for="yamlInput">YAML</label>
+              <span class="dirty-indicator" id="dirtyIndicator" hidden>Unsaved changes</span>
+            </div>
+            <div class="code-body">
+              <div class="line-gutter" aria-hidden="true"><div id="lineNumbers"></div></div>
+              <textarea id="yamlInput" aria-describedby="hint" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"></textarea>
+            </div>
+          </div>
+
+          <footer class="editor-footer">
+            <span id="hint">Changes are validated by mihomo on save.</span>
+            <kbd id="saveShortcut" aria-hidden="true"></kbd>
+          </footer>
+        </form>
+        <p class="feedback" id="workspaceFeedback" role="status" hidden></p>
+      </section>
+    </div>
   </main>
-
-  <div id="toast" role="status" aria-live="polite"></div>
-
-  <script src="/app.js" defer></script>
 </body>
 </html>

@@ -1,333 +1,383 @@
 (() => {
-  const params = new URLSearchParams(window.location.search);
-  const storedToken = (() => {
-    try { return sessionStorage.getItem("proxycat-web-token") || ""; } catch { return ""; }
-  })();
-  let token = params.get("token") || storedToken || "";
-  let profiles = [];
-  let current = null; // {id, name, yaml}
-  let dirty = false;
-  // Counts overlapping async operations (save, profile load, delete).
-  // While nonzero, editable controls and profile navigation are locked so
-  // keystrokes can't be discarded by a response that reloads the editor.
-  let busyCount = 0;
-  let profileRequestId = 0;
-  let profilesRequestId = 0;
-
   const $ = (id) => document.getElementById(id);
-  const statusDot = $("statusDot");
-  const statusText = $("statusText");
-  const list = $("profileList");
+  const connection = $("connection");
+  const loginView = $("loginView");
+  const loginForm = $("loginForm");
+  const tokenInput = $("tokenInput");
+  const workspace = $("workspace");
+  const profileList = $("profileList");
   const emptyState = $("emptyState");
-  const authPane = $("authPane");
-  const editorPane = $("editor");
+  const editor = $("editor");
   const nameInput = $("nameInput");
   const yamlInput = $("yamlInput");
+  const lineNumbers = $("lineNumbers");
+  const dirtyIndicator = $("dirtyIndicator");
+  const refreshBtn = $("refreshBtn");
+  const newBtn = $("newBtn");
   const saveBtn = $("saveBtn");
   const activateBtn = $("activateBtn");
   const deleteBtn = $("deleteBtn");
-  const newBtn = $("newBtn");
-  const refreshBtn = $("refreshBtn");
-  const toast = $("toast");
+  const tokenKey = "proxycat-web-token";
 
-  function setStatus(text, ok) {
-    statusText.textContent = text;
-    statusDot.className = "dot" + (ok === true ? " ok" : ok === false ? " bad" : "");
+  let token = "";
+  let profiles = [];
+  let current = null;
+  let dirty = false;
+  let busy = false;
+  let lineCount = 1;
+
+  function setConnection(state, text) {
+    connection.dataset.state = state;
+    $("statusText").textContent = text;
   }
 
-  function showToast(message, isError = false) {
-    toast.textContent = message;
-    toast.className = "show" + (isError ? " error" : "");
-    clearTimeout(showToast.timer);
-    showToast.timer = setTimeout(() => {
-      toast.className = isError ? "error" : "";
-    }, 2600);
+  function setFeedback(output, message = "", isError = false) {
+    output.classList.toggle("is-error", isError);
+    output.hidden = !message;
+    output.textContent = message;
   }
 
-  function setDirty(value) {
-    dirty = value;
-    $("hint").textContent = value
-      ? "Unsaved changes. Save validates the full YAML with mihomo."
-      : "Save validates the full YAML with mihomo.";
-    $("hint").style.color = value ? "var(--danger)" : "";
+  function showFeedback(message, isError) {
+    setFeedback($(editor.hidden ? "workspaceFeedback" : "feedback"), message, isError);
   }
 
-  function showAuth() {
-    authPane.hidden = false;
-    editorPane.hidden = true;
-    emptyState.hidden = true;
-    setStatus("Token required", false);
+  function rememberToken(value) {
+    try {
+      if (value) sessionStorage.setItem(tokenKey, value);
+      else sessionStorage.removeItem(tokenKey);
+    } catch { /* The editor also works with storage disabled. */ }
   }
 
-  function showEditor() {
-    authPane.hidden = true;
-    emptyState.hidden = true;
-    editorPane.hidden = false;
+  function showLogin(message = "") {
+    workspace.hidden = true;
+    loginView.hidden = false;
+    loginForm.hidden = false;
+    setFeedback($("loginError"), message, true);
   }
 
-  function updateButtons() {
-    const busy = busyCount > 0;
-    activateBtn.disabled = busy || !current;
-    deleteBtn.disabled = busy || !current;
+  function updateSaveButton() {
     saveBtn.disabled = busy || !nameInput.value.trim() || !yamlInput.value.trim();
   }
 
-  function setBusy(delta) {
-    busyCount = Math.max(0, busyCount + delta);
-    const busy = busyCount > 0;
-    nameInput.disabled = busy;
-    yamlInput.disabled = busy;
-    newBtn.disabled = busy;
-    refreshBtn.disabled = busy;
-    updateButtons();
+  function updateControls() {
+    const isActive = profiles.some((profile) => profile.id === current?.id && profile.isActive);
+    nameInput.readOnly = yamlInput.readOnly = tokenInput.readOnly = busy;
+    newBtn.disabled = refreshBtn.disabled = $("tokenBtn").disabled = busy;
+    activateBtn.disabled = busy || !current || isActive;
+    activateBtn.textContent = isActive ? "Active" : "Activate";
+    deleteBtn.disabled = busy || !current;
+    for (const row of profileList.querySelectorAll("button")) {
+      row.setAttribute("aria-disabled", String(busy));
+    }
+    updateSaveButton();
+  }
+
+  async function run(action) {
+    if (busy) return;
+    busy = true;
+    updateControls();
+    setFeedback($("feedback"));
+    setFeedback($("workspaceFeedback"));
+    setFeedback($("loginError"));
+    try {
+      await action();
+    } catch (error) {
+      if (error.status === 401) {
+        rememberToken("");
+        token = "";
+        tokenInput.value = "";
+        setConnection("locked", "Token required");
+        showLogin("The access token is invalid or expired.");
+        tokenInput.focus();
+      } else if (workspace.hidden) {
+        tokenInput.value = token;
+        showLogin(error.message);
+      } else {
+        showFeedback(error.message, true);
+      }
+    } finally {
+      busy = false;
+      updateControls();
+    }
   }
 
   async function api(path, options = {}) {
-    if (!token) {
-      showAuth();
-      throw new Error("Access token required");
+    const headers = new Headers(options.headers);
+    headers.set("Authorization", "Bearer " + token);
+
+    let response;
+    try {
+      response = await fetch(path, { ...options, headers });
+    } catch {
+      setConnection("disconnected", "Disconnected");
+      throw new Error("Could not reach ProxyCat. Keep the app open and try again.");
     }
-    const headers = Object.assign({}, options.headers, {
-      "Authorization": "Bearer " + token
-    });
-    const response = await fetch(path, Object.assign({}, options, { headers }));
-    if (response.status === 401) {
-      showAuth();
-      throw new Error("Invalid or expired token");
-    }
+
     if (!response.ok) {
-      let message = "HTTP " + response.status;
-      try {
-        const body = await response.json();
-        if (body && body.error) message = body.error;
-      } catch { /* ignore */ }
-      throw new Error(message);
+      const body = await response.json().catch(() => null);
+      const error = new Error(body?.error || "Request failed (HTTP " + response.status + ").");
+      error.status = response.status;
+      throw error;
     }
-    if (response.status === 204) return null;
-    const type = response.headers.get("content-type") || "";
-    return type.includes("application/json") ? response.json() : response.text();
+
+    setConnection("connected", "Connected");
+    return response.status === 204 ? null : response.json();
   }
 
   function renderProfiles() {
-    list.replaceChildren();
-    for (const profile of profiles) {
+    const focusedId = profileList.contains(document.activeElement)
+      ? document.activeElement.dataset.profileId
+      : null;
+    let focusedRow = null;
+    const items = profiles.map((profile) => {
       const item = document.createElement("li");
-      item.className = profile.isActive ? "active" : "";
-      item.dataset.id = profile.id;
-      item.addEventListener("click", () => {
-        if (busyCount > 0) return;
-        loadProfile(profile.id).catch((error) => showToast(error.message, true));
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "profile-row";
+      row.dataset.profileId = profile.id;
+      row.setAttribute("aria-disabled", String(busy));
+      if (profile.id === current?.id) row.setAttribute("aria-current", "true");
+      if (profile.id === focusedId) focusedRow = row;
+      row.addEventListener("click", () => {
+        if (busy || profile.id === current?.id || !canDiscard()) return;
+        run(() => openProfile(profile.id));
       });
 
+      const icon = document.createElement("span");
+      icon.className = "icon-file";
+      icon.setAttribute("aria-hidden", "true");
+
+      const label = document.createElement("span");
+      label.className = "profile-label";
       const name = document.createElement("span");
       name.className = "profile-name";
       name.textContent = profile.name;
-
       const meta = document.createElement("span");
       meta.className = "profile-meta";
-      meta.textContent = profile.isActive
-        ? "Active" + (profile.hasRemote ? " · Remote" : "")
-        : (profile.hasRemote ? "Remote" : "Local");
+      const source = profile.hasRemote ? "Remote" : "Local";
+      meta.textContent = profile.isActive ? "Active · " + source : source;
 
-      item.append(name, meta);
-      list.append(item);
-    }
+      label.append(name, meta);
+      row.append(icon, label);
+      item.append(row);
+      return item;
+    });
+
+    profileList.replaceChildren(...items);
+    focusedRow?.focus({ preventScroll: true });
   }
 
-  async function loadProfiles(selectId) {
-    const requestId = ++profilesRequestId;
-    const loaded = await api("/api/profiles");
-    // A newer refresh already rendered; never let a slow older response
-    // overwrite it.
-    if (requestId !== profilesRequestId) return;
-    profiles = loaded;
-    renderProfiles();
-    setStatus(
-      profiles.length ? profiles.length + " profile" + (profiles.length === 1 ? "" : "s") : "No profiles",
-      true
-    );
-    const candidates = [
-      selectId,
-      current && current.id,
-      (profiles.find((p) => p.isActive) || profiles[0] || {}).id,
-    ];
-    const wanted = candidates.find((id) => id && profiles.some((p) => p.id === id));
-    if (wanted) {
-      await loadProfile(wanted);
-    } else {
-      current = null;
-      editorPane.hidden = true;
-      emptyState.hidden = false;
-      // A successful API call means the token is valid, so the login
-      // prompt must not linger next to the empty state.
-      authPane.hidden = true;
-      updateButtons();
-    }
+  function syncLineNumbers() {
+    if (!yamlInput.clientHeight) return;
+    const style = getComputedStyle(yamlInput);
+    const lineHeight = parseFloat(style.lineHeight);
+    const padding = parseFloat(style.paddingTop);
+    const first = Math.floor(Math.max(0, yamlInput.scrollTop - padding) / lineHeight);
+    const visible = Math.min(lineCount - first, Math.ceil(yamlInput.clientHeight / lineHeight) + 1);
+    const numbers = [];
+    for (let i = 0; i < visible; i += 1) numbers.push(first + i + 1);
+    lineNumbers.textContent = numbers.join("\n");
+    // Render just the visible rows so large profiles do not create a second full editor.
+    lineNumbers.style.transform = "translateY(" + (first * lineHeight - yamlInput.scrollTop) + "px)";
   }
 
-  async function loadProfile(id) {
-    if (dirty && !confirm("Discard unsaved changes?")) return;
-    const requestId = ++profileRequestId;
-    setBusy(1);
-    try {
-      const detail = await api("/api/profiles/" + encodeURIComponent(id));
-      // A later click (or New/Delete) superseded this read; drop it
-      // instead of replacing the newer selection.
-      if (requestId !== profileRequestId) return;
-      current = detail;
-      nameInput.value = detail.name;
-      yamlInput.value = detail.yaml;
-      setDirty(false);
-      renderProfiles();
-      showEditor();
-      setStatus("Editing " + detail.name, true);
-    } finally {
-      setBusy(-1);
-    }
-  }
-
-  async function save() {
-    if (busyCount > 0) return;
-    const name = nameInput.value.trim();
+  function updateLineCount() {
     const yaml = yamlInput.value;
-    if (!name) { showToast("Profile name cannot be empty", true); return; }
-    if (!yaml.trim()) { showToast("YAML cannot be empty", true); return; }
-
-    const savedId = current && current.id ? current.id : null;
-    setBusy(1);
-    try {
-      if (savedId) {
-        current = await api("/api/profiles/" + encodeURIComponent(savedId), {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name, yaml })
-        });
-      } else {
-        current = await api("/api/profiles", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name, yaml })
-        });
-      }
-      const targetId = savedId || current.id;
-      // The fields are locked while the request is in flight, but verify
-      // anyway: if anything changed the text, reloading from the server
-      // would silently throw those edits away.
-      if (nameInput.value.trim() === name && yamlInput.value === yaml) {
-        setDirty(false);
-        showToast("Saved");
-        await loadProfiles(targetId);
-      } else {
-        showToast("Saved; newer edits are kept");
-      }
-    } catch (error) {
-      showToast(error.message, true);
-    } finally {
-      setBusy(-1);
+    lineCount = 1;
+    for (let i = yaml.indexOf("\n"); i !== -1; i = yaml.indexOf("\n", i + 1)) {
+      lineCount += 1;
     }
+    syncLineNumbers();
   }
 
-  async function activate() {
-    if (busyCount > 0 || !current) return;
-    const id = current.id;
-    setBusy(1);
-    try {
-      await api("/api/profiles/" + encodeURIComponent(id) + "/activate", { method: "POST" });
-      showToast("Activated");
-      await loadProfiles(id);
-    } catch (error) {
-      showToast(error.message, true);
-    } finally {
-      setBusy(-1);
-    }
+  function updateDirtyState() {
+    dirty = !editor.hidden && (
+      !current || nameInput.value !== current.name || yamlInput.value !== current.yaml
+    );
+    dirtyIndicator.hidden = !dirty;
+    updateSaveButton();
   }
 
-  async function remove() {
-    if (busyCount > 0 || !current) return;
-    if (!confirm("Delete profile \"" + current.name + "\"?")) return;
-    const id = current.id;
-    setBusy(1);
-    try {
-      await api("/api/profiles/" + encodeURIComponent(id), { method: "DELETE" });
-      current = null;
-      profileRequestId += 1; // ignore any detail read still in flight
-      setDirty(false);
-      showToast("Deleted");
-      await loadProfiles();
-    } catch (error) {
-      showToast(error.message, true);
-    } finally {
-      setBusy(-1);
-    }
+  function setDocument(profile, draft = null) {
+    const detail = profile || draft;
+    editor.hidden = !detail;
+    emptyState.hidden = Boolean(detail);
+    nameInput.value = detail?.name || "";
+    yamlInput.value = detail?.yaml || "";
+    current = profile && { ...profile, yaml: yamlInput.value };
+
+    yamlInput.scrollTop = 0;
+    yamlInput.scrollLeft = 0;
+    updateLineCount();
+    updateDirtyState();
+    renderProfiles();
   }
 
-  async function createNew() {
-    if (busyCount > 0) return;
-    if (dirty && !confirm("Discard unsaved changes?")) return;
-    setBusy(1);
-    try {
-      const template = await api("/api/default-profile");
-      profileRequestId += 1; // ignore any detail read still in flight
-      current = null;
-      nameInput.value = "New Profile";
-      yamlInput.value = template.yaml;
-      setDirty(true);
-      editorPane.hidden = false;
-      emptyState.hidden = true;
-      authPane.hidden = true;
-      setStatus("New profile", true);
-    } catch (error) {
-      showToast(error.message, true);
-    } finally {
-      setBusy(-1);
-    }
+  function showEmpty() {
+    const noProfiles = profiles.length === 0;
+    $("emptyTitle").textContent = noProfiles ? "No profiles yet" : "Select a profile";
+    $("emptyText").textContent = noProfiles
+      ? "Create a profile to start editing YAML."
+      : "Choose a profile from the list to edit its YAML.";
+    setDocument(null);
   }
 
-  async function refresh() {
-    if (busyCount > 0) return;
-    try {
-      await loadProfiles();
-    } catch (error) {
-      showToast(error.message, true);
-    }
+  function canDiscard() {
+    return !dirty || window.confirm("Discard unsaved changes?");
   }
 
-  async function boot() {
-    if (!token) { showAuth(); return; }
-    try {
-      try { sessionStorage.setItem("proxycat-web-token", token); } catch { /* ignore */ }
-      if (params.has("token")) {
-        params.delete("token");
-        const query = params.toString();
-        history.replaceState(null, "", window.location.pathname + (query ? "?" + query : ""));
-      }
-      await loadProfiles();
-    } catch (error) {
-      setStatus("Connection failed", false);
-      showToast(error.message, true);
-    }
+  function profilePath(id) {
+    return "/api/profiles/" + encodeURIComponent(id);
   }
 
-  newBtn.addEventListener("click", createNew);
-  refreshBtn.addEventListener("click", refresh);
-  saveBtn.addEventListener("click", save);
-  activateBtn.addEventListener("click", activate);
-  deleteBtn.addEventListener("click", remove);
-  nameInput.addEventListener("input", () => { setDirty(true); updateButtons(); });
-  yamlInput.addEventListener("input", () => { setDirty(true); updateButtons(); });
-  $("tokenBtn").addEventListener("click", () => {
-    token = $("tokenInput").value.trim();
-    if (!token) return;
-    boot();
+  async function openProfile(id) {
+    const detail = await api(profilePath(id));
+    setDocument(detail);
+  }
+
+  async function openPreferredProfile() {
+    const wanted = profiles.find((profile) => profile.id === current?.id)
+      || profiles.find((profile) => profile.isActive)
+      || profiles[0];
+    if (wanted) await openProfile(wanted.id);
+    else showEmpty();
+  }
+
+  async function connect(value) {
+    if (!value) return;
+    await run(async () => {
+      token = value;
+      setConnection("connecting", "Connecting…");
+      profiles = await api("/api/profiles");
+      rememberToken(token);
+      tokenInput.value = "";
+      loginView.hidden = true;
+      workspace.hidden = false;
+      renderProfiles();
+      if (!dirty) await openPreferredProfile();
+    });
+  }
+
+  newBtn.addEventListener("click", () => {
+    if (!canDiscard()) return;
+    run(async () => {
+      const { yaml } = await api("/api/default-profile");
+      setDocument(null, { name: "New Profile", yaml });
+      nameInput.focus();
+      nameInput.select();
+    });
   });
-  $("tokenInput").addEventListener("keydown", (event) => {
-    if (event.key === "Enter") $("tokenBtn").click();
+
+  refreshBtn.addEventListener("click", () => {
+    if (!canDiscard()) return;
+    run(async () => {
+      profiles = await api("/api/profiles");
+      renderProfiles();
+      await openPreferredProfile();
+    });
   });
+
+  editor.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (saveBtn.disabled) return;
+    run(async () => {
+      const name = nameInput.value.trim();
+      const yaml = yamlInput.value;
+      const summary = await api(current ? profilePath(current.id) : "/api/profiles", {
+        method: current ? "PUT" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, yaml }),
+      });
+
+      updateProfileSummary(summary);
+      current = { id: summary.id, name: summary.name, yaml };
+      nameInput.value = current.name;
+      updateDirtyState();
+      renderProfiles();
+      showFeedback("Profile saved.");
+    });
+  });
+
+  activateBtn.addEventListener("click", () => {
+    if (!current || activateBtn.disabled) return;
+    run(async () => {
+      const active = await api(profilePath(current.id) + "/activate", { method: "POST" });
+      updateProfileSummary(active);
+      renderProfiles();
+      showFeedback("Profile activated.");
+    });
+  });
+
+  deleteBtn.addEventListener("click", () => {
+    if (!current || busy || !window.confirm('Delete profile "' + current.name + '"?')) return;
+    run(async () => {
+      const id = current.id;
+      await api(profilePath(id), { method: "DELETE" });
+      profiles = profiles.filter((profile) => profile.id !== id);
+      showEmpty();
+      profiles = await api("/api/profiles");
+      renderProfiles();
+      await openPreferredProfile();
+      showFeedback("Profile deleted.");
+    });
+  });
+
+  function updateProfileSummary(summary) {
+    const previous = profiles.findIndex((profile) => profile.id === summary.id);
+    if (summary.isActive) {
+      profiles = profiles.map((profile) => profile.isActive ? { ...profile, isActive: false } : profile);
+    }
+    if (previous === -1) profiles.push(summary);
+    else profiles[previous] = summary;
+  }
+
+  function onEdit() {
+    setFeedback($("feedback"));
+    updateDirtyState();
+  }
+
+  nameInput.addEventListener("input", onEdit);
+  yamlInput.addEventListener("input", () => {
+    updateLineCount();
+    onEdit();
+  });
+  yamlInput.addEventListener("scroll", syncLineNumbers);
+  new ResizeObserver(syncLineNumbers).observe(yamlInput);
+
+  loginForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    connect(tokenInput.value.trim());
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (workspace.hidden || editor.hidden || !(event.metaKey || event.ctrlKey)
+      || event.altKey || event.shiftKey || event.key.toLowerCase() !== "s") return;
+    event.preventDefault();
+    if (!event.repeat && !saveBtn.disabled) editor.requestSubmit();
+  });
+
   window.addEventListener("beforeunload", (event) => {
     if (!dirty) return;
     event.preventDefault();
     event.returnValue = "";
   });
 
-  boot();
+  $("saveShortcut").textContent = navigator.userAgent.includes("Macintosh") ? "⌘ S" : "Ctrl S";
+
+  const url = new URL(window.location.href);
+  let initialToken = url.searchParams.get("token");
+  if (url.searchParams.has("token")) {
+    url.searchParams.delete("token");
+    history.replaceState(null, "", url);
+  }
+  if (!initialToken) {
+    try { initialToken = sessionStorage.getItem(tokenKey); } catch { /* Storage is optional. */ }
+  }
+
+  if (initialToken) {
+    connect(initialToken);
+  } else {
+    setConnection("locked", "Token required");
+    showLogin();
+  }
 })();
