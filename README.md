@@ -4,7 +4,7 @@
 
 # ProxyCat
 
-[mihomo](https://github.com/MetaCubeX/mihomo) 的原生 iOS / macOS 客户端。应用使用 SwiftUI 编写，通过系统 VPN 扩展运行 mihomo 内核，配置管理、日志、统计与 HTTPS 改写都在应用内完成。
+[mihomo](https://github.com/MetaCubeX/mihomo) 的原生 iOS / macOS 客户端。应用使用 SwiftUI 编写，通过系统 VPN 扩展运行 mihomo 内核，配置与节点管理、日志、统计和 HTTPS 改写都在应用内完成。
 
 [![TestFlight 公测](https://img.shields.io/badge/TestFlight-公测-0071E3?logo=apple&logoColor=white)](https://testflight.apple.com/join/rC17t4nQ) [![Telegram 群组](https://img.shields.io/badge/Telegram-群组-26A5E4?logo=telegram&logoColor=white)](https://t.me/+DkPSLsB8l6U0ZTU1) [![License](https://img.shields.io/github/license/MMitsuha/proxycat?label=License)](LICENSE)
 
@@ -39,8 +39,9 @@ ProxyCat 直接使用 mihomo 的配置格式，常见的订阅链接、规则集
 主要功能：
 
 - **配置管理**：本地 YAML、订阅链接、粘贴导入、分享与重命名，保存前统一由 mihomo 校验。
-- **仪表盘**：连接状态、实时速率、累计流量、活动连接、网站延迟与扩展内存预算。
-- **代理与连接**：代理组切换与延迟测试；连接列表支持搜索、排序和关闭，详情显示路由与命中的规则。
+- **节点管理**：按配置管理本地节点，支持分享链接导入、结构化编辑协议字段与选项，保存前校验后写回 YAML。
+- **仪表盘**：连接状态、实时速率、累计流量、活动连接、网站延迟历史与扩展内存预算。
+- **代理与连接**：代理组与提供者两个标签，支持筛选、排序、卡片 / 列表布局和批量测速；连接列表支持搜索、排序和关闭，详情显示路由与命中的规则。
 - **日志**：实时日志支持等级过滤、搜索高亮、暂停与复制；历史会话按时间保存并支持保留策略。
 - **HTTPS 改写（MITM）**：每份配置独立编辑域名、端口、ECH 策略与重写规则，内置根证书安装与信任检测。
 - **网页配置**：在同一局域网内用电脑浏览器编辑 YAML，令牌保护，保存即校验。
@@ -77,7 +78,9 @@ ProxyCat 直接使用 mihomo 的配置格式，常见的订阅链接、规则集
 
 ### 日常功能
 
-- **代理**：在「代理」页切换代理组与节点，点秒表按钮测试延迟。
+- **延迟**：仪表盘底部的延迟测试会定期测量 Bilibili、抖音、Google 与 Cloudflare，并用圆点保留最近 12 次结果；点卡片右上角的按钮可立即重测。
+- **代理**：在「代理」页切换代理组与节点。顶部可在「代理组」与「提供者」两个标签间切换，菜单中可调整排序、卡片 / 列表布局、隐藏不可用节点并批量测速；提供者支持一键全部更新。
+- **节点**：在「配置」页长按或左滑一份配置，选择「节点管理」（macOS 使用行尾的操作菜单）。列表显示本地节点的协议与服务器；点「+」可粘贴分享链接导入，或选择协议手动新建。编辑节点时可增删 `sni`、`network`、`ws-opts` 等选项，保存后会校验并写回该配置。
 - **连接**：轻点仪表盘上的活动连接数进入列表，可搜索、排序、单条关闭或全部关闭；点开单条连接可查看路由和命中的规则。
 - **日志**：在「日志」页实时查看并筛选；历史日志在「已保存日志」中按会话时间列出，正在写入的会话带 LIVE 标记。
 - **自动连接**：在设置中按 Wi-Fi（SSID）、蜂窝网络或默认动作配置。
@@ -194,17 +197,22 @@ echo 1.0.0 > VERSION && python3 build.py project
 
 ## 截图
 
-截图使用简体中文界面；连接地址与流量为示例数据。
+截图使用简体中文界面；连接地址、节点与流量为示例数据。
 
 | 仪表盘 | 配置 | 统计 | 设置 |
 |:---:|:---:|:---:|:---:|
 | <img src="assets/dashboard.png" width="200" alt="仪表盘"> | <img src="assets/profiles.png" width="200" alt="配置列表"> | <img src="assets/statistics.png" width="200" alt="统计"> | <img src="assets/settings.png" width="200" alt="设置"> |
-| 状态 / 速率 / 内存预算 / 活动连接 | 配置列表与激活标记 | 7 / 14 / 30 天流量 | 隐私 / 日志 / 存储 / MITM / 高级 |
+| 状态 / 速率 / 内存 / 延迟测试 | 配置列表与激活标记 | 7 / 14 / 30 天流量 | 隐私 / 日志 / 存储 / MITM / 高级 |
 
-| 连接列表 | 连接详情 | 导入配置 |
-|:---:|:---:|:---:|
-| <img src="assets/connections.png" width="200" alt="连接列表"> | <img src="assets/connection-detail.png" width="200" alt="连接详情"> | <img src="assets/profile-import.png" width="200" alt="配置导入菜单"> |
-| 搜索 / 排序 / 实时速率 | 上传与下载 / 路由 / 目标 | 导入 YAML / 从 URL 下载 / 粘贴 YAML |
+| 代理 | 连接列表 | 连接详情 | 导入配置 |
+|:---:|:---:|:---:|:---:|
+| <img src="assets/proxies.png" width="200" alt="代理"> | <img src="assets/connections.png" width="200" alt="连接列表"> | <img src="assets/connection-detail.png" width="200" alt="连接详情"> | <img src="assets/profile-import.png" width="200" alt="配置导入菜单"> |
+| 代理组 / 提供者 / 延迟 | 搜索 / 排序 / 实时速率 | 上传与下载 / 路由 / 目标 | 导入 YAML / 从 URL 下载 / 粘贴 YAML |
+
+| 配置操作 | 节点管理 | 添加节点 | 编辑节点 |
+|:---:|:---:|:---:|:---:|
+| <img src="assets/profile-actions.png" width="200" alt="配置操作菜单"> | <img src="assets/profile-nodes.png" width="200" alt="节点管理"> | <img src="assets/profile-node-import.png" width="200" alt="添加节点"> | <img src="assets/profile-node-editor.png" width="200" alt="编辑节点"> |
+| 长按 / 菜单打开操作 | 本地节点 / 协议 / 服务器 | 分享链接导入 / 手动新建 | 字段与协议选项 |
 
 | 配置编辑器 | MITM 配置 | 已保存日志 | 自动连接 |
 |:---:|:---:|:---:|:---:|
