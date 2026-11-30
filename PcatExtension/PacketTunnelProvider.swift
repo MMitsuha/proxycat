@@ -94,10 +94,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             BundledAssets.installIfNeeded()
         }.value
 
-        // 4b. Tell the Go OOM killer the actual iOS budget (resident +
-        //     available) instead of the 50 MB sing-box default. iOS
-        //     doesn't expose the real jetsam limit; this approximation
-        //     captures it the moment we ask, before mihomo allocates much.
+        // 4b. Give the Go watchdog a system budget estimate before mihomo
+        //     allocates much. Go applies the iOS cap and reports the
+        //     effective budget in its watchdog log.
         let memory = MemoryMonitor.snapshot()
         #if os(macOS)
         let budget = Int64(max(256 * 1024 * 1024, memory.estimatedLimit))
@@ -106,7 +105,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         #endif
         LibmihomoBridge.setMemoryLimit(budget)
         if budget > 0 {
-            Self.logger.info("OOM budget set to \(budget) (resident=\(memory.resident) available=\(memory.available))")
+            Self.logger.info("OOM budget input=\(budget) (resident=\(memory.resident) available=\(memory.available))")
         }
 
         // 4c. Push the iOS fd into mihomo before starting so the parsed

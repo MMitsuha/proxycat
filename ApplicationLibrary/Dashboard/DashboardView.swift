@@ -26,6 +26,10 @@ public struct DashboardView: View {
                 statusCard
                 trafficGrid
                 bottomCard
+                DashboardLatencyView(
+                    isConnected: profile.isConnected,
+                    isNetworkTransitioning: isInTransition || isStarting
+                )
             }
             .proxyCatPage()
             #if os(macOS)

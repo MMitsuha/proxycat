@@ -122,6 +122,11 @@ public struct SettingsView: View {
                         Label("mihomo on GitHub", systemImage: "link")
                     }
                 }
+                if let telegramURL = SettingsLinks.telegram {
+                    Link(destination: telegramURL) {
+                        Label("Telegram", systemImage: "link")
+                    }
+                }
             }
         }
         .proxyCatForm()
@@ -144,4 +149,5 @@ public struct SettingsView: View {
 private enum SettingsLinks {
     static let proxyCat = URL(string: "https://github.com/MMitsuha/proxycat")
     static let mihomo = URL(string: "https://github.com/MMitsuha/mihomo")
+    static let telegram = URL(string: "https://t.me/+DkPSLsB8l6U0ZTU1")
 }

@@ -247,7 +247,7 @@ XCODE_DEVELOPMENT_TEAM=ABCDE12345 PROXYCAT_BUILD_NUMBER=4242 python3 build.py pr
 
 ## 内存预算与 OOM 守护
 
-iOS 对 `NEPacketTunnelProvider` 单独计算进程内存。扩展在启动时以 `phys_footprint + os_proc_available_memory()` 估算当前进程预算，取不到估值时使用 50 MiB 作为守护程序的默认值。Dashboard 经 gRPC 显示扩展的实际占用和本次预算。
+iOS 对 `NEPacketTunnelProvider` 单独计算进程内存。扩展用 `phys_footprint + os_proc_available_memory()` 估算系统预算。内存守护程序使用估值和 40 MiB 中较小的值，取不到估值时使用 40 MiB。预算为 40 MiB 时，30 MiB 开始预警，35 MiB 开始强制回收。Dashboard 经 gRPC 显示扩展的实际占用和守护程序预算。
 
 扩展通过 `libmihomo/oom.go` 管理内存。
 

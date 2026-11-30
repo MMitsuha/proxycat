@@ -1,6 +1,9 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "" : {
+
+    },
     "[truncated — showing last %lld of %lld bytes]\n\n" : {
       "comment" : "Banner prepended to a saved log file's body when only the tail is shown. %1$lld is the number of bytes shown; %2$lld is the file's full size.",
       "extractionState" : "manual",
@@ -1738,6 +1741,29 @@
         }
       }
     },
+    "Connect or disconnect using the selected profile." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選択中のプロファイルで接続または切断します。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подключение или отключение с выбранным профилем."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用当前选中的配置连接或断开 VPN。"
+          }
+        }
+      }
+    },
     "Connect the tunnel to start collecting daily usage." : {
       "comment" : "Statistics empty state subtitle.",
       "extractionState" : "manual",
@@ -1758,29 +1784,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "连接隧道后开始统计每日流量。"
-          }
-        }
-      }
-    },
-    "Connect or disconnect using the selected profile." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "選択中のプロファイルで接続または切断します。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Подключение или отключение с выбранным профилем."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用当前选中的配置连接或断开 VPN。"
           }
         }
       }
@@ -2572,6 +2575,29 @@
         }
       }
     },
+    "Domestic" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "中国国内"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Китай"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "国内"
+          }
+        }
+      }
+    },
     "Done" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2591,6 +2617,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "完成"
+          }
+        }
+      }
+    },
+    "Douyin" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Douyin"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Douyin"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "抖音"
           }
         }
       }
@@ -2780,6 +2829,17 @@
         }
       }
     },
+    "Edit this profile’s rules in the YAML editor." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在 YAML 编辑器中编辑此配置的规则。"
+          }
+        }
+      }
+    },
     "Edited" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2846,17 +2906,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在编译时嵌入 App，并在首次运行时复制到工作目录。它们不会被「清除缓存」移除，mihomo 也不会重新下载。"
-          }
-        }
-      }
-    },
-    "Edit this profile’s rules in the YAML editor." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请在 YAML 编辑器中编辑此配置的规则。"
           }
         }
       }
@@ -3785,6 +3834,29 @@
         }
       }
     },
+    "International" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "海外"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Мир"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "国际"
+          }
+        }
+      }
+    },
     "Invalid" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3991,6 +4063,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "上次同步"
+          }
+        }
+      }
+    },
+    "Latency Test" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "遅延テスト"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Проверка задержки"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "延迟测试"
           }
         }
       }
@@ -6244,6 +6339,29 @@
         }
       }
     },
+    "Refresh latency" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "遅延を再測定"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Обновить задержку"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新测速"
+          }
+        }
+      }
+    },
     "Refresh Remote Profiles" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8042,6 +8160,29 @@
         }
       }
     },
+    "Testing latency" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "遅延を測定中"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Измерение задержки"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在测速"
+          }
+        }
+      }
+    },
     "The certificate file is invalid. Install again to create a fresh certificate." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8122,29 +8263,6 @@
         }
       }
     },
-    "The VPN did not reach the requested state in time." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "VPN の状態変更がタイムアウトしました。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Время ожидания изменения состояния VPN истекло."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "等待 VPN 切换状态超时。"
-          }
-        }
-      }
-    },
     "The token is hidden. Copy Link opens the editor with the token included, or copy the token and paste it into the page." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8164,6 +8282,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "令牌已隐藏。复制链接会连同令牌一起打开编辑器；也可以复制令牌后在网页中粘贴。"
+          }
+        }
+      }
+    },
+    "The VPN did not reach the requested state in time." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VPN の状態変更がタイムアウトしました。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Время ожидания изменения состояния VPN истекло."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待 VPN 切换状态超时。"
           }
         }
       }

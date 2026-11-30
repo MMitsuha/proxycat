@@ -138,9 +138,8 @@ public enum LibmihomoBridge {
         LibmihomoSetProfileIndexPath(path)
     }
 
-    /// Configure the Go OOM killer's per-process memory budget. Pass 0 to
-    /// keep the 50 MB default (matches sing-box). The killer will trigger
-    /// FreeOSMemory + connection drain when usage reaches limit-safety.
+    /// Pass a per-process memory budget in bytes to the Go watchdog.
+    /// Go uses 40 MiB when the input is 0 and caps iOS budgets at 40 MiB.
     public static func setMemoryLimit(_ limit: Int64) {
         LibmihomoSetMemoryLimit(limit)
     }

@@ -2,6 +2,7 @@ package libmihomo
 
 import (
 	"context"
+	"runtime"
 	runtimeDebug "runtime/debug"
 	"runtime/metrics"
 	"sync"
@@ -17,7 +18,8 @@ import (
 // iOS jetsam compares a process' phys_footprint against an undocumented
 // per-process budget. Swift estimates that budget as
 // resident + os_proc_available_memory() at tunnel start and passes it through
-// SetMemoryLimit. The Go side then handles the memory-heavy mihomo runtime:
+// SetMemoryLimit. On iOS, cap that estimate at 40 MiB to leave room for
+// allocation spikes when the system budget is higher. The Go side then:
 //
 //  1. Configure a soft runtime memory limit before the trigger point so GC
 //     starts working harder before jetsam.
@@ -27,7 +29,7 @@ import (
 //     again before dropping tracked connections.
 
 const (
-	defaultMemoryLimit  = 50 * 1024 * 1024
+	defaultMemoryLimit  = 40 * 1024 * 1024
 	defaultMemorySafety = 5 * 1024 * 1024
 	tunnelGCPercent     = 50
 
@@ -73,8 +75,8 @@ var (
 )
 
 // SetMemoryLimit configures the per-process memory budget (bytes) used by the
-// OOM watchdog. Pass 0 to fall back to the iOS-NE default of 50 MB. Calls made
-// while the watchdog is running take effect immediately.
+// OOM watchdog. Pass 0 to use the default of 40 MiB. iOS estimates are capped
+// at that default. Calls made while the watchdog is running take effect immediately.
 func SetMemoryLimit(limit int64) {
 	if limit < 0 {
 		limit = 0
@@ -83,7 +85,7 @@ func SetMemoryLimit(limit int64) {
 	defer memoryLimitMu.Unlock()
 	memoryLimit = limit
 
-	policy := newOOMPolicy(limit)
+	policy := newOOMPolicy(limit, runtime.GOOS)
 	memBudget.Store(int64(policy.limit))
 	if watchdog := killer.Load(); watchdog != nil {
 		watchdog.updatePolicy(policy)
@@ -114,7 +116,7 @@ func startOOMKiller() {
 		return
 	}
 
-	policy := newOOMPolicy(memoryLimit)
+	policy := newOOMPolicy(memoryLimit, runtime.GOOS)
 	watchdog := newOOMWatchdog(policy)
 	goLimit := policy.goMemoryLimit(smemory.Total(), goMemoryUsage())
 	watchdog.previousMemoryLimit = runtimeDebug.SetMemoryLimit(goLimit)
@@ -211,9 +213,12 @@ func (w *oomWatchdog) evaluate(policy oomPolicy, usage uint64) oomPressure {
 	return next
 }
 
-func newOOMPolicy(limit int64) oomPolicy {
+func newOOMPolicy(limit int64, platform string) oomPolicy {
 	if limit <= 0 {
 		limit = defaultMemoryLimit
+	}
+	if platform == "ios" {
+		limit = min(limit, defaultMemoryLimit)
 	}
 	budget := uint64(limit)
 	safety := uint64(defaultMemorySafety)

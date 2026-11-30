@@ -9,24 +9,43 @@ import (
 )
 
 func TestNewOOMPolicyDefaultsAndThresholds(t *testing.T) {
-	policy := newOOMPolicy(0)
-	if policy.limit != defaultMemoryLimit {
-		t.Fatalf("limit = %d, want %d", policy.limit, defaultMemoryLimit)
+	policy := newOOMPolicy(0, "ios")
+	if policy.limit != 40<<20 {
+		t.Fatalf("limit = %d MiB, want 40 MiB", policy.limit>>20)
 	}
 	if policy.safety != defaultMemorySafety {
 		t.Fatalf("safety = %d, want %d", policy.safety, defaultMemorySafety)
 	}
-	if policy.triggerAt != policy.limit-policy.safety {
-		t.Fatalf("triggerAt = %d, want %d", policy.triggerAt, policy.limit-policy.safety)
+	if policy.triggerAt != 35<<20 {
+		t.Fatalf("triggerAt = %d MiB, want 35 MiB", policy.triggerAt>>20)
 	}
-	if policy.warnAt != policy.limit-2*policy.safety {
-		t.Fatalf("warnAt = %d, want %d", policy.warnAt, policy.limit-2*policy.safety)
+	if policy.warnAt != 30<<20 {
+		t.Fatalf("warnAt = %d MiB, want 30 MiB", policy.warnAt>>20)
+	}
+}
+
+func TestNewOOMPolicyCapsIOSBudget(t *testing.T) {
+	const mib = 1 << 20
+	for _, tt := range []struct {
+		name, platform string
+		estimate       int64
+		want           uint64
+	}{
+		{"iOS estimate above cap", "ios", 50, 40},
+		{"iOS estimate below cap", "ios", 38, 38},
+		{"macOS budget", "darwin", 256, 256},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := newOOMPolicy(tt.estimate*mib, tt.platform).limit; got != tt.want*mib {
+				t.Fatalf("limit = %d MiB, want %d MiB", got/mib, tt.want)
+			}
+		})
 	}
 }
 
 func TestNewOOMPolicyCapsSafetyForSmallBudgets(t *testing.T) {
 	const limit = 8 * 1024 * 1024
-	policy := newOOMPolicy(limit)
+	policy := newOOMPolicy(limit, "ios")
 	if policy.safety != limit/4 {
 		t.Fatalf("safety = %d, want %d", policy.safety, limit/4)
 	}
@@ -37,7 +56,7 @@ func TestNewOOMPolicyCapsSafetyForSmallBudgets(t *testing.T) {
 
 func TestGoLimitReservesProcessOverhead(t *testing.T) {
 	const mib = 1 << 20
-	policy := newOOMPolicy(50 * mib)
+	policy := newOOMPolicy(50*mib, "darwin")
 	for _, tt := range []struct {
 		name                     string
 		footprint, goUsage, want uint64
@@ -77,7 +96,7 @@ func TestWatchdogChecksFootprintBeforeDroppingConnections(t *testing.T) {
 		{"sustained pressure", 1024, oomPressureCritical, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			policy := newOOMPolicy(tc.budget)
+			policy := newOOMPolicy(tc.budget, "darwin")
 			w := newOOMWatchdog(policy)
 			defer w.cancel()
 			conn := &oomTestConnection{}
@@ -94,7 +113,7 @@ func TestWatchdogChecksFootprintBeforeDroppingConnections(t *testing.T) {
 }
 
 func TestMemoryPressureNotificationCoalesces(t *testing.T) {
-	w := newOOMWatchdog(newOOMPolicy(0))
+	w := newOOMWatchdog(newOOMPolicy(0, "ios"))
 	defer w.cancel()
 	if !killer.CompareAndSwap(nil, w) {
 		t.Fatal("watchdog already running")
@@ -121,7 +140,7 @@ func TestWatchdogRestoresPreviousRuntimeSettings(t *testing.T) {
 	defer debug.SetGCPercent(debug.SetGCPercent(75))
 	startOOMKiller()
 	defer stopOOMKiller()
-	if got := debug.SetMemoryLimit(-1); got > 40<<20 || got <= 0 {
+	if got := debug.SetMemoryLimit(-1); got > 30<<20 || got <= 0 {
 		t.Fatalf("running Go limit = %d, want within the default warning budget", got)
 	}
 	stopOOMKiller()
@@ -134,7 +153,7 @@ func TestWatchdogRestoresPreviousRuntimeSettings(t *testing.T) {
 }
 
 func TestOOMPolicyClassifyAndHysteresis(t *testing.T) {
-	policy := newOOMPolicy(50 * 1024 * 1024)
+	policy := newOOMPolicy(40<<20, "ios")
 
 	if got := policy.classify(oomPressureNormal, policy.warnAt-1); got != oomPressureNormal {
 		t.Fatalf("below warn = %v, want normal", got)
@@ -155,10 +174,10 @@ func TestOOMPolicyClassifyAndHysteresis(t *testing.T) {
 
 func TestWatchdogRearmsAtRecoveredWorkingSet(t *testing.T) {
 	const mib = 1 << 20
-	policy := newOOMPolicy(50 * mib)
+	policy := newOOMPolicy(40*mib, "ios")
 	state := oomPressureNormal
 	episodes := 0
-	for _, usage := range []uint64{48 * mib, 43 * mib, 35 * mib, 48 * mib} {
+	for _, usage := range []uint64{38 * mib, 33 * mib, 25 * mib, 38 * mib} {
 		next := policy.classify(state, usage)
 		if next == oomPressureCritical && state != oomPressureCritical {
 			episodes++
