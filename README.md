@@ -9,7 +9,7 @@
 应用图标使用 Xcode 26 的 Icon Composer 格式（`AppIcon.icon/`），单一 SVG 源 + `icon.json` 描述图层、阴影、半透明，在打包时自动渲染出 iOS 26 Liquid Glass 所需的全部尺寸/外观（Default / Tinted / Dark / Clear）。
 
 > [!NOTE]
-> **TestFlight 公测即将开放 / TestFlight beta coming very soon** — 公开邀请链接将很快在此 README 发布，敬请关注本仓库。
+> [加入 ProxyCat TestFlight 公测 / Join the ProxyCat TestFlight beta](https://testflight.apple.com/join/rC17t4nQ)
 
 ## 功能
 
