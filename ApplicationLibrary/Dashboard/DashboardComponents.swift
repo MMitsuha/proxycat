@@ -83,7 +83,7 @@ struct StatusDot: View {
                     .scaleEffect(scale)
                     .opacity(2 - scale)
                     .animation(
-                        .easeOut(duration: 1.0).repeatForever(autoreverses: false),
+                        .easeInOut(duration: 1.0).repeatForever(autoreverses: true),
                         value: scale
                     )
                     .onAppear { scale = 1.6 }
