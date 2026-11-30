@@ -50,6 +50,11 @@ public struct ProfileListView: View {
                         run { try profileStore.setActive(profile) }
                     }
                     .accessibilityIdentifier("profile.row.\(profile.id.uuidString)")
+                    .contextMenu {
+                        profileActions(profile)
+                        Divider()
+                        deleteAction(profile)
+                    }
                     .swipeActions(edge: .leading, allowsFullSwipe: false) {
                         profileActions(profile)
                     }
@@ -139,6 +144,8 @@ public struct ProfileListView: View {
                     ProfileEditorView(mode: .create)
                 case let .editing(profile):
                     ProfileEditorView(mode: .edit(profile))
+                case let .nodes(profile):
+                    ProfileNodesView(profile: profile)
                 case let .mitm(profile):
                     MitmProfileConfigView(profile: profile)
                 case .downloading:
@@ -163,6 +170,12 @@ public struct ProfileListView: View {
             Label("Edit", systemImage: "pencil")
         }
         .tint(.blue)
+        Button {
+            presentedSheet = .nodes(profile)
+        } label: {
+            Label("Manage Nodes", systemImage: "point.3.connected.trianglepath.dotted")
+        }
+        .tint(.teal)
         Button {
             presentedSheet = .mitm(profile)
         } label: {
@@ -274,6 +287,7 @@ public struct ProfileListView: View {
         case creating
         case downloading
         case editing(Profile)
+        case nodes(Profile)
         case mitm(Profile)
 
         var id: String {
@@ -281,6 +295,7 @@ public struct ProfileListView: View {
             case .creating: return "creating"
             case .downloading: return "downloading"
             case let .editing(profile): return "editing-\(profile.id.uuidString)"
+            case let .nodes(profile): return "nodes-\(profile.id.uuidString)"
             case let .mitm(profile): return "mitm-\(profile.id.uuidString)"
             }
         }
