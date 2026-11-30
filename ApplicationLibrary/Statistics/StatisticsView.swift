@@ -26,7 +26,7 @@ public struct StatisticsView: View {
         }
         .background(ProxyCatUI.pageBackground.ignoresSafeArea())
         .navigationTitle("Statistics")
-        .navigationBarTitleDisplayMode(.inline)
+        .proxyCatInlineTitle()
         // .alert (modal) instead of .confirmationDialog: iOS 26 renders
         // confirmationDialog as a popover whose full-screen dismiss
         // region eats a rapid second tap on the trigger button, making

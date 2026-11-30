@@ -28,10 +28,16 @@ public struct DashboardView: View {
                 bottomCard
             }
             .proxyCatPage()
+            #if os(macOS)
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
+            #endif
         }
         .background(ProxyCatUI.pageBackground.ignoresSafeArea())
         .navigationTitle("ProxyCat")
+        #if os(iOS)
         .navigationBarTitleDisplayMode(.large)
+        #endif
         .onChange(of: profile.status) { previous, current in
             // Installing the first configuration publishes .disconnected
             // before iOS acknowledges the pending start request.
@@ -72,8 +78,15 @@ public struct DashboardView: View {
             .buttonStyle(.borderedProminent)
             .controlSize(.regular)
             .tint(profile.isConnected ? .red : .accentColor)
-            .disabled(isInTransition || isStarting || (!profile.isConnected && profileStore.active == nil))
+            .disabled(!AppConfiguration.supportsVPN || isInTransition || isStarting
+                || (!profile.isConnected && profileStore.active == nil))
             .accessibilityIdentifier("dashboard.connect")
+
+            if !AppConfiguration.supportsVPN {
+                Text("VPN requires a signed build with Network Extension provisioning.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
 
             webUIRow
             proxiesRow
@@ -116,6 +129,9 @@ public struct DashboardView: View {
                     systemImage: "globe.asia.australia"
                 )
             }
+            #if os(macOS)
+            .buttonStyle(.plain)
+            #endif
             .accessibilityIdentifier("dashboard.proxies")
         } else {
             ProxyCatActionRow(

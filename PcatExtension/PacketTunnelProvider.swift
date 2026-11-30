@@ -1,6 +1,8 @@
 import Foundation
 import Library
+#if os(iOS)
 import WidgetKit
+#endif
 // NetworkExtension predates Swift concurrency annotations;
 // @preconcurrency demotes the resulting Sendable diagnostics on
 // override signatures to warnings.
@@ -19,7 +21,9 @@ import WidgetKit
 final class PacketTunnelProvider: NEPacketTunnelProvider {
     private static let logger = ProxyCatLogger(subsystem: "io.proxycat.Pcat.PcatExtension", category: "PTP")
 
+    #if os(iOS)
     private var activityHandle: FileHandle?
+    #endif
     private var memoryObserverToken: UUID?
     private lazy var pathMonitor = NetworkPathMonitor(logger: Self.logger)
 
@@ -29,6 +33,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         startProxyCatLogFile()
         do {
             try await startTunnelImpl()
+            #if os(iOS)
             if #available(iOS 18.0, *), let url = TunnelActivity.fileURL {
                 do {
                     activityHandle = try TunnelActivity.markRunning(at: url)
@@ -37,6 +42,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 }
                 ControlCenter.shared.reloadControls(ofKind: TunnelActivity.controlKind)
             }
+            #endif
         } catch {
             Self.logger.error("startTunnel failed: \(error.localizedDescription)")
             // A failure can happen anywhere between "memory monitor up"
@@ -63,7 +69,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         //    socket — the same trick libbox uses for sing-box.
         let fd = TunnelFileDescriptor.locate(in: packetFlow, logger: Self.logger)
         guard fd > 0 else {
-            throw PTPError("could not obtain TUN file descriptor — likely running on simulator (no real utun) or KVC path changed in this iOS version")
+            throw PTPError("could not obtain TUN file descriptor")
         }
         Self.logger.info("packet flow fd = \(fd)")
 
@@ -93,7 +99,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         //     doesn't expose the real jetsam limit; this approximation
         //     captures it the moment we ask, before mihomo allocates much.
         let memory = MemoryMonitor.snapshot()
+        #if os(macOS)
+        let budget = Int64(max(256 * 1024 * 1024, memory.estimatedLimit))
+        #else
         let budget = Int64(memory.estimatedLimit)
+        #endif
         LibmihomoBridge.setMemoryLimit(budget)
         if budget > 0 {
             Self.logger.info("OOM budget set to \(budget) (resident=\(memory.resident) available=\(memory.available))")
@@ -151,10 +161,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     /// `startTunnel`. Every step is idempotent, so calling it after a
     /// partial start is safe.
     private func tearDownTunnelResources() {
+        #if os(iOS)
         activityHandle = nil
         if #available(iOS 18.0, *) {
             ControlCenter.shared.reloadControls(ofKind: TunnelActivity.controlKind)
         }
+        #endif
         pathMonitor.stop()
         // Flush before mihomo shuts down so the trailing "session ended"
         // marker reflects the real reason for stopping. (Stop() also

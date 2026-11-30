@@ -11,19 +11,33 @@ struct FormSaveToolbar: ToolbarContent {
     let onSave: () -> Void
 
     var body: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
+        ToolbarItem(placement: .proxyCatLeading) {
             Button("Cancel", action: onCancel)
                 .disabled(isWorking)
         }
-        ToolbarItem(placement: .topBarTrailing) {
-            if isWorking {
-                ProgressView()
-            } else {
-                Button(action: onSave) {
-                    Label("Save", systemImage: saveSystemImage)
-                }
-                .disabled(!canSave)
+        #if os(macOS)
+        ToolbarItem(placement: .confirmationAction) {
+            saveControl
+        }
+        #else
+        ToolbarItem(placement: .proxyCatTrailing) {
+            saveControl
+        }
+        #endif
+    }
+
+    @ViewBuilder
+    private var saveControl: some View {
+        if isWorking {
+            ProgressView()
+        } else {
+            Button(action: onSave) {
+                Label("Save", systemImage: saveSystemImage)
             }
+            .disabled(!canSave)
+            #if os(macOS)
+            .keyboardShortcut("s")
+            #endif
         }
     }
 }

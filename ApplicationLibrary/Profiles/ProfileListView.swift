@@ -14,6 +14,36 @@ public struct ProfileListView: View {
     public var body: some View {
         List {
             ForEach(profileStore.profiles) { profile in
+                #if os(macOS)
+                HStack(spacing: 10) {
+                    Button {
+                        run { try profileStore.setActive(profile) }
+                    } label: {
+                        profileRow(profile)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("profile.row.\(profile.id.uuidString)")
+                    .accessibilityAddTraits(profileStore.activeProfileID == profile.id ? .isSelected : [])
+
+                    Menu {
+                        profileActions(profile)
+                        Divider()
+                        deleteAction(profile)
+                    } label: {
+                        Label("Profile Actions", systemImage: "ellipsis.circle")
+                            .labelStyle(.iconOnly)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .help("Profile Actions")
+                }
+                .contextMenu {
+                    profileActions(profile)
+                    Divider()
+                    deleteAction(profile)
+                }
+                #else
                 profileRow(profile)
                     .contentShape(Rectangle())
                     .onTapGesture {
@@ -21,40 +51,12 @@ public struct ProfileListView: View {
                     }
                     .accessibilityIdentifier("profile.row.\(profile.id.uuidString)")
                     .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                        Button {
-                            presentedSheet = .editing(profile)
-                        } label: {
-                            Label("Edit", systemImage: "pencil")
-                        }
-                        .tint(.blue)
-                        Button {
-                            presentedSheet = .mitm(profile)
-                        } label: {
-                            Label("MITM", systemImage: "shield.lefthalf.filled")
-                        }
-                        .tint(.indigo)
-                        Button {
-                            share(profile)
-                        } label: {
-                            Label("Share", systemImage: "square.and.arrow.up")
-                        }
-                        .tint(.green)
-                        if profile.remoteURL != nil {
-                            Button {
-                                refresh(profile)
-                            } label: {
-                                Label("Refresh", systemImage: "arrow.clockwise")
-                            }
-                            .tint(.orange)
-                        }
+                        profileActions(profile)
                     }
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        Button(role: .destructive) {
-                            run { try profileStore.delete(profile) }
-                        } label: {
-                            Label("Delete", systemImage: "trash")
-                        }
+                        deleteAction(profile)
                     }
+                #endif
             }
         }
         .overlay {
@@ -70,13 +72,26 @@ public struct ProfileListView: View {
         .navigationTitle("Profiles")
         .refreshable { await refreshAllRemote() }
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            #if os(macOS)
+            ToolbarItem {
+                Button {
+                    Task { await refreshAllRemote() }
+                } label: {
+                    Label("Refresh Remote Profiles", systemImage: "arrow.clockwise")
+                }
+                .disabled(!profileStore.profiles.contains { $0.remoteURL != nil })
+            }
+            #endif
+            ToolbarItem(placement: .proxyCatTrailing) {
                 Menu {
                     Button {
                         showImporter = true
                     } label: {
                         Label("Import YAML", systemImage: "square.and.arrow.down")
                     }
+                    #if os(macOS)
+                    .keyboardShortcut("o")
+                    #endif
                     Button {
                         presentedSheet = .downloading
                     } label: {
@@ -130,11 +145,52 @@ public struct ProfileListView: View {
                     ProfileDownloadView()
                 }
             }
+            #if os(macOS)
+            .frame(minWidth: 640, idealWidth: 720, minHeight: 460, idealHeight: 530)
+            #endif
         }
         .sheet(item: $shareItem) { item in
-            ShareSheet(items: [item.url])
+            ShareSheet(url: item.url)
         }
         .errorAlert($actionError, title: "Action failed")
+    }
+
+    @ViewBuilder
+    private func profileActions(_ profile: Profile) -> some View {
+        Button {
+            presentedSheet = .editing(profile)
+        } label: {
+            Label("Edit", systemImage: "pencil")
+        }
+        .tint(.blue)
+        Button {
+            presentedSheet = .mitm(profile)
+        } label: {
+            Label("MITM", systemImage: "shield.lefthalf.filled")
+        }
+        .tint(.indigo)
+        Button {
+            share(profile)
+        } label: {
+            Label("Share", systemImage: "square.and.arrow.up")
+        }
+        .tint(.green)
+        if profile.remoteURL != nil {
+            Button {
+                refresh(profile)
+            } label: {
+                Label("Refresh", systemImage: "arrow.clockwise")
+            }
+            .tint(.orange)
+        }
+    }
+
+    private func deleteAction(_ profile: Profile) -> some View {
+        Button(role: .destructive) {
+            run { try profileStore.delete(profile) }
+        } label: {
+            Label("Delete", systemImage: "trash")
+        }
     }
 
     /// Runs a throwing block and surfaces any thrown error in the alert.

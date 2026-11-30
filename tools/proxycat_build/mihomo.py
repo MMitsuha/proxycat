@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import contextlib
 import os
+import plistlib
 import shlex
 import tempfile
 from pathlib import Path
 from typing import Iterator, Mapping
+from xml.parsers.expat import ExpatError
 
 from .config import (
     DEFAULT_GOGARBLE,
@@ -22,8 +24,8 @@ from .config import (
 from .process import capture, require, run
 from .versions import mihomo_build_info
 
-_TARGETS = {
-    "all": "ios,iossimulator",
+BUILD_TARGETS = {
+    "all": "ios,iossimulator,macos",
     "device": "ios",
     "sim": "iossimulator",
 }
@@ -52,6 +54,28 @@ os.execvpe(real_go, [real_go, *args], os.environ)
 
 def parse_garble_flags(value: str | None) -> list[str]:
     return shlex.split(value or "")
+
+
+def has_macos_slice() -> bool:
+    try:
+        with (XCFRAMEWORK_PATH / "Info.plist").open("rb") as plist:
+            metadata = plistlib.load(plist)
+    except (OSError, plistlib.InvalidFileException, ExpatError):
+        return False
+
+    libraries = metadata.get("AvailableLibraries") if isinstance(metadata, dict) else None
+    if not isinstance(libraries, list):
+        return False
+
+    for library in libraries:
+        if not isinstance(library, dict) or library.get("SupportedPlatform") != "macos":
+            continue
+        identifier = library.get("LibraryIdentifier")
+        binary = library.get("BinaryPath")
+        if isinstance(identifier, str) and isinstance(binary, str):
+            if identifier and binary and (XCFRAMEWORK_PATH / identifier / binary).is_file():
+                return True
+    return False
 
 
 def _git(directory: Path, *args: str, check: bool = True) -> str | None:
@@ -182,9 +206,9 @@ def build(
 ) -> Path:
     _require_initialized()
 
-    if target not in _TARGETS:
+    if target not in BUILD_TARGETS:
         raise BuildError(
-            f"unknown target: {target!r}\n  expected one of: {', '.join(_TARGETS)}",
+            f"unknown target: {target!r}\n  expected one of: {', '.join(BUILD_TARGETS)}",
             exit_code=2,
         )
 
@@ -210,7 +234,7 @@ def build(
     FRAMEWORKS_DIR.mkdir(parents=True, exist_ok=True)
 
     info = mihomo_build_info(obfuscated=obfuscate)
-    target_platforms = _TARGETS[target]
+    target_platforms = BUILD_TARGETS[target]
 
     build_env: Mapping[str, str] = base_env
     garble_bin: str | None = None
@@ -246,6 +270,7 @@ def build(
                 gomobile_bin,
                 "bind",
                 f"-target={target_platforms}",
+                *(["-macosversion=14.0"] if "macos" in target_platforms.split(",") else []),
                 f"-tags={info.build_tags}",
                 "-trimpath",
                 f"-ldflags={info.ldflags}",

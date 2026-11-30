@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import io
+import plistlib
 import tarfile
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from tools.proxycat_build import assets, mihomo, versions
 from tools.proxycat_build.cli import _parser
@@ -113,6 +115,41 @@ class GarbleTests(unittest.TestCase):
             ["-literals", "-tiny"],
         )
         self.assertEqual(mihomo.parse_garble_flags(None), [])
+
+
+class XCFrameworkSliceTests(unittest.TestCase):
+    def test_macos_slice_requires_a_binary_on_disk(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            framework = Path(tmp)
+            binary = framework / "macos-arm64_x86_64/Libmihomo.framework/Versions/A/Libmihomo"
+            binary.parent.mkdir(parents=True)
+            (framework / "Info.plist").write_bytes(plistlib.dumps({
+                "AvailableLibraries": [
+                    {
+                        "SupportedPlatform": "macos",
+                        "LibraryIdentifier": "macos-arm64_x86_64",
+                        "BinaryPath": "Libmihomo.framework/Versions/A/Libmihomo",
+                    },
+                ],
+            }))
+            with patch.object(mihomo, "XCFRAMEWORK_PATH", framework):
+                self.assertFalse(mihomo.has_macos_slice())
+                binary.touch()
+                self.assertTrue(mihomo.has_macos_slice())
+
+    def test_incomplete_macos_metadata_is_treated_as_a_missing_slice(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            framework = Path(tmp)
+            metadata = plistlib.dumps({
+                "AvailableLibraries": [
+                    {"SupportedPlatform": "macos", "LibraryIdentifier": "macos-arm64"},
+                ],
+            })
+            with patch.object(mihomo, "XCFRAMEWORK_PATH", framework):
+                for contents in (metadata, metadata[:len(metadata) // 2]):
+                    with self.subTest(contents=contents):
+                        (framework / "Info.plist").write_bytes(contents)
+                        self.assertFalse(mihomo.has_macos_slice())
 
 
 class CliParserTests(unittest.TestCase):

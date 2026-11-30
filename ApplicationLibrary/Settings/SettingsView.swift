@@ -20,6 +20,7 @@ public struct SettingsView: View {
                 ) {
                     AutoConnectSettingsView()
                 }
+                #if os(iOS)
                 ProxyCatNavigationRow(
                     title: "Statistics",
                     systemImage: "chart.bar.xaxis",
@@ -28,6 +29,7 @@ public struct SettingsView: View {
                 ) {
                     StatisticsView()
                 }
+                #endif
                 ProxyCatNavigationRow(
                     title: "iCloud Backup",
                     systemImage: "icloud",

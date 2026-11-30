@@ -1,7 +1,11 @@
 import Library
 import Security
 import SwiftUI
+#if os(macOS)
+import AppKit
+#else
 import UIKit
+#endif
 
 struct MitmCertificateSettingsView: View {
     @State private var certificateStatus: MitmCertificateStatus = .missing
@@ -55,7 +59,7 @@ struct MitmCertificateSettingsView: View {
             Task { await refreshCertificateStatus() }
         }
         .sheet(item: $certificateShareItem) { item in
-            ShareSheet(items: [item.url])
+            ShareSheet(url: item.url)
         }
         .errorAlert($certificateError, title: "Certificate install failed")
     }
@@ -94,12 +98,18 @@ struct MitmCertificateSettingsView: View {
     }
 
     private func openCertificate(_ url: URL) {
+        #if os(macOS)
+        if !NSWorkspace.shared.open(url) {
+            certificateShareItem = MitmCertificateShareItem(url: url)
+        }
+        #else
         UIApplication.shared.open(url, options: [:]) { opened in
             guard !opened else { return }
             Task { @MainActor in
                 certificateShareItem = MitmCertificateShareItem(url: url)
             }
         }
+        #endif
     }
 }
 

@@ -20,9 +20,11 @@ public struct ProfileDownloadView: View {
         Form {
             Section("URL") {
                 TextField("https://example.com/sub", text: $urlText)
+                    #if os(iOS)
                     .keyboardType(.URL)
+                    #endif
                     .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
+                    .proxyCatUncapitalizedInput()
                     .onChange(of: urlText) { _, newValue in
                         if !nameEdited, let derived = Self.deriveName(from: newValue) {
                             name = derived
@@ -54,7 +56,7 @@ public struct ProfileDownloadView: View {
         }
         .proxyCatForm()
         .navigationTitle("Download Profile")
-        .navigationBarTitleDisplayMode(.inline)
+        .proxyCatInlineTitle()
         .toolbar {
             FormSaveToolbar(
                 isWorking: isSaving,

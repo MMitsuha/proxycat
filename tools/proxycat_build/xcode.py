@@ -1,16 +1,19 @@
-"""xcodebuild wrappers for device and simulator builds."""
+"""xcodebuild wrappers for iOS and macOS builds."""
 
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 from .config import (
+    BUILD_DIR,
     DEFAULT_CONFIGURATION,
     DEFAULT_DEVICE_DESTINATION,
     DEFAULT_SCHEME,
     DEFAULT_SIM_DESTINATION,
     DEFAULT_XCODEBUILD,
     ROOT,
+    XCODEPROJ_PATH,
     BuildError,
 )
 from .process import require, run
@@ -32,6 +35,20 @@ def _xcodebuild() -> str:
     )
 
 
+def _build(*options: str, scheme: str, configuration: str) -> None:
+    run(
+        [
+            _xcodebuild(),
+            "-project", XCODEPROJ_PATH.name,
+            "-scheme", scheme,
+            "-configuration", configuration,
+            *options,
+            "build",
+        ],
+        cwd=ROOT,
+    )
+
+
 def build_device(
     *,
     configuration: str | None = None,
@@ -48,24 +65,13 @@ def build_device(
         )
 
     project.generate(team=resolved_team)
-    xcodebuild = _xcodebuild()
     destination = (
         destination or os.environ.get("DEVICE_DESTINATION") or DEFAULT_DEVICE_DESTINATION
     )
-    run(
-        [
-            xcodebuild,
-            "-project",
-            "ProxyCat.xcodeproj",
-            "-scheme",
-            _scheme(scheme),
-            "-configuration",
-            _configuration(configuration),
-            "-destination",
-            destination,
-            "build",
-        ],
-        cwd=ROOT,
+    _build(
+        "-destination", destination,
+        scheme=_scheme(scheme),
+        configuration=_configuration(configuration),
     )
 
 
@@ -76,27 +82,49 @@ def build_simulator(
     destination: str | None = None,
 ) -> None:
     project.generate()
-    xcodebuild = _xcodebuild()
     destination = (
         destination or os.environ.get("SIM_DESTINATION") or DEFAULT_SIM_DESTINATION
     )
-    run(
-        [
-            xcodebuild,
-            "-project",
-            "ProxyCat.xcodeproj",
-            "-scheme",
-            _scheme(scheme),
-            "-configuration",
-            _configuration(configuration),
-            "-sdk",
-            "iphonesimulator",
-            "-destination",
-            destination,
-            'CODE_SIGN_IDENTITY=',
-            "CODE_SIGNING_REQUIRED=NO",
-            "CODE_SIGNING_ALLOWED=NO",
-            "build",
-        ],
-        cwd=ROOT,
+    _build(
+        "-sdk", "iphonesimulator",
+        "-destination", destination,
+        "CODE_SIGN_IDENTITY=",
+        "CODE_SIGNING_REQUIRED=NO",
+        "CODE_SIGNING_ALLOWED=NO",
+        scheme=_scheme(scheme),
+        configuration=_configuration(configuration),
     )
+
+
+def build_macos(
+    *, configuration: str | None = None, team: str | None = None, adhoc: bool = False
+) -> Path:
+    resolved_team = "" if adhoc else team or os.environ.get("XCODE_DEVELOPMENT_TEAM", "")
+    project.generate(team=resolved_team)
+    configuration = _configuration(configuration)
+    if resolved_team:
+        signing = []
+        derived_data = BUILD_DIR / "macos-signed"
+    else:
+        signing = [
+            "CODE_SIGN_IDENTITY=-",
+            "CODE_SIGN_ENTITLEMENTS=",
+            "PROXYCAT_MAC_BUNDLE_ID_SUFFIX=.Preview",
+            "PROXYCAT_VPN_ENABLED=NO",
+        ]
+        derived_data = BUILD_DIR / "macos"
+        print("==> ad hoc macOS build (desktop UI only, no VPN entitlements)", flush=True)
+    _build(
+        "-destination", "generic/platform=macOS",
+        "-derivedDataPath", str(derived_data),
+        *signing,
+        scheme="PcatMac",
+        configuration=configuration,
+    )
+    app = derived_data / "Build" / "Products" / configuration / "ProxyCat.app"
+    print(f"==> {app}", flush=True)
+    return app
+
+
+def open_macos_app(app: Path) -> None:
+    run(["/usr/bin/open", str(app)], cwd=ROOT)

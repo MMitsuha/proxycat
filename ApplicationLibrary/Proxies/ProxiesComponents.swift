@@ -282,7 +282,7 @@ struct ProxySearchField: View {
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             TextField(prompt, text: $text)
-                .textInputAutocapitalization(.never)
+                .proxyCatUncapitalizedInput()
                 .autocorrectionDisabled()
                 .submitLabel(.search)
                 .frame(minHeight: 44)

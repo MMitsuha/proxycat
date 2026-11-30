@@ -1393,6 +1393,29 @@
         }
       }
     },
+    "Click Connect on the Dashboard once to install the VPN configuration before using Auto Connect." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動接続を使う前に、ダッシュボードで「接続」をクリックして VPN 構成を追加してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Перед использованием автоподключения нажмите «Подключить» на панели управления, чтобы добавить конфигурацию VPN."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用自动连接前，请先在仪表盘点击「连接」以安装 VPN 配置。"
+          }
+        }
+      }
+    },
     "Close" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3021,6 +3044,29 @@
         }
       }
     },
+    "Enter the exact Wi-Fi name. SSIDs are case-sensitive." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wi-Fi の名前を正確に入力してください。SSID は大文字と小文字を区別します。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Введите точное имя сети Wi-Fi. Регистр символов SSID имеет значение."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请输入准确的 Wi-Fi 名称。SSID 区分大小写。"
+          }
+        }
+      }
+    },
     "Error" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3555,6 +3601,29 @@
         }
       }
     },
+    "If the browser cannot connect, allow ProxyCat under System Settings → Privacy & Security → Local Network." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ブラウザが接続できない場合は、「システム設定」→「プライバシーとセキュリティ」→「ローカルネットワーク」で ProxyCat を許可してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Если браузер не подключается, разрешите ProxyCat доступ в разделе «Системные настройки» → «Конфиденциальность и безопасность» → «Локальная сеть»."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果浏览器无法连接，请在「系统设置 → 隐私与安全性 → 本地网络」中允许 ProxyCat。"
+          }
+        }
+      }
+    },
     "Ignore" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3620,6 +3689,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "导入失败"
+          }
+        }
+      }
+    },
+    "Import the certificate into your login keychain using Keychain Access, then set its trust for Secure Sockets Layer (SSL)." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「キーチェーンアクセス」で証明書をログインキーチェーンに読み込み、SSL（Secure Sockets Layer）の信頼設定を変更してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Импортируйте сертификат в связку ключей «Вход» через «Связку ключей», затем настройте для него доверие SSL."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在「钥匙串访问」中将证书导入「登录」钥匙串，然后为其设置 SSL（安全套接字层）信任。"
           }
         }
       }
@@ -4429,6 +4521,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "流量最多"
+          }
+        }
+      }
+    },
+    "Move Down" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下へ移動"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Переместить вниз"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下移"
+          }
+        }
+      }
+    },
+    "Move Up" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上へ移動"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Переместить вверх"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上移"
           }
         }
       }
@@ -5274,6 +5412,29 @@
         }
       }
     },
+    "Open a small editor from another device on the same network while ProxyCat is running. The editor requires the access token." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ProxyCat の実行中、同じネットワーク上の別のデバイスからエディタを開けます。利用にはアクセストークンが必要です。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пока ProxyCat запущен, откройте редактор на другом устройстве в той же сети. Для доступа нужен токен."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ProxyCat 运行时，可以在同一网络的其他设备上打开编辑器。访问时需要令牌。"
+          }
+        }
+      }
+    },
     "Open a small editor from another device on the same network. It is only available while ProxyCat is in the foreground and requires the access token." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5293,6 +5454,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在同一网络中的其他设备上打开小型编辑器。仅在 ProxyCat 处于前台时可用，并且需要访问令牌。"
+          }
+        }
+      }
+    },
+    "Open in Browser" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ブラウザで開く"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Открыть в браузере"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在浏览器中打开"
           }
         }
       }
@@ -5642,6 +5826,29 @@
         }
       }
     },
+    "Profile Actions" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロファイルの操作"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Действия с профилем"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配置操作"
+          }
+        }
+      }
+    },
     "Profile file is missing." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5851,6 +6058,29 @@
         }
       }
     },
+    "Quit ProxyCat" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ProxyCat を終了"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Завершить ProxyCat"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出 ProxyCat"
+          }
+        }
+      }
+    },
     "Range" : {
       "comment" : "Statistics range picker accessibility label.",
       "extractionState" : "manual",
@@ -6010,6 +6240,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "刷新"
+          }
+        }
+      }
+    },
+    "Refresh Remote Profiles" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リモートプロファイルを更新"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Обновить удалённые профили"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刷新订阅配置"
           }
         }
       }
@@ -7120,6 +7373,29 @@
         }
       }
     },
+    "Settings…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Настройки…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置…"
+          }
+        }
+      }
+    },
     "Share" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7162,6 +7438,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "分享文件"
+          }
+        }
+      }
+    },
+    "Show ProxyCat" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ProxyCat を表示"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показать ProxyCat"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示 ProxyCat"
           }
         }
       }
@@ -7762,6 +8061,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "证书文件无效。请重新安装以创建新的证书。"
+          }
+        }
+      }
+    },
+    "The first matching Wi-Fi rule wins. Other networks use the Default action below." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最初に一致した Wi-Fi のルールが適用されます。それ以外のネットワークには下のデフォルトのアクションが適用されます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Применяется первое подходящее правило Wi-Fi. Для остальных сетей используется действие по умолчанию ниже."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用第一条匹配的 Wi-Fi 规则。其他网络使用下方的默认动作。"
           }
         }
       }
@@ -8523,6 +8845,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "VPN 配置尚未加载"
+          }
+        }
+      }
+    },
+    "VPN requires a signed build with Network Extension provisioning." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VPN を使うには、Network Extension 用のプロビジョニングプロファイルで署名したビルドが必要です。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Для VPN нужна сборка, подписанная с профилем Network Extension."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VPN 需要使用 Network Extension 描述文件签名的构建。"
           }
         }
       }

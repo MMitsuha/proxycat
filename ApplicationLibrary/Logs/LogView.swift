@@ -24,7 +24,7 @@ public struct LogView: View {
         .onAppear { model.bind(to: environment) }
         .onDisappear { model.detach() }
         .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .proxyCatTrailing) {
                 SavedLogsLink()
                 LogPauseButton(isPaused: $model.isPaused)
                 LogLevelMenu(selectedLevel: $model.selectedLevel)

@@ -204,9 +204,11 @@ public final class ExtensionProfile {
             rules.append(rule)
         }
 
+        #if os(iOS)
         let cell = makeOnDemandRule(for: c.cellular)
         cell.interfaceTypeMatch = .cellular
         rules.append(cell)
+        #endif
 
         // Final fallback — `.any` matches anything not yet matched,
         // including Wi-Fi networks the user has not named.

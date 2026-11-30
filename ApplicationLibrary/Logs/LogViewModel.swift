@@ -1,7 +1,11 @@
 import Library
 import Observation
 import SwiftUI
+#if os(macOS)
+import AppKit
+#else
 import UIKit
+#endif
 
 // MARK: - View model
 
@@ -159,7 +163,12 @@ final class LogViewModel {
         let text = entries.map { entry -> String in
             "\(entry.timestamp.formatted(format)) [\(entry.level.displayName)] \(entry.message)"
         }.joined(separator: "\n")
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #else
         UIPasteboard.general.string = text
+        #endif
         lastCopyCount = entries.count
         justCopied = true
     }

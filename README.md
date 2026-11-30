@@ -4,7 +4,7 @@
 
 # ProxyCat
 
-[mihomo](https://github.com/MetaCubeX/mihomo) 的原生 iOS 客户端。架构参考 [sing-box-for-apple](https://github.com/SagerNet/sing-box-for-apple)：SwiftUI 宿主 App 通过 `NEPacketTunnelProvider` 扩展承载网络隧道，扩展内嵌一份由 `gomobile` 生成的 mihomo XCFramework。
+[mihomo](https://github.com/MetaCubeX/mihomo) 的原生 iOS 和 macOS 客户端。SwiftUI 宿主 App 通过 `NEPacketTunnelProvider` 扩展承载网络隧道，扩展内嵌由 `gomobile` 生成的 mihomo XCFramework。架构参考 [sing-box-for-apple](https://github.com/SagerNet/sing-box-for-apple)。
 
 应用图标使用 Xcode 26 的 Icon Composer 格式（`AppIcon.icon/`），单一 SVG 源 + `icon.json` 描述图层、阴影、半透明，在打包时自动渲染出 iOS 26 Liquid Glass 所需的全部尺寸/外观（Default / Tinted / Dark / Clear）。
 
@@ -13,13 +13,13 @@
 
 ## 功能
 
-- **配置管理**：本地 YAML、订阅 URL、粘贴导入，导入/保存前用 mihomo 解析校验；支持分享、重命名与右滑编辑 MITM 子配置。
+- **配置管理**：支持本地 YAML、订阅 URL、粘贴导入、分享和重命名。导入与保存由 mihomo 校验。iOS 可滑动配置行打开 MITM 编辑器，macOS 可从配置行操作菜单打开。
 - **仪表盘**：连接状态、实时上下行、累计流量、扩展内存预算与活动连接数。
 - **控制中心**。iOS 18 及以上可在「添加控制」中搜索「ProxyCat VPN」。首次在应用内连接并允许添加 VPN 配置后，即可用该控件连接或断开当前配置。
 - **代理与连接监视**。支持代理组选择和延迟测试。连接页提供实时速率、累计流量、搜索、排序和关闭操作。
 - **日志**：等级过滤、搜索高亮、暂停/复制；按会话保存 mihomo 与 ProxyCat 日志，标记正在写入的 LIVE 文件并支持保留策略。
 - **MITM**：每个 profile 独立的域名 / 端口 / ECH 策略 / 重写规则编辑器，配合本地根 CA 安装与信任检测。
-- **网页配置**：在电脑浏览器中通过局域网编辑 profile YAML；需要访问令牌，仅在 App 前台运行。
+- **网页配置**：通过局域网在浏览器编辑 YAML，需要访问令牌。iOS 版需要保持 App 在前台，macOS 版在 App 运行时可用。
 - **自动化与统计**：Auto Connect（SSID / 蜂窝 / 默认动作）、7 / 14 / 30 天流量统计、iCloud 备份。
 - **本地化**：English（源语言）、简体中文、日本語、Русский。
 - **构建**：`python3 build.py` 统一管理 mihomo xcframework、xcodegen、资源下载、模拟器/真机构建与诊断。
@@ -203,6 +203,26 @@ open ProxyCat.xcodeproj
 ```bash
 python3 -m unittest discover -s tools/tests -t . -v
 ```
+
+## macOS 构建与运行
+
+`PcatMac` 是原生 macOS 目标，最低版本为 macOS 14，默认生成包含 Apple Silicon 和 Intel 的通用二进制。桌面版提供侧边栏、菜单栏 VPN 控制和独立设置窗口。
+
+在仓库根目录构建并打开界面预览。预览版使用独立的 Bundle ID 和本地数据目录，VPN 按钮需要签名构建才能启用。
+
+```bash
+python3 build.py macos --adhoc --run
+```
+
+VPN 开发版使用 `PcatMac` 和 `PcatExtensionMac` 两个目标。为宿主 `io.proxycat.Pcat` 与扩展 `io.proxycat.Pcat.PcatExtension` 配置 macOS 开发描述文件，并使用同一开发团队签名。Xcode 中可选择 `PcatMac` scheme 和 `My Mac` 进行设置。宿主和扩展需要 Network Extension 与同一个 App Group，宿主还需要 iCloud 能力供备份使用。
+
+```bash
+python3 build.py macos --team ABCDE12345 --run
+```
+
+预览和开发版分别输出到 `build/macos/Build/Products/Debug/ProxyCat.app` 和 `build/macos-signed/Build/Products/Debug/ProxyCat.app`。`python3 build.py libmihomo` 默认生成 iOS 设备、iOS 模拟器和 macOS 切片，`macos` 命令会在切片缺失时重建。
+
+当前 macOS Packet Tunnel 采用 App Extension 打包方式，适用于开发签名与 Mac App Store 分发。通过站外 `.dmg` 发布需要改用 System Extension 和 Developer ID 签名。参见 [Apple TN3134](https://developer.apple.com/documentation/technotes/tn3134-network-extension-provider-deployment)。
 
 ## 版本与显示信息
 

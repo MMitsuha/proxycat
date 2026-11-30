@@ -127,7 +127,11 @@ import Testing
         var saves = 0
         var config = AutoConnectConfig.defaults
         config.enabled = true
+        #if os(macOS)
+        config.fallback = .connect
+        #else
         config.cellular = .connect
+        #endif
         let profile = ExtensionProfile(loadManagers: { [existing] }, persist: { _ in saves += 1 })
         try await profile.applyAutoConnect(config)
         #expect(saves == 1)
@@ -153,7 +157,11 @@ import Testing
         for await _ in entered { break }
         var config = AutoConnectConfig.defaults
         config.enabled = true
+        #if os(macOS)
+        config.fallback = .connect
+        #else
         config.cellular = .connect
+        #endif
         let edit = Task { try await profile.applyAutoConnect(config) }
         signalRelease.finish()
         // The unregistered simulator manager can reject the tunnel start.

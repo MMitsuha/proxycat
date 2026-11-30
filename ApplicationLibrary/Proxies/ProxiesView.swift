@@ -32,7 +32,7 @@ public struct ProxiesView: View {
         }
         .background(ProxyCatUI.pageBackground.ignoresSafeArea())
         .navigationTitle("Proxies")
-        .navigationBarTitleDisplayMode(.inline)
+        .proxyCatInlineTitle()
         .task(id: profile.isConnected) {
             if profile.isConnected {
                 await store.refresh()
@@ -91,7 +91,7 @@ public struct ProxiesView: View {
             }
         }
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .proxyCatTrailing) {
                 Button {
                     Task { await store.refresh() }
                 } label: {

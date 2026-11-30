@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+from collections.abc import Callable
 
 from . import __version__
 from . import assets, clean, doctor, mihomo, project, xcode
@@ -23,6 +24,7 @@ Examples:
   python3 build.py project --team ABCDE12345
   python3 build.py sim
   python3 build.py build --team ABCDE12345
+  python3 build.py macos --team ABCDE12345
   python3 build.py doctor
 """
 
@@ -31,8 +33,7 @@ def _add_mihomo_build_options(parser: argparse.ArgumentParser, *, target: bool) 
     if target:
         parser.add_argument(
             "--target",
-            choices=("all", "device", "sim"),
-            default="all",
+            choices=tuple(mihomo.BUILD_TARGETS),
             help="slice set to build (default: all)",
         )
     group = parser.add_mutually_exclusive_group()
@@ -48,7 +49,7 @@ def _add_mihomo_build_options(parser: argparse.ArgumentParser, *, target: bool) 
         action="store_false",
         help="force a plain build",
     )
-    parser.set_defaults(obfuscate=None)
+    parser.set_defaults(obfuscate=None, target="all")
     parser.add_argument(
         "--garble-flags",
         default=None,
@@ -61,6 +62,12 @@ def _add_mihomo_build_options(parser: argparse.ArgumentParser, *, target: bool) 
     )
 
 
+def _add_ios_build_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--configuration", help="xcodebuild configuration")
+    parser.add_argument("--scheme", help="xcodebuild scheme")
+    parser.add_argument("--destination", help="xcodebuild destination")
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="build.py",
@@ -71,35 +78,52 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command", metavar="command")
 
-    sub.add_parser("version", help="print marketing version, build number, git describe")
-    sub.add_parser("doctor", help="check build prerequisites and generated artifacts")
+    def command(
+        name: str, help_text: str, handler: Callable[[argparse.Namespace], int | None]
+    ) -> argparse.ArgumentParser:
+        subparser = sub.add_parser(name, help=help_text)
+        subparser.set_defaults(handler=handler)
+        return subparser
 
-    p = sub.add_parser("project", help="generate ProxyCat.xcodeproj with xcodegen")
-    p.add_argument("--team", default=None, help="Apple development team ID")
+    command("version", "print marketing version, build number, git describe", lambda _: _print_version())
+    command("doctor", "check build prerequisites and generated artifacts", lambda _: doctor.doctor())
+
+    p = command("project", "generate ProxyCat.xcodeproj with xcodegen", _generate_project)
+    p.add_argument("--team", help="Apple development team ID")
     p.add_argument(
         "xcodegen_args",
         nargs=argparse.REMAINDER,
         help="extra arguments forwarded to `xcodegen generate` (use after --)",
     )
 
-    p = sub.add_parser("libmihomo", help="build Frameworks/Libmihomo.xcframework")
+    p = command("libmihomo", "build Frameworks/Libmihomo.xcframework", _build_libmihomo)
     _add_mihomo_build_options(p, target=True)
 
-    p = sub.add_parser("libmihomo-obf", help="obfuscated libmihomo build")
+    p = command(
+        "libmihomo-obf",
+        "obfuscated libmihomo build",
+        lambda args: _build_libmihomo(args, force_obfuscate=True),
+    )
     _add_mihomo_build_options(p, target=False)
 
-    p = sub.add_parser("all", help="mihomo-init + libmihomo + project")
+    p = command("all", "mihomo-init + libmihomo + project", _all)
     _add_mihomo_build_options(p, target=False)
 
-    p = sub.add_parser("all-obf", help="mihomo-init + obfuscated libmihomo + project")
+    p = command(
+        "all-obf",
+        "mihomo-init + obfuscated libmihomo + project",
+        lambda args: _all(args, force_obfuscate=True),
+    )
     _add_mihomo_build_options(p, target=False)
 
-    sub.add_parser("mihomo-init", help="initialize the mihomo submodule")
-    sub.add_parser("mihomo-upgrade", help="checkout origin/Meta and rebuild")
-    p = sub.add_parser("mihomo-checkout", help="pin mihomo to a ref and rebuild")
+    command("mihomo-init", "initialize the mihomo submodule", lambda _: mihomo.initialize())
+    command("mihomo-upgrade", "checkout origin/Meta and rebuild", lambda _: mihomo.upgrade())
+    p = command(
+        "mihomo-checkout", "pin mihomo to a ref and rebuild", lambda args: mihomo.checkout(args.ref)
+    )
     p.add_argument("ref", help="tag, commit or branch in the mihomo submodule")
 
-    p = sub.add_parser("assets", help="download geo databases and/or external UI")
+    p = command("assets", "download geo databases and/or external UI", lambda args: assets.fetch(args.kind))
     p.add_argument(
         "kind",
         nargs="?",
@@ -107,23 +131,28 @@ def _parser() -> argparse.ArgumentParser:
         default="all",
         help="asset subset (default: all)",
     )
-    sub.add_parser("geo-assets", help="alias for `assets geo`")
-    sub.add_parser("ui-assets", help="alias for `assets ui`")
-    sub.add_parser("clean-assets", help="empty BundledAssets/{geo,ui}")
+    command("geo-assets", "alias for `assets geo`", lambda _: assets.fetch("geo"))
+    command("ui-assets", "alias for `assets ui`", lambda _: assets.fetch("ui"))
+    command("clean-assets", "empty BundledAssets/{geo,ui}", lambda _: assets.clean())
 
-    p = sub.add_parser("build", help="signed device build")
-    p.add_argument("--team", default=None, help="Apple development team ID")
-    p.add_argument("--configuration", default=None, help="xcodebuild configuration")
-    p.add_argument("--scheme", default=None, help="xcodebuild scheme")
-    p.add_argument("--destination", default=None, help="xcodebuild destination")
+    p = command("build", "signed device build", _build_device)
+    p.add_argument("--team", help="Apple development team ID")
+    _add_ios_build_options(p)
 
-    p = sub.add_parser("sim", help="unsigned iOS Simulator build")
-    p.add_argument("--configuration", default=None, help="xcodebuild configuration")
-    p.add_argument("--scheme", default=None, help="xcodebuild scheme")
-    p.add_argument("--destination", default=None, help="xcodebuild destination")
+    p = command("sim", "unsigned iOS Simulator build", _build_simulator)
+    _add_ios_build_options(p)
 
-    sub.add_parser("clean", help="remove generated artifacts")
-    sub.add_parser("app-icon", help="render the 1024x1024 app icon (requires Pillow)")
+    p = command("macos", "build the native macOS app and Packet Tunnel extension", _build_macos)
+    signing = p.add_mutually_exclusive_group()
+    signing.add_argument("--team", help="Apple development team ID for VPN-enabled signing")
+    signing.add_argument(
+        "--adhoc", action="store_true", help="build an isolated preview of the desktop UI"
+    )
+    p.add_argument("--configuration", help="xcodebuild configuration")
+    p.add_argument("--run", action="store_true", help="open the built app")
+
+    command("clean", "remove generated artifacts", lambda _: clean.clean())
+    command("app-icon", "render the 1024x1024 app icon (requires Pillow)", _render_app_icon)
 
     return parser
 
@@ -142,19 +171,58 @@ def _print_version() -> None:
     print(f"DEVELOPMENT_TEAM   {team}")
 
 
-def _build_libmihomo(args: argparse.Namespace, *, force_obfuscate: bool | None = None) -> None:
+def _generate_project(args: argparse.Namespace) -> None:
+    extras = args.xcodegen_args
+    if extras[:1] == ["--"]:
+        extras = extras[1:]
+    project.generate(*extras, team=args.team)
+
+
+def _build_libmihomo(args: argparse.Namespace, *, force_obfuscate: bool = False) -> None:
     mihomo.build(
-        target=getattr(args, "target", "all"),
-        obfuscate=force_obfuscate if force_obfuscate is not None else args.obfuscate,
+        target=args.target,
+        obfuscate=True if force_obfuscate else args.obfuscate,
         garble_flags=args.garble_flags,
         gomobile=args.gomobile,
     )
 
 
-def _all(args: argparse.Namespace, *, force_obfuscate: bool | None = None) -> None:
+def _all(args: argparse.Namespace, *, force_obfuscate: bool = False) -> None:
     mihomo.initialize()
     _build_libmihomo(args, force_obfuscate=force_obfuscate)
     project.generate()
+
+
+def _build_device(args: argparse.Namespace) -> None:
+    xcode.build_device(
+        configuration=args.configuration,
+        scheme=args.scheme,
+        destination=args.destination,
+        team=args.team,
+    )
+
+
+def _build_simulator(args: argparse.Namespace) -> None:
+    xcode.build_simulator(
+        configuration=args.configuration,
+        scheme=args.scheme,
+        destination=args.destination,
+    )
+
+
+def _build_macos(args: argparse.Namespace) -> None:
+    if not mihomo.has_macos_slice():
+        mihomo.initialize()
+        mihomo.build()
+    app = xcode.build_macos(
+        configuration=args.configuration, team=args.team, adhoc=args.adhoc
+    )
+    if args.run:
+        xcode.open_macos_app(app)
+
+
+def _render_app_icon(_: argparse.Namespace) -> None:
+    write_app_icon()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -165,62 +233,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     try:
-        match args.command:
-            case "version":
-                _print_version()
-            case "doctor":
-                return doctor.doctor()
-            case "project":
-                extras = list(args.xcodegen_args)
-                if extras[:1] == ["--"]:
-                    extras = extras[1:]
-                project.generate(*extras, team=args.team)
-            case "libmihomo":
-                _build_libmihomo(args)
-            case "libmihomo-obf":
-                _build_libmihomo(args, force_obfuscate=True)
-            case "all":
-                _all(args)
-            case "all-obf":
-                _all(args, force_obfuscate=True)
-            case "mihomo-init":
-                mihomo.initialize()
-            case "mihomo-upgrade":
-                mihomo.upgrade()
-            case "mihomo-checkout":
-                mihomo.checkout(args.ref)
-            case "assets":
-                assets.fetch(args.kind)
-            case "geo-assets":
-                assets.fetch("geo")
-            case "ui-assets":
-                assets.fetch("ui")
-            case "clean-assets":
-                assets.clean()
-            case "build":
-                xcode.build_device(
-                    configuration=args.configuration,
-                    scheme=args.scheme,
-                    destination=args.destination,
-                    team=args.team,
-                )
-            case "sim":
-                xcode.build_simulator(
-                    configuration=args.configuration,
-                    scheme=args.scheme,
-                    destination=args.destination,
-                )
-            case "clean":
-                clean.clean()
-            case "app-icon":
-                write_app_icon()
-            case _:  # pragma: no cover - argparse prevents this
-                parser.error(f"unknown command: {args.command}")
+        return args.handler(args) or 0
     except BuildError as error:
         print(f"error: {error}", file=sys.stderr)
         return error.exit_code
     except KeyboardInterrupt:  # pragma: no cover
         print("\ninterrupted", file=sys.stderr)
         return 130
-
-    return 0

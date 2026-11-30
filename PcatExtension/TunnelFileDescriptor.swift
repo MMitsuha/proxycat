@@ -45,9 +45,8 @@ enum TunnelFileDescriptor {
     }
 
     /// Returns the fd of the utun control socket created by
-    /// `setTunnelNetworkSettings`, or nil if none is found. We manually
-    /// decode `sockaddr_ctl` because `<sys/kern_control.h>` isn't part
-    /// of Swift's Darwin module on iOS.
+    /// `setTunnelNetworkSettings`. The extension may also have other
+    /// kernel-control sockets open on macOS.
     private static func findUtunFD() -> Int32? {
         let kAF_SYSTEM: UInt8 = 32
         let kAF_SYS_CONTROL: UInt16 = 2
@@ -67,6 +66,14 @@ enum TunnelFileDescriptor {
                 raw.load(fromByteOffset: 2, as: UInt16.self)
             }
             if ssSysaddr == kAF_SYS_CONTROL {
+                #if os(macOS)
+                var interfaceName = [CChar](repeating: 0, count: Int(IFNAMSIZ))
+                var interfaceNameLength = socklen_t(interfaceName.count)
+                guard getsockopt(fd, SYSPROTO_CONTROL, UTUN_OPT_IFNAME,
+                                 &interfaceName, &interfaceNameLength) == 0,
+                      interfaceName.starts(with: "utun".utf8.map(CChar.init))
+                else { continue }
+                #endif
                 return fd
             }
         }

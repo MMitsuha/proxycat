@@ -83,10 +83,12 @@ public final class ExtensionEnvironment {
             BundledAssets.installIfNeeded()
         }
 
-        do {
-            try await profile.load()
-        } catch {
-            // Profile load failure is non-fatal; the user can retry from UI.
+        if AppConfiguration.supportsVPN {
+            do {
+                try await profile.load()
+            } catch {
+                // Profile load failure is non-fatal; the user can retry from UI.
+            }
         }
 
         settings.onError = { [weak self] message in
@@ -98,14 +100,14 @@ public final class ExtensionEnvironment {
 
         lifecycle.start()
         settings.start()
-        autoConnect.start()
         traffic.start()
         startMemoryPressureWatch()
 
-        // Sync the manager's on-demand state with whatever the user
-        // last persisted. Covers the case where the user edits settings
-        // while the app was killed.
-        await autoConnect.applyFromStore()
+        if AppConfiguration.supportsVPN {
+            autoConnect.start()
+            // Reconcile on-demand rules with settings saved while the app was closed.
+            await autoConnect.applyFromStore()
+        }
         _ = await assetInstall.value
 
         // Wait for the geo databases above so the bundled default YAML

@@ -6,6 +6,14 @@ public enum AppConfiguration {
     public static let extensionBundleID = "io.proxycat.Pcat.PcatExtension"
     public static let iCloudContainerID = "iCloud.io.proxycat.Pcat"
 
+    public static var supportsVPN: Bool {
+        #if os(macOS)
+        Bundle.main.object(forInfoDictionaryKey: "ProxyCatVPNEnabled") as? String != "NO"
+        #else
+        true
+        #endif
+    }
+
     /// Filename of the Unix-domain command socket placed in the App
     /// Group container. The Network Extension's gRPC command server
     /// listens here; the host app's CommandClient dials it.

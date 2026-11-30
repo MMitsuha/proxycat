@@ -1,7 +1,11 @@
 import Library
-import SafariServices
 import SwiftUI
+#if os(macOS)
+import AppKit
+#else
+import SafariServices
 import UIKit
+#endif
 
 struct WebEditorSettingsView: View {
     @Environment(ExtensionEnvironment.self) private var environment
@@ -10,7 +14,11 @@ struct WebEditorSettingsView: View {
     @State private var portText = ""
     @State private var portError: String?
     @State private var justCopied = false
+    #if os(macOS)
+    @Environment(\.openURL) private var openURL
+    #else
     @State private var showingSafari = false
+    #endif
     @FocusState private var portFieldFocused: Bool
 
     var body: some View {
@@ -44,12 +52,14 @@ struct WebEditorSettingsView: View {
             // the debounce may not have fired yet.
             commitPort(restoreOnFailure: false)
         }
+        #if os(iOS)
         .sheet(isPresented: $showingSafari) {
             if let url = environment.webConfig.localURL ?? environment.webConfig.accessURL {
                 SafariView(url: url)
                     .ignoresSafeArea()
             }
         }
+        #endif
         .alert("Copied", isPresented: $justCopied) {
             Button("OK", role: .cancel) {}
         }
@@ -66,9 +76,17 @@ struct WebEditorSettingsView: View {
             .accessibilityIdentifier("webEditor.enable")
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
+                #if os(macOS)
+                Text("Open a small editor from another device on the same network while ProxyCat is running. The editor requires the access token.")
+                #else
                 Text("Open a small editor from another device on the same network. It is only available while ProxyCat is in the foreground and requires the access token.")
+                #endif
                 Text("Only use the web editor on a trusted local network. It uses unencrypted HTTP; keep the access token private.")
+                #if os(macOS)
+                Text("If the browser cannot connect, allow ProxyCat under System Settings → Privacy & Security → Local Network.")
+                #else
                 Text("If the browser cannot connect, allow Local Network for ProxyCat in iOS Settings → Privacy & Security → Local Network, and make sure both devices are on the same Wi-Fi.")
+                #endif
             }
         }
     }
@@ -148,6 +166,13 @@ struct WebEditorSettingsView: View {
                 }
                 .padding(.vertical, 4)
 
+                #if os(macOS)
+                Button {
+                    openURL(environment.webConfig.localURL ?? accessURL)
+                } label: {
+                    Label("Open in Browser", systemImage: "safari")
+                }
+                #else
                 // Opening the system Safari app backgrounds ProxyCat, which
                 // stops the listener before the page can load. Present the
                 // in-app browser instead; the scene stays active and
@@ -157,6 +182,7 @@ struct WebEditorSettingsView: View {
                 } label: {
                     Label("Open in Safari", systemImage: "safari")
                 }
+                #endif
             }
         }
     }
@@ -165,7 +191,9 @@ struct WebEditorSettingsView: View {
         Section {
             LabeledContent("Port") {
                 TextField("Port", text: $portText)
+                    #if os(iOS)
                     .keyboardType(.numberPad)
+                    #endif
                     .multilineTextAlignment(.trailing)
                     .font(.body.monospacedDigit())
                     .focused($portFieldFocused)
@@ -263,11 +291,17 @@ struct WebEditorSettingsView: View {
     }
 
     private func copy(_ value: String) {
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(value, forType: .string)
+        #else
         UIPasteboard.general.string = value
+        #endif
         justCopied = true
     }
 }
 
+#if os(iOS)
 /// In-app Safari keeps ProxyCat's scene active, unlike opening the Safari
 /// app. Loopback (`127.0.0.1`) URLs need no Local Network permission.
 private struct SafariView: UIViewControllerRepresentable {
@@ -279,3 +313,4 @@ private struct SafariView: UIViewControllerRepresentable {
 
     func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
 }
+#endif

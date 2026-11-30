@@ -25,7 +25,7 @@ public struct ConnectionsView: View {
             }
         }
         .navigationTitle("Connections")
-        .navigationBarTitleDisplayMode(.inline)
+        .proxyCatInlineTitle()
         .background(ProxyCatUI.pageBackground.ignoresSafeArea())
         .task(id: profile.isConnected && scenePhase == .active) {
             if !Task.isCancelled, profile.isConnected, scenePhase == .active {
@@ -78,12 +78,12 @@ public struct ConnectionsView: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
+        .listStyle(.proxyCatGrouped)
         .proxyCatForm()
         .accessibilityIdentifier("connections.list")
-        .searchable(text: $store.searchQuery, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search connections")
+        .searchable(text: $store.searchQuery, placement: .proxyCatSearch, prompt: "Search connections")
         .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .proxyCatTrailing) {
                 Menu {
                     Picker("Sort connections", selection: $store.sortOrder) {
                         ForEach(ConnectionSortOrder.allCases, id: \.self) { order in

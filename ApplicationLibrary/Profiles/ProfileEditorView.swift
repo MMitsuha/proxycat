@@ -1,6 +1,8 @@
 import Library
 import SwiftUI
+#if os(iOS)
 import UIKit
+#endif
 
 /// In-app YAML editor for creating and editing local profiles. The single
 /// Save action validates with mihomo and writes only after parsing succeeds.
@@ -59,7 +61,7 @@ public struct ProfileEditorView: View {
             statusBar
         }
         .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
+        .proxyCatInlineTitle()
         .toolbar { toolbarContent }
         .task { await loadInitial() }
         .errorAlert($saveError, title: "Save failed")
@@ -74,10 +76,12 @@ public struct ProfileEditorView: View {
                 Text("Name")
                     .foregroundStyle(.secondary)
                 TextField("Profile name", text: $name)
+                    #if os(iOS)
                     .multilineTextAlignment(.trailing)
+                    #endif
                     .font(.body.weight(.medium))
                     .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
+                    .proxyCatUncapitalizedInput()
                     .disabled(isWorking)
                     .accessibilityIdentifier("profileEditor.name")
             }
@@ -99,11 +103,6 @@ public struct ProfileEditorView: View {
             Divider()
 
             ZStack(alignment: .topLeading) {
-                // UIKit-backed editor: SwiftUI's `TextEditor` resets its
-                // internal scroll offset whenever the parent view rebuilds,
-                // which happens on every keystroke here (live char/line
-                // counts, validation invalidation). Wrapping `UITextView`
-                // directly keeps the scroll position stable.
                 YAMLCodeEditor(text: $yaml, isEditable: !isLoading && !isWorking)
                     .onChange(of: yaml) { _, _ in
                         invalidateValidation()
@@ -123,7 +122,7 @@ public struct ProfileEditorView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .background(Color(uiColor: .systemBackground))
+            .background(ProxyCatUI.editorBackground)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipShape(RoundedRectangle(cornerRadius: ProxyCatUI.cardCornerRadius, style: .continuous))
@@ -178,6 +177,7 @@ public struct ProfileEditorView: View {
             onCancel: { dismiss() },
             onSave: { Task { await save() } }
         )
+        #if os(iOS)
         ToolbarItemGroup(placement: .keyboard) {
             Button {
                 Task { await save() }
@@ -193,6 +193,7 @@ public struct ProfileEditorView: View {
                 )
             }
         }
+        #endif
     }
 
     // MARK: - Logic

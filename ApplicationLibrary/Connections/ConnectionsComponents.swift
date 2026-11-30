@@ -222,12 +222,12 @@ struct ConnectionDetailSheet: View {
                     }
                 }
             }
-            .listStyle(.insetGrouped)
+            .listStyle(.proxyCatGrouped)
             .proxyCatForm()
             .navigationTitle("Connection")
-            .navigationBarTitleDisplayMode(.inline)
+            .proxyCatInlineTitle()
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .proxyCatTrailing) {
                     Button("Done") { dismiss() }
                 }
             }

@@ -140,7 +140,7 @@ struct MitmRewriteRuleEditor: View {
         }
         .proxyCatForm()
         .navigationTitle("Rewrite Rule")
-        .navigationBarTitleDisplayMode(.inline)
+        .proxyCatInlineTitle()
         .scrollDismissesKeyboard(.interactively)
         .toolbar {
             FormSaveToolbar(
@@ -177,7 +177,7 @@ struct MitmRewriteRuleEditor: View {
         TextField(title, text: text, axis: .vertical)
             .font(.body.monospaced())
             .lineLimit(1...6)
-            .textInputAutocapitalization(.never)
+            .proxyCatUncapitalizedInput()
             .autocorrectionDisabled()
             .accessibilityIdentifier("mitm.rule.\(id)")
         if let error {

@@ -27,7 +27,9 @@ struct MitmProfileConfigView: View {
     @State private var loadError: String?
     @State private var saveError: String?
     @State private var isSaving = false
+    #if os(iOS)
     @State private var editMode: EditMode = .inactive
+    #endif
     @State private var editor: Editor?
     @State private var certificateStatus: MitmCertificateStatus?
     @State private var certificateError: String?
@@ -50,11 +52,13 @@ struct MitmProfileConfigView: View {
                 ProgressView().frame(maxWidth: .infinity)
             }
         }
+        #if os(iOS)
         .environment(\.editMode, $editMode)
+        #endif
         .interactiveDismissDisabled(isSaving)
         .proxyCatForm()
         .navigationTitle("MITM Config")
-        .navigationBarTitleDisplayMode(.inline)
+        .proxyCatInlineTitle()
         .toolbar {
             FormSaveToolbar(
                 isWorking: isSaving,
@@ -191,24 +195,50 @@ struct MitmProfileConfigView: View {
         draft.unrepresentedRules > 0 || draft.rulesReadOnlyReason != nil
     }
 
+    private var isReordering: Bool {
+        #if os(iOS)
+        editMode.isEditing
+        #else
+        false
+        #endif
+    }
+
     private var rulesSection: some View {
         Section {
             ForEach(Array(draft.rules.enumerated()), id: \.element.id) { index, rule in
                 Button {
-                    if !editMode.isEditing { editor = .rule(rule) }
+                    if !isReordering { editor = .rule(rule) }
                 } label: {
                     MitmRewriteRuleRow(position: index + 1, rule: rule)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("mitm.rule.\(index + 1)")
                 .disabled(rulesReadOnly)
+                #if os(macOS)
+                .contextMenu {
+                    Button("Move Up") {
+                        moveRules(from: IndexSet(integer: index), to: index - 1)
+                    }
+                    .disabled(index == 0)
+                    Button("Move Down") {
+                        moveRules(from: IndexSet(integer: index), to: index + 2)
+                    }
+                    .disabled(index + 1 == draft.rules.count)
+                    Button("Delete", role: .destructive) {
+                        deleteRules(at: IndexSet(integer: index))
+                    }
+                }
+                #else
                 .moveDisabled(rulesReadOnly)
                 .deleteDisabled(rulesReadOnly)
+                #endif
             }
+            #if os(iOS)
             .onMove(perform: moveRules)
             .onDelete(perform: deleteRules)
+            #endif
 
-            if !rulesReadOnly, !editMode.isEditing {
+            if !rulesReadOnly, !isReordering {
                 Button {
                     editor = .rule(MitmRewriteRule())
                 } label: {
@@ -220,6 +250,7 @@ struct MitmProfileConfigView: View {
             HStack {
                 Text("Rewrite Rules")
                 Spacer()
+                #if os(iOS)
                 if draft.rules.count > 1, !rulesReadOnly {
                     Button {
                         withAnimation { editMode = editMode.isEditing ? .inactive : .active }
@@ -229,6 +260,7 @@ struct MitmProfileConfigView: View {
                     .textCase(nil)
                     .accessibilityIdentifier("mitm.reorder")
                 }
+                #endif
             }
         } footer: {
             if rulesReadOnly {
@@ -250,7 +282,9 @@ struct MitmProfileConfigView: View {
 
     private func deleteRules(at offsets: IndexSet) {
         draft.rules.remove(atOffsets: offsets)
+        #if os(iOS)
         if draft.rules.count < 2 { editMode = .inactive }
+        #endif
     }
 
     private var missingEnabledPort: Bool { draft.isEnabled && draft.ports.isEmpty }
@@ -346,7 +380,7 @@ private struct MitmScopeEditor: View {
                 TextEditor(text: $input)
                     .font(.body.monospaced())
                     .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
+                    .proxyCatUncapitalizedInput()
                     .frame(minHeight: 120)
                     .accessibilityLabel(Text(field.title))
                     .accessibilityIdentifier("mitm.scope.input")
@@ -365,7 +399,7 @@ private struct MitmScopeEditor: View {
         }
         .proxyCatForm()
         .navigationTitle(field.title)
-        .navigationBarTitleDisplayMode(.inline)
+        .proxyCatInlineTitle()
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button("Cancel") { dismiss() }

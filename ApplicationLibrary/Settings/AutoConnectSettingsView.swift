@@ -24,7 +24,9 @@ public struct AutoConnectSettingsView: View {
             masterSection
             if store.autoConnect.enabled {
                 ssidSection
+                #if os(iOS)
                 cellularSection
+                #endif
                 fallbackSection
             }
             footerSection
@@ -33,7 +35,7 @@ public struct AutoConnectSettingsView: View {
         .navigationTitle("Auto Connect")
         .alert("Add SSID", isPresented: $showAddSSID) {
             TextField("Network name", text: $newSSIDText)
-                .textInputAutocapitalization(.never)
+                .proxyCatUncapitalizedInput()
                 .autocorrectionDisabled()
             Button("Add") { commitNewSSID() }
             Button("Cancel", role: .cancel) { resetSSIDInput() }
@@ -41,7 +43,11 @@ public struct AutoConnectSettingsView: View {
             if let addSSIDError {
                 Text(addSSIDError)
             } else {
+                #if os(macOS)
+                Text("Enter the exact Wi-Fi name. SSIDs are case-sensitive.")
+                #else
                 Text("Enter the exact Wi-Fi name. iOS matches case-sensitively.")
+                #endif
             }
         }
         .alert(
@@ -129,7 +135,11 @@ public struct AutoConnectSettingsView: View {
         } header: {
             Text("Wi-Fi SSIDs")
         } footer: {
+            #if os(macOS)
+            Text("The first matching Wi-Fi rule wins. Other networks use the Default action below.")
+            #else
             Text("iOS evaluates SSIDs case-sensitively. The first matching rule wins; networks not listed fall through to the Default action below.")
+            #endif
         }
     }
 
@@ -157,7 +167,11 @@ public struct AutoConnectSettingsView: View {
         Section {
             EmptyView()
         } footer: {
+            #if os(macOS)
+            Text("Click Connect on the Dashboard once to install the VPN configuration before using Auto Connect.")
+            #else
             Text("iOS only auto-connects after you have tapped Connect on the Dashboard at least once on this device.")
+            #endif
         }
     }
 

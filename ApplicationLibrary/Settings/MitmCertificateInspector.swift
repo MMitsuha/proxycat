@@ -47,7 +47,11 @@ struct MitmCertificateStatus: Equatable, Sendable {
         case .missing:
             return "Create and install the local root CA before using MITM HTTPS rewriting."
         case .notTrusted:
+            #if os(macOS)
+            return "Import the certificate into your login keychain using Keychain Access, then set its trust for Secure Sockets Layer (SSL)."
+            #else
             return "After opening the certificate, install the downloaded profile in iOS Settings > General > VPN & Device Management, then enable full trust in Settings > General > About > Certificate Trust Settings."
+            #endif
         case .trusted:
             return "The local MITM root CA is trusted by iOS. HTTPS rewriting can work for profiles that enable MITM."
         case .invalid:

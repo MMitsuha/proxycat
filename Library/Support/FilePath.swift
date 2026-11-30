@@ -15,15 +15,22 @@ public enum FilePath {
     // accompanying warning fire exactly once per process regardless of
     // how many threads first touch sharedDirectory simultaneously.
     private static let resolvedShared: URL = {
-        if let url = FileManager.default.containerURL(
+        if AppConfiguration.supportsVPN, let url = FileManager.default.containerURL(
             forSecurityApplicationGroupIdentifier: AppConfiguration.appGroupID
         ) {
             return url
         }
+        #if os(macOS)
+        logger.warning("App group container unavailable for \(AppConfiguration.appGroupID); using local Application Support")
+        let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        let url = root.appendingPathComponent("ProxyCat", isDirectory: true)
+        #else
         logger.warning("App group container unavailable for \(AppConfiguration.appGroupID); falling back to per-process Documents - IPC across host/extension will not work in this build")
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSTemporaryDirectory())
         let url = docs.appendingPathComponent("FallbackAppGroup", isDirectory: true)
+        #endif
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }()

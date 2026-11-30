@@ -45,7 +45,7 @@ public struct SavedLogsView: View {
         }
         .navigationTitle("Saved Logs")
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .proxyCatTrailing) {
                 Menu {
                     Button {
                         Task { await model.reload() }
@@ -183,12 +183,12 @@ private struct SavedLogFileView: View {
         // so the navigation doesn't feel like it's "renaming" the
         // entry between screens.
         .navigationTitle(Text(entry.startedAt, format: SavedLogsView.titleDateFormat))
-        .navigationBarTitleDisplayMode(.inline)
+        .proxyCatInlineTitle()
         .task(id: entry.id) {
             await model.load(path: entry.url.path)
         }
         .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .proxyCatTrailing) {
                 ShareLink(item: entry.url) {
                     Image(systemName: "square.and.arrow.up")
                 }

@@ -1,5 +1,9 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#else
 import UIKit
+#endif
 
 /// Shared visual tokens and building blocks for every ApplicationLibrary screen.
 enum ProxyCatUI {
@@ -11,8 +15,15 @@ enum ProxyCatUI {
     static let cardCornerRadius: CGFloat = 14
     static let iconTileSize: CGFloat = 30
 
+    #if os(macOS)
+    static let pageBackground = Color(nsColor: .windowBackgroundColor)
+    static let cardBackground = Color(nsColor: .controlBackgroundColor)
+    static let editorBackground = Color(nsColor: .textBackgroundColor)
+    #else
+    static let editorBackground = Color(uiColor: .systemBackground)
     static let pageBackground = Color(uiColor: .systemGroupedBackground)
     static let cardBackground = Color(uiColor: .secondarySystemGroupedBackground)
+    #endif
 }
 
 // MARK: - Page and card containers
@@ -50,10 +61,70 @@ extension View {
 
     /// Keep native Forms but match the app's grouped page background.
     func proxyCatForm() -> some View {
+        #if os(macOS)
+        formStyle(.grouped)
+        #else
         scrollContentBackground(.hidden)
             .background(ProxyCatUI.pageBackground.ignoresSafeArea())
+        #endif
+    }
+
+    @ViewBuilder
+    func proxyCatInlineTitle() -> some View {
+        #if os(iOS)
+        navigationBarTitleDisplayMode(.inline)
+        #else
+        self
+        #endif
+    }
+
+    @ViewBuilder
+    func proxyCatUncapitalizedInput() -> some View {
+        #if os(iOS)
+        textInputAutocapitalization(.never)
+        #else
+        self
+        #endif
     }
 }
+
+extension ToolbarItemPlacement {
+    static var proxyCatLeading: Self {
+        #if os(macOS)
+        .cancellationAction
+        #else
+        .topBarLeading
+        #endif
+    }
+
+    static var proxyCatTrailing: Self {
+        #if os(macOS)
+        .primaryAction
+        #else
+        .topBarTrailing
+        #endif
+    }
+}
+
+extension SearchFieldPlacement {
+    static var proxyCatSearch: Self {
+        #if os(macOS)
+        .toolbar
+        #else
+        .navigationBarDrawer(displayMode: .always)
+        #endif
+    }
+}
+
+#if os(macOS)
+extension ListStyle where Self == InsetListStyle {
+    static var proxyCatGrouped: Self { .inset }
+}
+#else
+extension ListStyle where Self == InsetGroupedListStyle {
+    static var proxyCatGrouped: Self { .insetGrouped }
+}
+#endif
 
 // MARK: - Rows and icons
 
