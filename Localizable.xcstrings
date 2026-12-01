@@ -2202,6 +2202,28 @@
         }
       }
     },
+    "Copy a node’s share link, then use Paste in Add Node to fill in its connection details." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ノードの共有リンクをコピーし、「ノードを追加」でペーストすると、接続情報が自動で入力されます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скопируйте ссылку на узел и нажмите «Вставить» в окне «Добавить узел», чтобы заполнить параметры подключения."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制节点分享链接，在「添加节点」里点「粘贴」，即可自动填入连接参数。"
+          }
+        }
+      }
+    },
     "Copy All" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9203,6 +9225,72 @@
         }
       }
     },
+    "To connect directly to a domain and its subdomains, add a DOMAIN-SUFFIX rule above MATCH in your rules list." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "特定のドメインとそのサブドメインに直接接続するには、rules リストの MATCH より前にこの DOMAIN-SUFFIX ルールを追加します。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чтобы подключаться к домену и его поддоменам напрямую, добавьте это правило DOMAIN-SUFFIX перед MATCH в списке rules."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要让某个域名及其子域名直连，把这条 DOMAIN-SUFFIX 规则放在 rules 列表的 MATCH 之前。"
+          }
+        }
+      }
+    },
+    "To see why a site used a particular proxy, open its connection in Connections and check the matched rule and proxy chain." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サイトの通信に特定のプロキシが選ばれた理由を調べるには、「接続」で該当する接続を開き、適用されたルールとプロキシチェーンを確認します。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чтобы узнать, почему для сайта выбран конкретный прокси, откройте его соединение в разделе «Соединения» и проверьте сработавшее правило и цепочку прокси."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "想知道某个网站为什么走了这个代理？在「连接」里打开对应连接，即可查看命中的规则和代理链路。"
+          }
+        }
+      }
+    },
+    "To update a subscription manually, turn off Automatic Updates in its profile menu and choose Update Now when you need it." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "特定のサブスクリプションを手動で更新するには、プロファイルのメニューで「自動更新」をオフにし、必要なときに「今すぐ更新」を選びます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чтобы обновлять подписку вручную, отключите «Автообновление» в меню её профиля. Когда понадобится обновление, выберите «Обновить сейчас»."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "想手动更新某个订阅？在它的配置菜单中关闭「自动更新」，需要时再选「立即更新」。"
+          }
+        }
+      }
+    },
     "Today" : {
       "comment" : "Statistics row label for the current day.",
       "extractionState" : "manual",
@@ -9535,6 +9623,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "更新代理提供者"
+          }
+        }
+      }
+    },
+    "Updating a subscription replaces its saved YAML. To keep a copy of your edits, choose Share in the profile menu before updating." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サブスクリプションを更新すると、保存済みの YAML が置き換わります。編集内容を残すには、更新前にプロファイルのメニューで「共有」を選び、コピーを保存します。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "При обновлении подписки сохранённый YAML заменяется. Чтобы сохранить копию своих правок, перед обновлением выберите «Поделиться» в меню профиля."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "订阅更新会替换已保存的 YAML。想保留手动修改的内容，可以先在配置菜单中选「分享」，导出一份副本。"
           }
         }
       }

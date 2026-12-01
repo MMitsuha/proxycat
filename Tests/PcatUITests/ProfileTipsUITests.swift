@@ -45,15 +45,21 @@ final class ProfileTipsUITests: XCTestCase {
     private func assertTipIsVisible(in app: XCUIApplication) {
         XCTAssertTrue(app.staticTexts["提示"].waitForExistence(timeout: 5))
 
+        let message = app.staticTexts["profiles.tip.message"]
+        XCTAssertTrue(message.exists)
+        XCTAssertFalse(message.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
         let firstLine: String
         let secondLine: String
-        if app.staticTexts["可以添加以下规则让推送服务也走代理："].exists {
+        switch message.label {
+        case "可以添加以下规则让推送服务也走代理：":
             firstLine = "- DOMAIN-SUFFIX,push.apple.com,PROXY"
             secondLine = "- DOMAIN-SUFFIX,akadns.net,PROXY"
-        } else {
-            XCTAssertTrue(app.staticTexts["在 YAML 配置顶层添加以下选项，即可用低内存加载器读取 DAT 格式的 GeoIP 数据。"].exists)
+        case "在 YAML 配置顶层添加以下选项，即可用低内存加载器读取 DAT 格式的 GeoIP 数据。":
             firstLine = "geodata-mode: true"
             secondLine = "geodata-loader: memconservative"
+        default:
+            return
         }
 
         let yaml = app.staticTexts.matching(

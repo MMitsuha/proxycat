@@ -21,6 +21,22 @@ struct ProfileTip: Sendable {
                 geodata-loader: memconservative
                 """
         ),
+        ProfileTip(
+            message: "To connect directly to a domain and its subdomains, add a DOMAIN-SUFFIX rule above MATCH in your rules list.",
+            yaml: "- DOMAIN-SUFFIX,example.com,DIRECT"
+        ),
+        ProfileTip(
+            message: "Copy a node’s share link, then use Paste in Add Node to fill in its connection details."
+        ),
+        ProfileTip(
+            message: "To update a subscription manually, turn off Automatic Updates in its profile menu and choose Update Now when you need it."
+        ),
+        ProfileTip(
+            message: "Updating a subscription replaces its saved YAML. To keep a copy of your edits, choose Share in the profile menu before updating."
+        ),
+        ProfileTip(
+            message: "To see why a site used a particular proxy, open its connection in Connections and check the matched rule and proxy chain."
+        ),
     ]
 }
 
@@ -39,6 +55,7 @@ struct ProfileTipRow: View {
             Text(tip.message)
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("profiles.tip.message")
 
             if let yaml = tip.yaml {
                 Text(verbatim: yaml)
