@@ -37,6 +37,42 @@ struct ProfileTip: Sendable {
         ProfileTip(
             message: "To see why a site used a particular proxy, open its connection in Connections and check the matched rule and proxy chain."
         ),
+        ProfileTip(
+            message: "In Add Node, use Add to Group to put the new node in an existing proxy group when you save."
+        ),
+        ProfileTip(
+            message: "To find a faster node, run the stopwatch test in Proxies, then set Sort nodes to Lowest latency first."
+        ),
+        ProfileTip(
+            message: "In Proxies, switch to Providers and choose Update all providers from the … menu to refresh their node lists together."
+        ),
+        ProfileTip(
+            message: "In the Dashboard’s Latency Test, the dots show up to 12 recent results for each site. The newest result is on the right."
+        ),
+        ProfileTip(
+            message: "After connecting the VPN once, use Auto Connect in Settings to choose when the VPN connects or disconnects based on the Wi-Fi network name."
+        ),
+        ProfileTip(
+            message: "To review an earlier VPN session, open Logs and use the archive box button to find Saved Logs."
+        ),
+        ProfileTip(
+            message: "Already have YAML text? Open the + menu in Profiles, choose New / Paste YAML, then enter a name and paste the text. Saving validates it with mihomo."
+        ),
+        ProfileTip(
+            message: "Search Connections by domain or proxy name. To end just one active connection, open its details and choose Close connection."
+        ),
+        ProfileTip(
+            message: "To keep existing connections open when switching nodes, turn off Close connections on switch in the … menu on the Groups tab in Proxies."
+        ),
+        ProfileTip(
+            message: "Use the pause button in Logs to freeze the live list while you read. Press it again to return to live updates."
+        ),
+        ProfileTip(
+            message: "To copy matching log lines, search or filter by level in Logs, then choose Copy All from the … menu."
+        ),
+        ProfileTip(
+            message: "Open Statistics to compare daily uploads and downloads over the last 7, 14, or 30 days."
+        ),
     ]
 }
 

@@ -764,6 +764,28 @@
         }
       }
     },
+    "After connecting the VPN once, use Auto Connect in Settings to choose when the VPN connects or disconnects based on the Wi-Fi network name." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VPN に一度接続したら、設定の「自動接続」で Wi-Fi のネットワーク名ごとに VPN の接続や切断を指定できます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "После первого подключения к VPN откройте «Автоподключение» в настройках, чтобы задать правила подключения и отключения VPN по имени сети Wi-Fi."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "首次连接 VPN 后，可在设置的「自动连接」中按 Wi-Fi 名称指定何时连接或断开 VPN。"
+          }
+        }
+      }
+    },
     "After opening the certificate, install the downloaded profile in iOS Settings > General > VPN & Device Management, then enable full trust in Settings > General > About > Certificate Trust Settings." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -817,6 +839,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在设置中开启自动更新后，此配置也会自动更新。更新会替换已保存的 YAML。"
+          }
+        }
+      }
+    },
+    "Already have YAML text? Open the + menu in Profiles, choose New / Paste YAML, then enter a name and paste the text. Saving validates it with mihomo." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すでに YAML のテキストがある場合は、プロファイルの「+」メニューで「新規 / YAML を貼り付け」を選びます。名前を入力して内容を貼り付けると、保存時に mihomo が検証します。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Если у вас уже есть текст YAML, откройте меню «+» на странице «Профили» и выберите «Создать / вставить YAML». Введите имя и вставьте текст. При сохранении mihomo проверит конфигурацию."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手头已有 YAML 文本？在配置页的「+」菜单选「新建或粘贴 YAML」，填入名称并粘贴内容。保存时会用 mihomo 校验。"
           }
         }
       }
@@ -4200,6 +4244,72 @@
         }
       }
     },
+    "In Add Node, use Add to Group to put the new node in an existing proxy group when you save." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「ノードを追加」の「追加先グループ」で既存のグループを選ぶと、保存時に新しいノードがそのグループに追加されます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В окне «Добавить узел» выберите существующую группу в поле «Добавить в группу». При сохранении новый узел будет добавлен в эту группу."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加节点时，可通过「加入代理组」选择已有分组，保存时会把新节点一并加入该组。"
+          }
+        }
+      }
+    },
+    "In Proxies, switch to Providers and choose Update all providers from the … menu to refresh their node lists together." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「プロキシ」で「プロバイダー」に切り替え、「…」メニューから「すべてのプロバイダーを更新」を選ぶと、ノード一覧をまとめて更新できます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В разделе «Прокси» перейдите на вкладку «Провайдеры» и в меню «…» выберите «Обновить всех провайдеров», чтобы обновить их списки узлов за один раз."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在「代理」页切到「提供者」，从「…」菜单选择「更新所有提供者」，即可批量刷新节点列表。"
+          }
+        }
+      }
+    },
+    "In the Dashboard’s Latency Test, the dots show up to 12 recent results for each site. The newest result is on the right." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ダッシュボードの「遅延テスト」では、各サイトの直近最大12回の測定結果が点で表示されます。右端が最新の結果です。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В разделе «Проверка задержки» на панели точки показывают до 12 последних результатов для каждого сайта. Самый свежий результат расположен справа."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仪表盘「延迟测试」的小圆点显示每个网站最近最多 12 次的测试结果，最右边是最新一次。"
+          }
+        }
+      }
+    },
     "Info" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6149,6 +6259,28 @@
         }
       }
     },
+    "Open Statistics to compare daily uploads and downloads over the last 7, 14, or 30 days." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「統計」を開くと、過去7日間、14日間、30日間の日別アップロード量とダウンロード量を比較できます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Откройте раздел «Статистика», чтобы сравнить объёмы исходящего и входящего трафика по дням за последние 7, 14 или 30 дней."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开「统计」，即可按最近 7 天、14 天或 30 天查看每天的上传和下载流量。"
+          }
+        }
+      }
+    },
     "Open Web UI" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8018,6 +8150,28 @@
         }
       }
     },
+    "Search Connections by domain or proxy name. To end just one active connection, open its details and choose Close connection." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「接続」ではドメイン名やプロキシ名で検索できます。特定の接続を切断するには、詳細を開いて「接続を閉じる」を選びます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В разделе «Соединения» можно искать по домену или имени прокси. Чтобы завершить одно соединение, откройте его подробности и выберите «Закрыть соединение»."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在「连接」中可按域名或代理名称搜索。要断开某一条连接，打开它的详情并选择「关闭连接」。"
+          }
+        }
+      }
+    },
     "Search logs" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9247,6 +9401,94 @@
         }
       }
     },
+    "To copy matching log lines, search or filter by level in Logs, then choose Copy All from the … menu." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該当するログ行をコピーするには、「ログ」で検索またはレベルで絞り込み、「…」メニューから「すべてコピー」を選びます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чтобы скопировать нужные строки, воспользуйтесь поиском или фильтром по уровню в разделе «Журналы», а затем выберите «Копировать все» в меню «…»."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "想复制符合条件的日志？在「日志」中搜索或按级别筛选，再从「…」菜单选择「全部复制」。"
+          }
+        }
+      }
+    },
+    "To find a faster node, run the stopwatch test in Proxies, then set Sort nodes to Lowest latency first." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "遅延の小さいノードを探すには、「プロキシ」のストップウォッチボタンで測定し、「ノードの並び順」を「遅延が小さい順」に設定します。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чтобы найти узел с меньшей задержкой, запустите проверку кнопкой с секундомером в разделе «Прокси», затем выберите «Сначала низкая задержка» в меню «Сортировка узлов»."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "想找延迟较低的节点？在「代理」页用秒表按钮测速，再将「节点排序」设为「延迟从低到高」。"
+          }
+        }
+      }
+    },
+    "To keep existing connections open when switching nodes, turn off Close connections on switch in the … menu on the Groups tab in Proxies." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ノードを切り替えても既存の接続を維持するには、「プロキシ」の「グループ」タブで「…」メニューを開き、「切り替え時に既存の接続を切断」をオフにします。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чтобы сохранить текущие соединения при смене узла, откройте меню «…» на вкладке «Группы» в разделе «Прокси» и выключите «Закрывать соединения при переключении»."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "希望切换节点时保留现有连接？在「代理」的「代理组」标签页打开「…」菜单，关闭「切换节点时关闭现有连接」。"
+          }
+        }
+      }
+    },
+    "To review an earlier VPN session, open Logs and use the archive box button to find Saved Logs." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以前の VPN セッションを確認するには、「ログ」のツールバーにあるアーカイブボタンから「保存済みログ」を開きます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чтобы просмотреть журналы прошлых сеансов VPN, откройте раздел «Журналы» и нажмите кнопку с архивной коробкой, чтобы перейти к «Сохранённым журналам»."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "想查看之前的 VPN 会话？打开「日志」，点工具栏的归档盒图标进入「已保存日志」。"
+          }
+        }
+      }
+    },
     "To see why a site used a particular proxy, open its connection in Connections and check the matched rule and proxy chain." : {
       "localizations" : {
         "ja" : {
@@ -9851,6 +10093,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "使用 mihomo domain-list 语法，例如 +.example.com 或 domain.com。"
+          }
+        }
+      }
+    },
+    "Use the pause button in Logs to freeze the live list while you read. Press it again to return to live updates." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「ログ」の一時停止ボタンを押すと、一覧の更新を止めて内容を確認できます。もう一度押すとリアルタイム更新に戻ります。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нажмите кнопку паузы в разделе «Журналы», чтобы остановить обновление списка и прочитать записи. Нажмите её ещё раз, чтобы возобновить обновление."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在「日志」页点暂停按钮，可固定当前列表，方便逐行查看。再点一次即可恢复实时更新。"
           }
         }
       }
