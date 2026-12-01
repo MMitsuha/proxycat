@@ -58,6 +58,21 @@ public struct SettingsView: View {
             }
 
             Section {
+                Toggle(isOn: $hostSettings.automaticallyUpdatesProfiles) {
+                    settingsRowLabel(
+                        title: "Automatic Updates",
+                        systemImage: "arrow.clockwise.circle",
+                        tint: .blue
+                    )
+                }
+                .accessibilityIdentifier("settings.automaticProfileUpdates")
+            } header: {
+                Text("Profiles")
+            } footer: {
+                Text("While ProxyCat is in the foreground, eligible URL profiles update 24 hours or more after they were last saved.")
+            }
+
+            Section {
                 Toggle(isOn: $settings.disableExternalController) {
                     settingsRowLabel(
                         title: "Disable Web Controller",

@@ -8,6 +8,7 @@ public struct MainView: View {
     @State private var environment: ExtensionEnvironment
     @State private var selection: Tab = .dashboard
     @State private var importError: String?
+    @State private var isBootstrapped = false
     @Environment(\.scenePhase) private var scenePhase
 
     public init(environment: ExtensionEnvironment = ExtensionEnvironment()) {
@@ -30,6 +31,11 @@ public struct MainView: View {
                 #if os(iOS)
                 UIApplication.shared.isIdleTimerDisabled = environment.webConfig.state.isRunning
                 #endif
+                isBootstrapped = true
+            }
+            .task(id: shouldAutomaticallyUpdateProfiles) {
+                guard shouldAutomaticallyUpdateProfiles else { return }
+                await ProfileStore.shared.runAutomaticUpdates()
             }
             #if os(iOS)
             .onChange(of: environment.webConfig.state) { _, state in
@@ -52,6 +58,10 @@ public struct MainView: View {
             }
             .errorAlert($importError, title: "Import failed", hapticFeedback: true)
             .errorAlert($bindableEnvironment.reloadError, title: "Reload failed")
+    }
+
+    private var shouldAutomaticallyUpdateProfiles: Bool {
+        isBootstrapped && scenePhase == .active && HostSettingsStore.shared.automaticallyUpdatesProfiles
     }
 
     private var content: some View {

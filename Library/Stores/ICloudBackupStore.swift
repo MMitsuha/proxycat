@@ -306,9 +306,6 @@ public final class ICloudBackupStore {
     private func currentContent() async throws -> ICloudBackupContent {
         let profiles = ProfileStore.shared.profiles
         let entries = try await Self.profileEntries(from: profiles)
-        // The web editor is a device-local security surface: never
-        // restore an open LAN port from cloud data, and keep toggling it
-        // from perturbing the backup checksum.
         let hostSettings = HostSettingsStore.shared.snapshot.backupCopy
         return ICloudBackupContent(
             runtimeSettings: RuntimeSettings.shared.snapshot,
@@ -335,6 +332,7 @@ public final class ICloudBackupStore {
         try RuntimeSettings.shared.replace(with: runtimeSettings)
         var hostSettings = snapshot.content.hostSettings
         hostSettings.webEditor = HostSettingsStore.shared.webEditor
+        hostSettings.automaticallyUpdatesProfiles = HostSettingsStore.shared.automaticallyUpdatesProfiles
         HostSettingsStore.shared.replace(with: hostSettings)
     }
 

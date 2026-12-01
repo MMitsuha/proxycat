@@ -20,6 +20,8 @@ public final class ProfileStore {
     public static let activeContentDidChange = Notification.Name("io.proxycat.ProfileStore.activeContentDidChange")
     public static let catalogDidChange = Notification.Name("io.proxycat.ProfileStore.catalogDidChange")
 
+    private static let automaticUpdateInterval: TimeInterval = 24 * 60 * 60
+
     public private(set) var profiles: [Profile] = []
     /// Mirror of `runtime.activeProfileID`. Read-only
     /// from outside; mutate exclusively through `setActive` / `delete`
@@ -152,6 +154,7 @@ public final class ProfileStore {
         let destination = directory.appendingPathComponent(profile.fileName)
         var item = StagedItem()
         let staging = item.url
+        defer { item.cleanUp() }
         let changed = try await Task.detached(priority: .userInitiated) {
             if let expectedYAML, try !Data(contentsOf: destination).elementsEqual(expectedYAML.utf8) {
                 throw ProfileError.contentChanged
@@ -162,7 +165,7 @@ public final class ProfileStore {
             try Data(yaml.content.utf8).write(to: staging, options: .atomic)
             return true
         }.value
-        defer { item.cleanUp() }
+        try Task.checkCancellation()
         let index = try currentIndex(for: profile, generation: generation)
         guard profiles[index] == before else {
             if expectedYAML != nil { throw ProfileError.contentChanged }
@@ -220,13 +223,16 @@ public final class ProfileStore {
     }
 
     @discardableResult
-    public func importYAML(_ validatedYAML: ValidatedProfileYAML, name: String, remoteURL: URL? = nil) async throws -> Profile {
+    public func importYAML(
+        _ validatedYAML: ValidatedProfileYAML, name: String, remoteURL: URL? = nil, automaticallyUpdates: Bool = true
+    ) async throws -> Profile {
         try checkWritable()
         let generation = restoreGeneration
         let id = UUID()
         let profile = Profile(
             id: id, name: name, fileName: id.uuidString + ".yaml", remoteURL: remoteURL,
-            lastUpdated: remoteURL != nil ? .now : nil
+            lastUpdated: remoteURL != nil ? .now : nil,
+            automaticallyUpdates: automaticallyUpdates
         )
         var item = StagedItem()
         let staging = item.url
@@ -249,11 +255,11 @@ public final class ProfileStore {
     /// The validated token is passed directly into `importYAML` so the same
     /// fetched YAML is never parsed twice before being written.
     @discardableResult
-    public func importRemote(from url: URL, name: String) async throws -> Profile {
+    public func importRemote(from url: URL, name: String, automaticallyUpdates: Bool = true) async throws -> Profile {
         let generation = restoreGeneration
         let validated = try await Self.fetchAndValidateRemote(url)
         guard generation == restoreGeneration else { throw CancellationError() }
-        return try await importYAML(validated, name: name, remoteURL: url)
+        return try await importYAML(validated, name: name, remoteURL: url, automaticallyUpdates: automaticallyUpdates)
     }
 
     /// Imports a YAML profile from a file URL, handling iOS security-scoped
@@ -280,13 +286,55 @@ public final class ProfileStore {
     /// Records each successful refresh and reloads the active profile only
     /// when its downloaded content differs from the file on disk.
     public func refreshRemote(_ profile: Profile) async throws {
+        try Task.checkCancellation()
         guard let url = profile.remoteURL else { throw ProfileError.notRemote }
         let generation = restoreGeneration
         let before = try profiles[currentIndex(for: profile, generation: generation)]
         let validated = try await Self.fetchAndValidateRemote(url)
+        try Task.checkCancellation()
         let index = try currentIndex(for: profile, generation: generation)
         guard profiles[index] == before else { throw CancellationError() }
         try await saveContent(validated, of: profile, name: nil, generation: generation, skipUnchanged: true)
+    }
+
+    public func setAutomaticUpdates(_ enabled: Bool, for profile: Profile) throws {
+        let index = try currentIndex(for: profile, generation: restoreGeneration)
+        guard profiles[index].remoteURL != nil else { throw ProfileError.notRemote }
+        guard profiles[index].automaticallyUpdates != enabled else { return }
+        var updated = profiles
+        updated[index].automaticallyUpdates = enabled
+        try JSONFileStore.save(updated, to: indexURL.path)
+        publish(updated, active: activeProfileID)
+    }
+
+    /// The host runs this task while its main scene is active and automatic
+    /// updates are enabled. Foregrounding triggers a check immediately.
+    public func runAutomaticUpdates() async {
+        while !Task.isCancelled {
+            await refreshDueRemoteProfiles()
+            try? await Task.sleep(for: .seconds(15 * 60))
+        }
+    }
+
+    func refreshDueRemoteProfiles(at now: Date = .now) async {
+        let dueBefore = now.addingTimeInterval(-Self.automaticUpdateInterval)
+        let due = profiles.filter {
+            $0.remoteURL != nil && $0.automaticallyUpdates && ($0.lastUpdated ?? .distantPast) <= dueBefore
+        }
+        for profile in due {
+            guard !Task.isCancelled else { return }
+            // A profile may have been edited, refreshed, or disabled during a previous download.
+            guard profiles.contains(profile) else { continue }
+            do {
+                try await refreshRemote(profile)
+            } catch is CancellationError {
+                continue
+            } catch {
+                if Task.isCancelled { return }
+                // A subscription URL can contain credentials, including in a network error.
+                logger.warning("Automatic update failed for profile \(profile.id.uuidString)")
+            }
+        }
     }
 
     private func currentIndex(for profile: Profile, generation: Int) throws -> Int {

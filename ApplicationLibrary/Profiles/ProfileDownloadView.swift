@@ -11,6 +11,7 @@ public struct ProfileDownloadView: View {
     @State private var urlText: String = ""
     @State private var name: String = ""
     @State private var nameEdited: Bool = false
+    @State private var automaticallyUpdates = true
     @State private var isSaving: Bool = false
     @State private var saveError: String?
 
@@ -53,6 +54,14 @@ public struct ProfileDownloadView: View {
             } footer: {
                 Text("Save downloads the profile, validates it with mihomo, then adds it. Nothing is written if validation fails.")
             }
+
+            Section {
+                Toggle("Automatic Updates", isOn: $automaticallyUpdates)
+                    .disabled(isSaving)
+                    .accessibilityIdentifier("profile.download.automaticUpdates")
+            } footer: {
+                Text("Allow this profile to update automatically when enabled in Settings. Updates replace the saved YAML.")
+            }
         }
         .proxyCatForm()
         .navigationTitle("Download Profile")
@@ -88,7 +97,7 @@ public struct ProfileDownloadView: View {
         isSaving = true
         defer { isSaving = false }
         do {
-            try await store.importRemote(from: url, name: finalName)
+            try await store.importRemote(from: url, name: finalName, automaticallyUpdates: automaticallyUpdates)
             HapticFeedback.success.play()
             dismiss()
         } catch {

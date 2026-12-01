@@ -12,6 +12,70 @@ import Testing
         root.appendingPathComponent("Profiles").appendingPathComponent(profile.fileName)
     }
 
+    @Test func legacySettingsLeaveAutomaticUpdatesOff() throws {
+        let legacy = Data("""
+        {"autoConnect":{"enabled":true,"ssidRules":[],"cellular":1,"fallback":0},"logRetention":50}
+        """.utf8)
+        var settings = try JSONDecoder().decode(HostSettings.self, from: legacy)
+        #expect(!settings.automaticallyUpdatesProfiles)
+        #expect(settings.logRetention == .last50)
+
+        settings.automaticallyUpdatesProfiles = true
+        let saved = try JSONEncoder().encode(settings)
+        #expect(try JSONDecoder().decode(HostSettings.self, from: saved).automaticallyUpdatesProfiles)
+        #expect(!settings.backupCopy.automaticallyUpdatesProfiles)
+    }
+
+    @MainActor @Test func automaticUpdateChoicePersistsAndStillAllowsManualUpdates() async throws {
+        URLProtocol.registerClass(SubscriptionProtocol.self)
+        defer { URLProtocol.unregisterClass(SubscriptionProtocol.self) }
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = makeStore()
+        let url = try #require(URL(string: "https://refresh-test.invalid/subscription"))
+        let profile = try await store.importRemote(from: url, name: "Subscription", automaticallyUpdates: false)
+        store.reload()
+        #expect(store.active?.automaticallyUpdates == false)
+
+        try await store.refreshRemote(profile)
+        #expect(store.active?.automaticallyUpdates == false)
+        try store.setAutomaticUpdates(true, for: profile)
+        store.reload()
+        #expect(store.active?.automaticallyUpdates == true)
+    }
+
+    @MainActor @Test func automaticUpdatesRefreshOnlyEligibleProfilesAndContinueAfterFailure() async throws {
+        URLProtocol.registerClass(SubscriptionProtocol.self)
+        defer { URLProtocol.unregisterClass(SubscriptionProtocol.self) }
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = makeStore()
+        let url = try #require(URL(string: "https://refresh-test.invalid/subscription"))
+        let badURL = url.appendingPathComponent("unavailable")
+        let now = Date.now
+        let originalYAML = "mixed-port: 7891\n"
+        let failed = Profile(name: "Unavailable", fileName: "unavailable.yaml", remoteURL: badURL)
+        let legacy = Profile(name: "Legacy", fileName: "legacy.yaml", remoteURL: url)
+        let due = Profile(
+            name: "Due", fileName: "due.yaml", remoteURL: url,
+            lastUpdated: now.addingTimeInterval(-86_400)
+        )
+        let recent = Profile(name: "Recent", fileName: "recent.yaml", remoteURL: url, lastUpdated: now)
+        let disabled = Profile(name: "Disabled", fileName: "disabled.yaml", remoteURL: url, automaticallyUpdates: false)
+        let local = Profile(name: "Local", fileName: "local.yaml")
+        let profiles = [failed, legacy, due, recent, disabled, local]
+        let contents = Dictionary(uniqueKeysWithValues: profiles.map { ($0.id, originalYAML) })
+        try await store.replaceAll(with: profiles, contentsByID: contents, activeProfileID: due.id)
+        store.reload()
+
+        await store.refreshDueRemoteProfiles(at: now)
+
+        for profile in [legacy, due] {
+            #expect(try String(contentsOf: fileURL(for: profile), encoding: .utf8) == SubscriptionProtocol.yaml)
+        }
+        for profile in [failed, recent, disabled, local] {
+            #expect(try String(contentsOf: fileURL(for: profile), encoding: .utf8) == originalYAML)
+            #expect(store.profiles.first { $0.id == profile.id }?.lastUpdated == profile.lastUpdated)
+        }
+    }
 
     @MainActor @Test func staleSubscriptionCannotOverwriteReassignedYAML() async throws {
         URLProtocol.registerClass(SubscriptionProtocol.self)
@@ -83,7 +147,9 @@ private final class SubscriptionProtocol: URLProtocol {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
-        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        let url = request.url!
+        let statusCode = url.lastPathComponent == "unavailable" ? 503 : 200
+        let response = HTTPURLResponse(url: url, statusCode: statusCode, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(Self.yaml.utf8))
         client?.urlProtocolDidFinishLoading(self)

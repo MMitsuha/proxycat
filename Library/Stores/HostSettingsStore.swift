@@ -1,8 +1,7 @@
 import Foundation
 import Observation
 
-/// Single source of truth for host-only preferences (currently the
-/// Auto Connect feature and log retention). Persists to
+/// Single source of truth for host-only preferences. Persists to
 /// `host_settings.json` in the App Group container.
 ///
 /// Mirrors `RuntimeSettings`: load on init, `loaded` flag guards
@@ -34,12 +33,19 @@ public final class HostSettingsStore {
             persistAndBroadcast()
         }
     }
+    public var automaticallyUpdatesProfiles: Bool {
+        didSet {
+            guard !isReplacing else { return }
+            persistAndBroadcast()
+        }
+    }
 
     public var snapshot: HostSettings {
         HostSettings(
             autoConnect: autoConnect,
             logRetention: logRetention,
-            webEditor: webEditor
+            webEditor: webEditor,
+            automaticallyUpdatesProfiles: automaticallyUpdatesProfiles
         )
     }
 
@@ -61,6 +67,7 @@ public final class HostSettingsStore {
         self.autoConnect = stored.autoConnect
         self.logRetention = stored.logRetention
         self.webEditor = stored.webEditor
+        self.automaticallyUpdatesProfiles = stored.automaticallyUpdatesProfiles
         self.loaded = true
     }
 
@@ -79,15 +86,14 @@ public final class HostSettingsStore {
     }
 
     public func replace(with snapshot: HostSettings) {
-        let autoConnectChanged = autoConnect != snapshot.autoConnect
+        guard self.snapshot != snapshot else { return }
         let retentionChanged = logRetention != snapshot.logRetention
-        let webEditorChanged = webEditor != snapshot.webEditor
-        guard autoConnectChanged || retentionChanged || webEditorChanged else { return }
 
         isReplacing = true
         autoConnect = snapshot.autoConnect
         logRetention = snapshot.logRetention
         webEditor = snapshot.webEditor
+        automaticallyUpdatesProfiles = snapshot.automaticallyUpdatesProfiles
         isReplacing = false
 
         persistAndBroadcast()

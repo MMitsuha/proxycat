@@ -50,6 +50,7 @@ public struct ProfileListView: View {
 
                     Menu {
                         profileActions(profile)
+                        automaticUpdateToggle(profile)
                         Divider()
                         deleteAction(profile)
                     } label: {
@@ -62,6 +63,7 @@ public struct ProfileListView: View {
                 }
                 .contextMenu {
                     profileActions(profile)
+                    automaticUpdateToggle(profile)
                     Divider()
                     deleteAction(profile)
                 }
@@ -74,6 +76,7 @@ public struct ProfileListView: View {
                     .accessibilityIdentifier("profile.row.\(profile.id.uuidString)")
                     .contextMenu {
                         profileActions(profile)
+                        automaticUpdateToggle(profile)
                         Divider()
                         deleteAction(profile)
                     }
@@ -212,9 +215,21 @@ public struct ProfileListView: View {
             Button {
                 refresh(profile)
             } label: {
-                Label("Refresh", systemImage: "arrow.clockwise")
+                Label("Update Now", systemImage: "arrow.clockwise")
             }
             .tint(.orange)
+        }
+    }
+
+    @ViewBuilder
+    private func automaticUpdateToggle(_ profile: Profile) -> some View {
+        if profile.remoteURL != nil {
+            Toggle("Automatic Updates", isOn: Binding(
+                get: { profile.automaticallyUpdates },
+                set: { enabled in
+                    run { try profileStore.setAutomaticUpdates(enabled, for: profile) }
+                }
+            ))
         }
     }
 

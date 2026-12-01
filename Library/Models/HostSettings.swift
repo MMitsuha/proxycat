@@ -43,30 +43,33 @@ public struct WebEditorSettings: Codable, Equatable, Sendable {
 
 /// Umbrella container for everything persisted in `host_settings.json`.
 /// New host-only features become new fields on this struct, not new
-/// files. The Go core never reads this file — it's host (iOS) only.
+/// files. The Go core never reads this file.
 public struct HostSettings: Codable, Equatable, Sendable {
     public var autoConnect: AutoConnectConfig
     public var logRetention: LogRetention
     public var webEditor: WebEditorSettings
+    public var automaticallyUpdatesProfiles: Bool
 
     public init(
         autoConnect: AutoConnectConfig,
         logRetention: LogRetention = .keepAll,
-        webEditor: WebEditorSettings = .defaults
+        webEditor: WebEditorSettings = .defaults,
+        automaticallyUpdatesProfiles: Bool = false
     ) {
         self.autoConnect = autoConnect
         self.logRetention = logRetention
         self.webEditor = webEditor
+        self.automaticallyUpdatesProfiles = automaticallyUpdatesProfiles
     }
 
     public static let defaults = HostSettings(autoConnect: .defaults)
 
-    /// Copy safe to upload to iCloud. The web editor is a device-local
-    /// security surface: never restore an open LAN port from cloud data,
-    /// and keep toggling it from perturbing the backup checksum.
+    /// Excludes device-local choices to open a LAN port or automatically
+    /// contact subscription servers from the iCloud backup.
     public var backupCopy: HostSettings {
         var copy = self
         copy.webEditor = .defaults
+        copy.automaticallyUpdatesProfiles = false
         return copy
     }
 
@@ -79,6 +82,7 @@ public struct HostSettings: Codable, Equatable, Sendable {
         case autoConnect
         case logRetention
         case webEditor
+        case automaticallyUpdatesProfiles
     }
 
     public init(from decoder: Decoder) throws {
@@ -86,23 +90,25 @@ public struct HostSettings: Codable, Equatable, Sendable {
         autoConnect = try container.decode(AutoConnectConfig.self, forKey: .autoConnect)
         logRetention = try container.decodeIfPresent(LogRetention.self, forKey: .logRetention) ?? .keepAll
         webEditor = try container.decodeIfPresent(WebEditorSettings.self, forKey: .webEditor) ?? .defaults
+        automaticallyUpdatesProfiles = try container.decodeIfPresent(Bool.self, forKey: .automaticallyUpdatesProfiles) ?? false
     }
 
-    /// Omits `webEditor` from the encoded JSON while it holds defaults.
+    /// Omits newer device-local settings from the encoded JSON while
+    /// they hold defaults.
     ///
     /// `ICloudBackupSnapshot.checksum(for:)` hashes the canonical JSON of
     /// the backup content, so an added-but-defaulted key would change
-    /// every checksum and make builds that predate the web editor see a
-    /// spurious conflict against their persisted `lastSyncedChecksum` on
-    /// first launch after upgrading. Encoding exactly what older builds
-    /// encoded (the key is absent) keeps the checksum stable; a non-default
-    /// web editor still round-trips through `host_settings.json`.
+    /// the checksum and could create a conflict against the previously
+    /// stored `lastSyncedChecksum` on first launch after upgrading.
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(autoConnect, forKey: .autoConnect)
         try container.encode(logRetention, forKey: .logRetention)
         if webEditor != .defaults {
             try container.encode(webEditor, forKey: .webEditor)
+        }
+        if automaticallyUpdatesProfiles {
+            try container.encode(automaticallyUpdatesProfiles, forKey: .automaticallyUpdatesProfiles)
         }
     }
 }
