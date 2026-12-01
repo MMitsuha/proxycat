@@ -129,44 +129,66 @@ func ReadProxyNodes(source string) ([]byte, error) {
 	}{p.nodes, p.groupNames})
 }
 
+var errInvalidProxyLink = errors.New("invalid or unsupported node link")
+
 func ImportProxyLink(link string) ([]byte, error) {
 	link = strings.TrimSpace(link)
 	scheme, body, ok := strings.Cut(link, "://")
-	invalid := errors.New("invalid or unsupported node link")
 	if !ok || strings.ContainsAny(link, "\r\n") {
-		return nil, invalid
+		return nil, errInvalidProxyLink
+	}
+	scheme = strings.ToLower(scheme)
+	if scheme == `vless\` {
+		scheme = "vless"
+		link = "vless://" + body
+	}
+	var encodedVLESS *url.URL
+	if scheme == "vless" {
+		var err error
+		encodedVLESS, err = normalizeEncodedVLESS(body)
+		if err != nil {
+			return nil, err
+		}
+		if encodedVLESS != nil {
+			link = encodedVLESS.String()
+		}
 	}
 	// The upstream V-share converter logs the complete URI on malformed
 	// endpoints and WebSocket early-data values. Reject those before calling it.
-	if strings.EqualFold(scheme, "vless") || (strings.EqualFold(scheme, "vmess") && strings.Contains(body, "@")) {
+	if scheme == "vless" || (scheme == "vmess" && strings.Contains(body, "@")) {
 		u, err := url.Parse(link)
 		if err != nil || u.Hostname() == "" || u.Port() == "" {
-			return nil, invalid
+			return nil, errInvalidProxyLink
 		}
 		if ed := u.Query().Get("ed"); ed != "" {
 			if _, err := strconv.Atoi(ed); err != nil {
-				return nil, invalid
+				return nil, errInvalidProxyLink
 			}
 		}
-	} else if strings.EqualFold(scheme, "vmess") {
+	} else if scheme == "vmess" {
 		decoded, err := convert.TryDecodeBase64(body)
 		if err != nil || !json.Valid(decoded) {
-			return nil, invalid
+			return nil, errInvalidProxyLink
 		}
 		link = "vmess://" + base64.RawStdEncoding.EncodeToString(decoded)
 	}
 	rows, err := convert.ConvertsV2Ray([]byte(link))
 	if err != nil || len(rows) != 1 {
-		return nil, invalid
+		return nil, errInvalidProxyLink
 	}
 	node := rows[0]
-	switch strings.ToLower(scheme) {
+	if encodedVLESS != nil {
+		if udp, err := strconv.ParseBool(encodedVLESS.Query().Get("udp")); err == nil {
+			node["udp"] = udp
+		}
+	}
+	switch scheme {
 	case "http", "https", "socks", "socks5", "socks5h":
 		// The subscription converter also accepts base64 userinfo. Standard URL
 		// credentials need percent decoding and may themselves contain colons.
 		u, err := url.Parse(link)
 		if err != nil {
-			return nil, invalid
+			return nil, errInvalidProxyLink
 		}
 		if password, present := u.User.Password(); present {
 			node["username"], node["password"] = u.User.Username(), password
@@ -178,7 +200,7 @@ func ImportProxyLink(link string) ([]byte, error) {
 		return nil, err
 	}
 	if fields["server"] == "" {
-		return nil, invalid
+		return nil, errInvalidProxyLink
 	}
 	if fields["name"] == "" {
 		node["name"] = fields["server"]
@@ -192,6 +214,59 @@ func ImportProxyLink(link string) ([]byte, error) {
 		Fields   map[string]string `json:"fields"`
 		Template string            `json:"template"`
 	}{fields, string(template)})
+}
+
+// Shadowrocket encodes the authority as base64([cipher:]UUID@host:port).
+func normalizeEncodedVLESS(body string) (*url.URL, error) {
+	end := strings.IndexAny(body, "?#")
+	if end < 0 {
+		end = len(body)
+	}
+	authority := body[:end]
+	if strings.Contains(authority, "@") {
+		return nil, nil
+	}
+	decoded, err := convert.TryDecodeBase64(authority)
+	if err != nil {
+		return nil, errInvalidProxyLink
+	}
+	userinfo, endpoint, ok := strings.Cut(string(decoded), "@")
+	if !ok || strings.ContainsAny(string(decoded), "/?#\r\n") || strings.Contains(endpoint, "@") {
+		return nil, errInvalidProxyLink
+	}
+	uuid := strings.TrimPrefix(strings.TrimPrefix(userinfo, "auto:"), ":")
+	if uuid == "" || strings.Contains(uuid, ":") {
+		return nil, errInvalidProxyLink
+	}
+	u, err := url.Parse("vless://" + uuid + "@" + endpoint + body[end:])
+	if err != nil || u.Hostname() == "" {
+		return nil, errInvalidProxyLink
+	}
+	if port, err := strconv.ParseUint(u.Port(), 10, 16); err != nil || port == 0 {
+		return nil, errInvalidProxyLink
+	}
+	query := u.Query()
+	if u.Fragment == "" {
+		u.Fragment = query.Get("remarks")
+		if u.Fragment == "" {
+			u.Fragment = query.Get("remark")
+		}
+	}
+	if query.Get("sni") == "" && query.Get("peer") != "" {
+		query.Set("sni", query.Get("peer"))
+	}
+	if query.Get("security") == "" {
+		if tls, _ := strconv.ParseBool(query.Get("tls")); query.Get("pbk") != "" {
+			query.Set("security", "reality")
+		} else if tls {
+			query.Set("security", "tls")
+		}
+	}
+	if query.Get("flow") == "" && query.Get("xtls") == "2" {
+		query.Set("flow", "xtls-rprx-vision")
+	}
+	u.RawQuery = query.Encode()
+	return u, nil
 }
 
 func proxyString(s string) *yaml.Node {

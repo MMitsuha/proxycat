@@ -12,6 +12,10 @@ struct DashboardLatencyView: View {
     @State private var refreshRequest = 0
 
     private static let historyLimit = 12
+    private static let siteColumns = Array(
+        repeating: GridItem(.flexible(), spacing: 12, alignment: .topLeading),
+        count: 2
+    )
 
     private var canMeasure: Bool {
         scenePhase == .active && !isNetworkTransitioning
@@ -24,7 +28,7 @@ struct DashboardLatencyView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Label("Latency Test", systemImage: "stopwatch")
                     .font(.headline)
@@ -51,20 +55,12 @@ struct DashboardLatencyView: View {
                 stackedSites
             } else {
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 16) {
+                    HStack(alignment: .top, spacing: 12) {
                         ForEach(WebsiteLatency.Site.allCases, id: \.self) { siteView($0) }
                     }
-                    Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 14) {
-                        GridRow {
-                            siteView(.bilibili)
-                            siteView(.douyin)
-                        }
-                        GridRow {
-                            siteView(.google)
-                            siteView(.cloudflare)
-                        }
+                    LazyVGrid(columns: Self.siteColumns, spacing: 10) {
+                        ForEach(WebsiteLatency.Site.allCases, id: \.self) { siteView($0) }
                     }
-                    stackedSites
                 }
             }
         }
@@ -114,24 +110,25 @@ private struct LatencySiteView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 5) {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 6) {
                     siteLabel
                     regionBadge
                 }
+                .fixedSize(horizontal: true, vertical: false)
                 VStack(alignment: .leading, spacing: 4) {
                     siteLabel
                     regionBadge
                 }
             }
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    latestValue
+                HStack(spacing: 6) {
+                    latestValue(alignment: .trailing)
                     historyDots
                 }
-                VStack(alignment: .leading, spacing: 5) {
-                    latestValue
+                VStack(alignment: .leading, spacing: 4) {
+                    latestValue(alignment: .topLeading)
                     historyDots
                 }
             }
@@ -158,11 +155,19 @@ private struct LatencySiteView: View {
         )
     }
 
-    private var latestValue: some View {
-        Group {
+    private func latestValue(alignment: Alignment) -> some View {
+        ZStack(alignment: alignment) {
+            // Reserve room for four-digit results and the unavailable label so the dots stay aligned.
+            Text("\(4_999) ms")
+                .lineLimit(1)
+                .hidden()
+            Text("Unavailable")
+                .hidden()
+
             switch samples.last {
             case .milliseconds(let milliseconds):
                 Text("\(milliseconds) ms")
+                    .lineLimit(1)
             case .unavailable:
                 Text("Unavailable")
             case nil:
@@ -175,13 +180,13 @@ private struct LatencySiteView: View {
     }
 
     private var historyDots: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: 2) {
             ForEach(0..<historyLimit, id: \.self) { index in
                 let sampleIndex = index - (historyLimit - samples.count)
                 let sample = sampleIndex >= 0 ? samples[sampleIndex] : nil
                 Circle()
                     .fill(sampleColor(sample))
-                    .frame(width: 5, height: 5)
+                    .frame(width: 4, height: 4)
             }
         }
         .accessibilityHidden(true)

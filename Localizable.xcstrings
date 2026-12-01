@@ -165,7 +165,6 @@
       }
     },
     "%lld ms" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ja" : {
           "stringUnit" : {
@@ -2041,6 +2040,29 @@
         }
       }
     },
+    "Connection Settings" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接続設定"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Параметры подключения"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接参数"
+          }
+        }
+      }
+    },
     "Connections" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2176,6 +2198,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "复制链接"
+          }
+        }
+      }
+    },
+    "Copy one valid node share link to the clipboard." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有効なノード共有リンクを1件クリップボードにコピーしてください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скопируйте одну действительную ссылку на узел в буфер обмена."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请将一条有效的节点分享链接复制到剪贴板。"
           }
         }
       }
@@ -3285,29 +3330,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请输入一个端口。"
-          }
-        }
-      }
-    },
-    "Enter one valid node share link." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "有効なノード共有リンクを1件入力してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Введите одну действительную ссылку на узел."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请输入一条有效的节点分享链接。"
           }
         }
       }
@@ -5760,29 +5782,6 @@
         }
       }
     },
-    "Node share link" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ノード共有リンク"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ссылка на узел"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "节点分享链接"
-          }
-        }
-      }
-    },
     "None" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6725,29 +6724,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "范围"
-          }
-        }
-      }
-    },
-    "Read Link" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "リンクを読み込む"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Прочитать ссылку"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "解析链接"
           }
         }
       }

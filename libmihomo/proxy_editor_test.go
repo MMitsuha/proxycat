@@ -1,6 +1,7 @@
 package libmihomo
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -85,13 +86,59 @@ func TestProxyEditorImportAndAddToGroup(t *testing.T) {
 	}
 }
 
+func TestProxyEditorImportEncodedVLESS(t *testing.T) {
+	const uuid = "17ca6a90-a74a-4c9b-b210-114056d92304"
+	const publicKey = "ppQ9FwLrLIa0AOrp1WvcyiaQ37vg2WSy_CD4bIdiTUw"
+	const query = "?remarks=HK-Reality+Example&tls=1&peer=front.example&udp=1&xtls=2&pbk=" + publicKey + "&sid=001122334455"
+	for _, tc := range []struct {
+		name, link, server string
+	}{
+		{"empty cipher and escaped scheme", `vless\://` + base64.RawStdEncoding.EncodeToString([]byte(":"+uuid+"@edge.example:443")) + query, "edge.example"},
+		{"auto cipher and IPv6", "vless://" + base64.URLEncoding.EncodeToString([]byte("auto:"+uuid+"@[2001:db8::1]:443")) + query, "2001:db8::1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data, err := ImportProxyLink(" \n" + tc.link + "\n ")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var draft struct {
+				Fields   map[string]string
+				Template string
+			}
+			if err := json.Unmarshal(data, &draft); err != nil {
+				t.Fatal(err)
+			}
+			for key, want := range map[string]string{
+				"name": "HK-Reality Example", "type": "vless", "uuid": uuid, "server": tc.server, "port": "443",
+				"tls": "true", "servername": "front.example", "udp": "true", "flow": "xtls-rprx-vision",
+				"reality-opts": `{"public-key":"` + publicKey + `","short-id":"001122334455"}`,
+			} {
+				if got := draft.Fields[key]; got != want {
+					t.Errorf("%s = %q, want %q", key, got, want)
+				}
+			}
+			profile, err := PatchProxyNode("mode: rule\n", "", draft.Template, "", []byte(`{}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := Validate([]byte(profile)); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestProxyEditorRejectsInvalidChanges(t *testing.T) {
 	for _, fields := range []string{`{"name":"Tokyo","type":"http","server":"test.example","port":"80"}`, `{"name":"Select","type":"http","server":"test.example","port":"80"}`, `{"name":"A","type":"http","server":"test.example","port":"65536"}`} {
 		if _, err := PatchProxyNode(proxyEditorFixture, "", "", "", []byte(fields)); err == nil {
 			t.Errorf("accepted %s", fields)
 		}
 	}
-	for _, link := range []string{"something invalid", "trojan://a@edge.example:443#A\ntrojan://b@edge.example:443#B"} {
+	for _, link := range []string{
+		"something invalid",
+		"trojan://a@edge.example:443#A\ntrojan://b@edge.example:443#B",
+		"vless://" + base64.RawStdEncoding.EncodeToString([]byte("edge.example:443")),
+	} {
 		if _, err := ImportProxyLink(link); err == nil {
 			t.Fatal("accepted invalid or multiple links")
 		}

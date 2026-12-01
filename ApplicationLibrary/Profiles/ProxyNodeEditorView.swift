@@ -1,3 +1,4 @@
+import CoreTransferable
 import Library
 import SwiftUI
 
@@ -10,7 +11,6 @@ struct ProxyNodeEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var fields: [String: String]
     @State private var imported: ImportedProxyNode?
-    @State private var link = ""
     @State private var group: String
     @State private var working = false
     @State private var error: String?
@@ -29,16 +29,25 @@ struct ProxyNodeEditorView: View {
     var body: some View {
         Form {
             if original == nil {
-                Section("Import from Link") {
-                    SecureField("Node share link", text: $link)
-                        .onSubmit { importLink() }
-                        .proxyNodeRowInsets()
-                    Button("Read Link") { importLink() }
-                        .disabled(link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        .proxyNodeRowInsets()
-                }
+                Section { importRow }
             }
             Section("Node") {
+                if let name = original?["name"] {
+                    LabeledContent("Name", value: name)
+                        .proxyNodeRowInsets()
+                } else {
+                    scalarInput(.init(key: "name", kind: .string))
+                        .proxyNodeRowInsets()
+                }
+                if original == nil && !groups.isEmpty {
+                    Picker("Add to Group", selection: $group) {
+                        Text("None").tag("")
+                        ForEach(groups, id: \.self) { Text(verbatim: $0).tag($0) }
+                    }
+                    .proxyNodeRowInsets()
+                }
+            }
+            Section("Connection Settings") {
                 if original == nil && imported == nil {
                     Picker("Protocol", selection: Binding(get: { kind }, set: { changeProtocol($0) })) {
                         ForEach(schema.keys.sorted(), id: \.self) { key in
@@ -53,25 +62,9 @@ struct ProxyNodeEditorView: View {
                     LabeledContent("Protocol", value: kind.uppercased())
                         .proxyNodeRowInsets()
                 }
-                if let name = original?["name"] {
-                    LabeledContent("Name", value: name)
-                        .proxyNodeRowInsets()
-                } else {
-                    scalarInput(.init(key: "name", kind: .string))
-                        .proxyNodeRowInsets()
-                }
                 ForEach(mainOptions) { option in
                     optionInput(option)
                         .proxyNodeRowInsets()
-                }
-            }
-            if original == nil && !groups.isEmpty {
-                Section {
-                    Picker("Add to Group", selection: $group) {
-                        Text("None").tag("")
-                        ForEach(groups, id: \.self) { Text(verbatim: $0).tag($0) }
-                    }
-                    .proxyNodeRowInsets()
                 }
             }
             Section("Options") {
@@ -98,6 +91,9 @@ struct ProxyNodeEditorView: View {
                 }
             }
         }
+        #if os(iOS)
+        .listSectionSpacing(.compact)
+        #endif
         .environment(\.defaultMinListRowHeight, 44)
         .proxyCatForm()
         .autocorrectionDisabled()
@@ -123,6 +119,23 @@ struct ProxyNodeEditorView: View {
             #endif
         }
         .errorAlert($error)
+    }
+
+    private var importRow: some View {
+        LabeledContent {
+            PasteButton(payloadType: NodeShareLink.self, onPaste: importLink)
+                .buttonBorderShape(.capsule)
+                .fixedSize()
+                .accessibilityIdentifier("node.link.paste")
+        } label: {
+            HStack(spacing: 10) {
+                ProxyCatIconTile(systemImage: "link")
+                Text("Import from Link")
+                    .fontWeight(.medium)
+            }
+        }
+        .padding(.vertical, 6)
+        .proxyNodeRowInsets()
     }
 
     private enum OptionSheet: Identifiable {
@@ -161,7 +174,7 @@ struct ProxyNodeEditorView: View {
     }
 
     private var canSave: Bool {
-        !working && link.isEmpty && fields != original &&
+        !working && fields != original &&
             !(fields["name"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
@@ -300,14 +313,18 @@ struct ProxyNodeEditorView: View {
         }
     }
 
-    private func importLink() {
+    private func importLink(_ links: [NodeShareLink]) {
+        let invalidLink = String(localized: "Copy one valid node share link to the clipboard.")
+        guard links.count == 1, let link = links.first else {
+            error = invalidLink
+            return
+        }
         do {
-            let parsed = try ProxyNodeYAML.parse(link: link)
+            let parsed = try ProxyNodeYAML.parse(link: link.rawValue)
             fields = parsed.fields
             imported = parsed
-            link = ""
         } catch {
-            self.error = String(localized: "Enter one valid node share link.")
+            self.error = invalidLink
         }
     }
 
@@ -326,6 +343,15 @@ struct ProxyNodeEditorView: View {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+}
+
+private struct NodeShareLink: Transferable {
+    let rawValue: String
+
+    static var transferRepresentation: some TransferRepresentation {
+        ProxyRepresentation(importing: { (text: String) in Self(rawValue: text) })
+        ProxyRepresentation(importing: { (url: URL) in Self(rawValue: url.absoluteString) })
     }
 }
 

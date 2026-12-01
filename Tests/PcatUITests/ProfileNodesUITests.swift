@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 @MainActor
@@ -5,10 +6,16 @@ final class ProfileNodesUITests: XCTestCase {
     func testImportEditAndReopenNode() throws {
         let (app, row) = createProfile()
         openNodes(for: row, in: app)
+        let authority = Data(":17ca6a90-a74a-4c9b-b210-114056d92304@edge.example:443".utf8).base64EncodedString()
+        UIPasteboard.general.string = "vless://\(authority)?remarks=Imported&tls=1&peer=front.example&udp=1&xtls=2&pbk=ppQ9FwLrLIa0AOrp1WvcyiaQ37vg2WSy_CD4bIdiTUw&sid=001122334455"
         app.buttons["Add Node"].tap()
-        let link = app.secureTextFields["Node share link"]
-        link.tap()
-        link.typeText("trojan://demo@edge.example:443#Imported\n")
+        let paste = app.buttons["node.link.paste"]
+        XCTAssertTrue(paste.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.secureTextFields["Node share link"].exists)
+        paste.tap()
+        let name = app.textFields["node.field.name"]
+        let filled = expectation(for: NSPredicate(format: "value == %@", "Imported"), evaluatedWith: name)
+        wait(for: [filled], timeout: 5)
         let save = app.navigationBars.buttons["Save"]
         XCTAssertTrue(save.isEnabled)
         save.tap()
