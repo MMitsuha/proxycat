@@ -50,7 +50,7 @@ public struct MainView: View {
                     DailyUsageStore.shared.flushNow()
                 }
             }
-            .errorAlert($importError, title: "Import failed")
+            .errorAlert($importError, title: "Import failed", hapticFeedback: true)
             .errorAlert($bindableEnvironment.reloadError, title: "Reload failed")
     }
 
@@ -120,6 +120,7 @@ public struct MainView: View {
     private func handleIncomingFile(_ url: URL) async {
         do {
             _ = try await ProfileStore.shared.importYAML(from: url)
+            HapticFeedback.success.play()
             selection = .profiles
         } catch {
             importError = error.localizedDescription

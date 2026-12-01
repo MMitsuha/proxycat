@@ -7,7 +7,8 @@ import SwiftUI
 public extension View {
     func errorAlert(
         _ message: Binding<String?>,
-        title: LocalizedStringKey = "Error"
+        title: LocalizedStringKey = "Error",
+        hapticFeedback: Bool = false
     ) -> some View {
         alert(
             title,
@@ -19,6 +20,11 @@ public extension View {
             Button("OK", role: .cancel) { message.wrappedValue = nil }
         } message: {
             Text(message.wrappedValue ?? "")
+        }
+        .onChange(of: message.wrappedValue != nil) { _, isPresented in
+            if hapticFeedback && isPresented {
+                HapticFeedback.error.play()
+            }
         }
     }
 }

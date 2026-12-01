@@ -31,6 +31,7 @@ struct ProxyGroupCard: View {
                 title: "Test group latency", symbol: "stopwatch",
                 isBusy: store.groupTesting.contains(group.name)
             ) {
+                HapticFeedback.impact.play()
                 Task { await store.testGroup(group) }
             }
             .disabled(store.isChangingRouting(in: group.name))
@@ -94,6 +95,7 @@ struct ProxyProviderCard: View {
                 title: "Test provider latency", symbol: "stopwatch",
                 isBusy: store.providerTesting.contains(provider.name)
             ) {
+                HapticFeedback.impact.play()
                 Task { await store.testProvider(provider) }
             }
             .disabled(provider.nodes.isEmpty)
@@ -209,16 +211,24 @@ private struct ProxyMemberCard: View {
     var body: some View {
         HStack(spacing: 0) {
             if let onSelect {
-                Button(action: onSelect) { details }
-                    .buttonStyle(.plain)
-                    .disabled(isChangingRouting)
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                Button {
+                    if !isSelected { HapticFeedback.selection.play() }
+                    onSelect()
+                } label: {
+                    details
+                }
+                .buttonStyle(.plain)
+                .disabled(isChangingRouting)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
             } else {
                 details
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
-            Button(action: onTest) {
+            Button {
+                HapticFeedback.impact.play()
+                onTest()
+            } label: {
                 Group {
                     if isTesting {
                         ProgressView().controlSize(.small)

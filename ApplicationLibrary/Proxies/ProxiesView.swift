@@ -126,6 +126,7 @@ public struct ProxiesView: View {
                     symbol: "stopwatch", isBusy: store.isBatchTesting
                 ) {
                     let providers = tab == .providers
+                    HapticFeedback.impact.play()
                     Task { await store.testAll(providers: providers) }
                 }
                 .disabled(tab == .groups ? store.groups.isEmpty : store.providers.isEmpty)

@@ -66,7 +66,7 @@ public struct ProfileDownloadView: View {
                 onSave: { Task { await save() } }
             )
         }
-        .errorAlert($saveError, title: "Save failed")
+        .errorAlert($saveError, title: "Save failed", hapticFeedback: true)
     }
 
     private var canSave: Bool {
@@ -89,6 +89,7 @@ public struct ProfileDownloadView: View {
         defer { isSaving = false }
         do {
             try await store.importRemote(from: url, name: finalName)
+            HapticFeedback.success.play()
             dismiss()
         } catch {
             saveError = error.localizedDescription

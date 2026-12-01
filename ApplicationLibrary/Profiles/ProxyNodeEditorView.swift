@@ -118,7 +118,7 @@ struct ProxyNodeEditorView: View {
             .frame(minWidth: 440, minHeight: 380)
             #endif
         }
-        .errorAlert($error)
+        .errorAlert($error, hapticFeedback: true)
     }
 
     private var importRow: some View {
@@ -339,6 +339,7 @@ struct ProxyNodeEditorView: View {
                 changes.updateValue(fields[key], forKey: key)
             }
             try await onSave(changes, imported?.template, original == nil ? group : nil)
+            HapticFeedback.success.play()
             dismiss()
         } catch {
             self.error = error.localizedDescription

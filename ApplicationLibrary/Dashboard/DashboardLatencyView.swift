@@ -34,6 +34,7 @@ struct DashboardLatencyView: View {
                     .font(.headline)
                 Spacer()
                 Button {
+                    HapticFeedback.impact.play()
                     refreshRequest += 1
                 } label: {
                     Label("Refresh latency", systemImage: "arrow.clockwise")

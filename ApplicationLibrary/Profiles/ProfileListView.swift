@@ -17,7 +17,7 @@ public struct ProfileListView: View {
                 #if os(macOS)
                 HStack(spacing: 10) {
                     Button {
-                        run { try profileStore.setActive(profile) }
+                        activate(profile)
                     } label: {
                         profileRow(profile)
                             .contentShape(Rectangle())
@@ -47,7 +47,7 @@ public struct ProfileListView: View {
                 profileRow(profile)
                     .contentShape(Rectangle())
                     .onTapGesture {
-                        run { try profileStore.setActive(profile) }
+                        activate(profile)
                     }
                     .accessibilityIdentifier("profile.row.\(profile.id.uuidString)")
                     .contextMenu {
@@ -129,6 +129,7 @@ public struct ProfileListView: View {
                 Task {
                     do {
                         _ = try await profileStore.importYAML(from: url)
+                        HapticFeedback.success.play()
                     } catch {
                         actionError = error.localizedDescription
                     }
@@ -159,7 +160,7 @@ public struct ProfileListView: View {
         .sheet(item: $shareItem) { item in
             ShareSheet(url: item.url)
         }
-        .errorAlert($actionError, title: "Action failed")
+        .errorAlert($actionError, title: "Action failed", hapticFeedback: true)
     }
 
     @ViewBuilder
@@ -203,6 +204,14 @@ public struct ProfileListView: View {
             run { try profileStore.delete(profile) }
         } label: {
             Label("Delete", systemImage: "trash")
+        }
+    }
+
+    private func activate(_ profile: Profile) {
+        run {
+            let wasActive = profileStore.activeProfileID == profile.id
+            try profileStore.setActive(profile)
+            if !wasActive { HapticFeedback.selection.play() }
         }
     }
 

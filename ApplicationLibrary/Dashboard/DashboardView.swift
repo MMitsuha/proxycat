@@ -49,7 +49,7 @@ public struct DashboardView: View {
                 isStarting = false
             }
         }
-        .errorAlert($connectError, title: "Cannot connect")
+        .errorAlert($connectError, title: "Cannot connect", hapticFeedback: true)
     }
 
     // MARK: - Status
@@ -297,6 +297,7 @@ public struct DashboardView: View {
         // tunnel and surface confusing NEVPNError failures.
         if isInTransition || isStarting { return }
         if profile.isConnected {
+            HapticFeedback.impact.play()
             profile.stop()
             return
         }
@@ -307,6 +308,7 @@ public struct DashboardView: View {
         // Keep repeated taps from submitting another start during installation
         // or while waiting for the first tunnel status change.
         isStarting = true
+        HapticFeedback.impact.play()
         Task {
             do {
                 try await profile.start()

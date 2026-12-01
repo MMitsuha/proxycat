@@ -8,6 +8,7 @@ ProxyCat 的所有重要变更都记录在本文件。格式参考 [Keep a Chang
 
 ### 新增
 
+- 在支持触感的设备上，点按 VPN、手动测速、切换配置或代理节点，以及导入和保存配置时会提供系统触感反馈。
 - 添加节点支持从剪贴板读取分享链接：复制链接后点「粘贴」即可解析并填充表单。
 - 支持 Shadowrocket 形式的 VLESS 分享链接：authority 为 `base64([cipher:]UUID@host:port)`，兼容 `vless\://` 写法，并把 `remarks`、`peer`、`tls`、`xtls` 归一化为标准 VLESS 字段。
 

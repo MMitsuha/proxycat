@@ -90,7 +90,7 @@ struct MitmProfileConfigView: View {
                 }
             }
         }
-        .errorAlert($saveError, title: "MITM config failed")
+        .errorAlert($saveError, title: "MITM config failed", hapticFeedback: true)
     }
 
     private var profileSection: some View {
@@ -338,6 +338,7 @@ struct MitmProfileConfigView: View {
                 try MitmProfileConfigYAML.replacingConfig(in: latestYAML, with: config, originalYAML: originalYAML)
             }.value
             try await store.updateContent(of: profile, yaml: updated, expectedYAML: latestYAML)
+            HapticFeedback.success.play()
             dismiss()
         } catch {
             saveError = error.localizedDescription

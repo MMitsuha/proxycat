@@ -64,7 +64,7 @@ public struct ProfileEditorView: View {
         .proxyCatInlineTitle()
         .toolbar { toolbarContent }
         .task { await loadInitial() }
-        .errorAlert($saveError, title: "Save failed")
+        .errorAlert($saveError, title: "Save failed", hapticFeedback: true)
     }
 
     // MARK: - Subviews
@@ -308,6 +308,7 @@ public struct ProfileEditorView: View {
             }
             originalName = finalName
             originalYAML = validated.content
+            HapticFeedback.success.play()
             dismiss()
         } catch {
             saveError = error.localizedDescription
