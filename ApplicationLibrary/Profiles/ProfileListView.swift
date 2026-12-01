@@ -4,6 +4,8 @@ import UniformTypeIdentifiers
 
 public struct ProfileListView: View {
     @Environment(ProfileStore.self) private var profileStore
+    @AppStorage(ProfileTip.visibilityKey) private var showProfileTips = true
+    @State private var currentTip: ProfileTip?
     @State private var showImporter = false
     @State private var actionError: String?
     @State private var presentedSheet: EditorSheet?
@@ -13,6 +15,26 @@ public struct ProfileListView: View {
 
     public var body: some View {
         List {
+            if showProfileTips, let currentTip {
+                Section {
+                    ProfileTipRow(tip: currentTip)
+                        .listRowInsets(EdgeInsets(
+                            top: 12,
+                            leading: ProxyCatUI.cardPadding,
+                            bottom: 12,
+                            trailing: ProxyCatUI.cardPadding
+                        ))
+                }
+            }
+            if profileStore.profiles.isEmpty {
+                ProxyCatEmptyState(
+                    title: "No profiles",
+                    systemImage: "doc.text",
+                    description: "Import a YAML config or paste one in."
+                )
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            }
             ForEach(profileStore.profiles) { profile in
                 #if os(macOS)
                 HStack(spacing: 10) {
@@ -64,14 +86,11 @@ public struct ProfileListView: View {
                 #endif
             }
         }
-        .overlay {
-            if profileStore.profiles.isEmpty {
-                ProxyCatEmptyState(
-                    title: "No profiles",
-                    systemImage: "doc.text",
-                    description: "Import a YAML config or paste one in."
-                )
-            }
+        #if os(iOS)
+        .listSectionSpacing(12)
+        #endif
+        .onAppear {
+            currentTip = ProfileTip.all.randomElement()
         }
         .accessibilityIdentifier("profiles.list")
         .navigationTitle("Profiles")

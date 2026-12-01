@@ -8180,6 +8180,28 @@
         }
       }
     },
+    "Show Profile Tips" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロファイルのヒントを表示"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показывать подсказки в профилях"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示配置提示"
+          }
+        }
+      }
+    },
     "Show ProxyCat" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9067,6 +9089,28 @@
         }
       }
     },
+    "Tip" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ヒント"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подсказка"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提示"
+          }
+        }
+      }
+    },
     "TLS" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9587,6 +9631,28 @@
         }
       }
     },
+    "Use GeoIP DAT data with the low-memory loader by adding these options at the top level of your YAML." : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YAML の最上位に以下の設定を追加すると、GeoIP の DAT データを省メモリローダーで読み込めます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Добавьте эти параметры на верхний уровень YAML, чтобы использовать данные GeoIP в формате DAT с загрузчиком, который экономит память."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 YAML 配置顶层添加以下选项，即可用低内存加载器读取 DAT 格式的 GeoIP 数据。"
+          }
+        }
+      }
+    },
     "Use mihomo domain-list syntax, such as +.example.com or domain.com." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9975,6 +10041,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "昨天"
+          }
+        }
+      }
+    },
+    "You can add the following rules to route push notifications through the proxy:" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "次のルールを追加すると、プッシュ通知サービスもプロキシ経由にできます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Добавьте следующие правила, чтобы трафик службы push-уведомлений шёл через прокси:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可以添加以下规则让推送服务也走代理："
           }
         }
       }

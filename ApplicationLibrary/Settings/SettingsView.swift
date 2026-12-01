@@ -4,6 +4,7 @@ import SwiftUI
 public struct SettingsView: View {
     @Environment(RuntimeSettings.self) private var settings
     @Environment(HostSettingsStore.self) private var hostSettings
+    @AppStorage(ProfileTip.visibilityKey) private var showProfileTips = true
 
     public init() {}
 
@@ -46,6 +47,14 @@ public struct SettingsView: View {
                 ) {
                     WebEditorSettingsView()
                 }
+                Toggle(isOn: $showProfileTips) {
+                    settingsRowLabel(
+                        title: "Show Profile Tips",
+                        systemImage: "lightbulb",
+                        tint: .orange
+                    )
+                }
+                .accessibilityIdentifier("settings.showProfileTips")
             }
 
             Section {
