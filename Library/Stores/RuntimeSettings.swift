@@ -16,7 +16,8 @@ import Observation
 ///   * `disableExternalController` — toggling posts
 ///     `runtimeSettingsDidChange`, routed to the heavyweight reload
 ///     path (gRPC Reload RPC) that re-reads runtime_settings.json and
-///     rebuilds the config.
+///     rebuilds the config. Defaults to `true`: a fresh install binds
+///     neither mihomo's loopback HTTP controller nor the bundled Web UI.
 ///   * `logLevel` — host-side UI display filter for the Logs tab.
 ///     Persisted so it survives launches and so iCloud sync can carry
 ///     the user's choice between devices. mihomo's observable emits
@@ -37,6 +38,9 @@ public final class RuntimeSettings {
         try replace(with: updated)
     }
 
+    /// Master switch for mihomo's loopback HTTP controller and the
+    /// bundled Web UI. Defaults to `true` (controller disabled) so a
+    /// fresh install exposes no browser surface until the user opts in.
     public var disableExternalController: Bool {
         didSet {
             guard loaded, !isReplacing, disableExternalController != oldValue else { return }
@@ -163,7 +167,10 @@ public final class RuntimeSettings {
 
         public static let defaults = Snapshot(
             activeProfileID: nil,
-            disableExternalController: false,
+            // Disabled by default: unless the user turns the controller
+            // on, mihomo binds neither 127.0.0.1:9090 nor the bundled
+            // metacubexd Web UI. Mirrored by libmihomo/settings.go.
+            disableExternalController: true,
             logLevel: 2
         )
     }

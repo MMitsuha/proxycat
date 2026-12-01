@@ -22,13 +22,17 @@ type RuntimeSettings struct {
 	// UUID string of the currently selected profile. Empty on a fresh
 	// install (no profile picked yet); Start returns a "no profile
 	// selected" error in that case so the host UI can prompt the user.
-	ActiveProfileID           string `json:"activeProfileID"`
-	DisableExternalController bool   `json:"disableExternalController"`
+	ActiveProfileID string `json:"activeProfileID"`
+	// Opt-out switch for mihomo's loopback HTTP controller and Web UI.
+	// Defaults to true (see defaultSettings) so a fresh install — or a
+	// missing / unreadable runtime_settings.json — starts with no
+	// browser-facing listener. Mirrors the Swift Snapshot default.
+	DisableExternalController bool `json:"disableExternalController"`
 }
 
 func defaultSettings() RuntimeSettings {
 	return RuntimeSettings{
-		DisableExternalController: false,
+		DisableExternalController: true,
 	}
 }
 

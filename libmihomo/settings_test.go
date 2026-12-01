@@ -1,0 +1,53 @@
+package libmihomo
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// resetSettingsPath restores the process-wide runtime-settings path so a
+// test never leaks its temporary file into another test's Start / Reload.
+func resetSettingsPath(t *testing.T) {
+	t.Helper()
+	SetRuntimeSettingsPath("")
+	t.Cleanup(func() { SetRuntimeSettingsPath("") })
+}
+
+// A fresh install has no runtime_settings.json yet: Start / Reload must
+// use the same posture the host app ships, with mihomo's loopback HTTP
+// controller and Web UI unbound until the user opts in.
+func TestLoadSettingsDefaultsToDisabledWebController(t *testing.T) {
+	resetSettingsPath(t)
+	if !loadSettings().DisableExternalController {
+		t.Fatal("expected disableExternalController to default to true")
+	}
+}
+
+func TestLoadSettingsKeepsWebControllerDisabledWhenFileIsMissing(t *testing.T) {
+	resetSettingsPath(t)
+	SetRuntimeSettingsPath(filepath.Join(t.TempDir(), "runtime_settings.json"))
+	if !loadSettings().DisableExternalController {
+		t.Fatal("expected a missing runtime_settings.json to keep the Web controller disabled")
+	}
+}
+
+// Only the default changed: a user who turned the controller on keeps the
+// persisted value.
+func TestLoadSettingsHonorsExplicitlyEnabledWebController(t *testing.T) {
+	resetSettingsPath(t)
+	path := filepath.Join(t.TempDir(), "runtime_settings.json")
+	payload := []byte(`{"activeProfileID":"7d444840-9dc0-11d1-b245-5ffdce74fad2","disableExternalController":false}`)
+	if err := os.WriteFile(path, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	SetRuntimeSettingsPath(path)
+
+	settings := loadSettings()
+	if settings.DisableExternalController {
+		t.Fatal("expected an explicit false to enable the Web controller")
+	}
+	if settings.ActiveProfileID != "7d444840-9dc0-11d1-b245-5ffdce74fad2" {
+		t.Fatalf("active profile id = %q", settings.ActiveProfileID)
+	}
+}

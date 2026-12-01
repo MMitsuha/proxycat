@@ -72,6 +72,52 @@ import Testing
     }
 }
 
+/// Guards the shipping posture that no browser-facing surface is exposed
+/// until the user opts in: the LAN web editor stays off, and the
+/// "Disable Web Controller" master switch starts on so mihomo binds
+/// neither its loopback HTTP controller nor the bundled Web UI.
+@Suite struct WebSurfaceDefaultsTests {
+    /// Isolated App Group stand-in so a test never touches the real
+    /// runtime_settings.json of the machine running the suite.
+    private func makeDirectory() throws -> URL {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+
+    @Test func freshInstallExposesNoBrowserSurface() {
+        #expect(!WebEditorSettings.defaults.isEnabled)
+        #expect(!HostSettings.defaults.webEditor.isEnabled)
+        #expect(RuntimeSettings.Snapshot.defaults.disableExternalController)
+    }
+
+    @Test @MainActor func missingRuntimeSettingsFileDisablesWebController() throws {
+        // The Go core reads the same file and applies its own default
+        // when the host app has not written it yet, so both layers must
+        // agree on the disabled-controller posture.
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let settings = RuntimeSettings(
+            path: directory.appendingPathComponent("runtime_settings.json").path
+        )
+        #expect(settings.disableExternalController)
+    }
+
+    @Test @MainActor func persistedChoiceWinsOverTheDefault() throws {
+        // Only the default changed; an install that already turned the
+        // controller on keeps its saved preference.
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("runtime_settings.json")
+        let json = #"{"activeProfileID":null,"disableExternalController":false,"logLevel":2}"#
+        try Data(json.utf8).write(to: file)
+
+        let settings = RuntimeSettings(path: file.path)
+        #expect(!settings.disableExternalController)
+    }
+}
+
 @Suite struct WebConfigHTTPResponseTests {
     @Test func jsonResponseIsSerializedWithContentLength() throws {
         let response = WebConfigHTTPResponse.json(["ok": true], status: 200)
