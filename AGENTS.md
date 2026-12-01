@@ -6,7 +6,7 @@
 
 - ProxyCat 是 mihomo 的原生 iOS / macOS 客户端：SwiftUI 界面 + 系统 VPN 扩展 + 内置 mihomo 内核。
 - `ApplicationLibrary/`：两端共用的界面与视图模型；`Library/`：模型、存储与服务。
-- `Pcat/`、`PcatMac/`：iOS 与 macOS 宿主；`PcatExtension/`：Packet Tunnel 扩展。
+- `Pcat/` 包含 iOS 与 macOS 的共享宿主入口，桌面菜单与配置在 `Pcat/macOS/`。`PcatExtension/` 包含两端的 Packet Tunnel 扩展，`PcatControl/` 包含 iOS 控制中心开关。
 - `libmihomo/`：用 gomobile 打包成 `Frameworks/Libmihomo.xcframework` 的 Go 封装，节点编辑、YAML 校验等逻辑也在其中。
 - `tools/proxycat_build/`：`build.py` 的实现；`Tests/`：Swift 单元测试与 UI 测试。
 - 以下产物由脚本生成，不要提交：`ProxyCat.xcodeproj/`、`Frameworks/`、`build/`、`BundledAssets/geo/`、`BundledAssets/ui/`、`libmihomo/vendor/`。

@@ -12,9 +12,17 @@ options:
   bundleIdPrefix: io.proxycat
   deploymentTarget:
     iOS: "17.0"
+    macOS: "14.0"
   developmentLanguage: en
   createIntermediateGroups: true
   groupSortPosition: top
+  # Keep the scheme picker focused on the app and the library tests.
+  postGenCommand: |
+    set -e
+    settings=ProxyCat.xcodeproj/project.xcworkspace/xcshareddata/WorkspaceSettings.xcsettings
+    mkdir -p "$(dirname "$settings")"
+    test -f "$settings" || plutil -create xml1 "$settings"
+    plutil -replace IDEWorkspaceSharedSettings_AutocreateContextsIfNeeded -bool NO "$settings"
 
 settings:
   base:
@@ -26,6 +34,7 @@ settings:
     MARKETING_VERSION: ${PROXYCAT_MARKETING_VERSION}
     OTHER_LDFLAGS: "$(inherited)"
     PROXYCAT_MAC_BUNDLE_ID_SUFFIX: ""
+    PROXYCAT_VPN_ENABLED: YES
     SUPPORTS_MACCATALYST: NO
     SWIFT_STRICT_CONCURRENCY: complete
     SWIFT_VERSION: "6.0"
@@ -34,7 +43,7 @@ settings:
 targets:
   Library:
     type: framework
-    platform: iOS
+    supportedDestinations: [iOS, macOS]
     sources:
       - path: Library
       # Preserve the asset directory structure inside Library.framework.
@@ -62,12 +71,13 @@ targets:
           - "$(inherited)"
           - "@executable_path/Frameworks"
           - "@loader_path/Frameworks"
+        LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]: "$(inherited) @loader_path/../../.."
         PRODUCT_BUNDLE_IDENTIFIER: io.proxycat.Library
         SKIP_INSTALL: YES
 
   ApplicationLibrary:
     type: framework
-    platform: iOS
+    supportedDestinations: [iOS, macOS]
     sources:
       - path: ApplicationLibrary
       - path: Localizable.xcstrings
@@ -80,23 +90,35 @@ targets:
         CURRENT_PROJECT_VERSION: ${PROXYCAT_BUILD_NUMBER}
         DEFINES_MODULE: YES
         GENERATE_INFOPLIST_FILE: YES
+        LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]: "$(inherited) @loader_path/../../.."
         PRODUCT_BUNDLE_IDENTIFIER: io.proxycat.ApplicationLibrary
         SKIP_INSTALL: YES
 
   Pcat:
     type: application
-    platform: iOS
+    productName: ProxyCat
+    supportedDestinations: [iOS, macOS]
     sources:
       - path: Pcat
+        excludes: ["**/Info.plist"]
       - path: PcatControl/SetVPNConnectionIntent.swift
+        destinationFilters: [iOS]
       - path: Localizable.xcstrings
       - path: AppIcon.icon
+    preBuildScripts:
+      - name: Remove obsolete macOS tunnel extension
+        basedOnDependencyAnalysis: false
+        script: |
+          if [ "$PLATFORM_NAME" = macosx ]; then
+            rm -rf "$TARGET_BUILD_DIR/$PLUGINS_FOLDER_PATH/PcatExtensionMac.appex"
+          fi
     dependencies:
       - target: Library
         embed: true
       - target: ApplicationLibrary
         embed: true
       - target: PcatControl
+        destinationFilters: [iOS]
         embed: true
       - target: PcatExtension
         embed: true
@@ -108,21 +130,28 @@ targets:
     scheme:
       testTargets:
         - PcatUITests
+        - LibraryTests
     settings:
       base:
         CODE_SIGN_ENTITLEMENTS: Pcat/Pcat.entitlements
+        CODE_SIGN_ENTITLEMENTS[sdk=macosx*]: Pcat/macOS/PcatMac.entitlements
+        ENABLE_HARDENED_RUNTIME[sdk=macosx*]: YES
         ENABLE_PREVIEWS: YES
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: Pcat/Info.plist
+        INFOPLIST_FILE[sdk=macosx*]: Pcat/macOS/Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: ProxyCat
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.utilities
-        INFOPLIST_KEY_LSRequiresIPhoneOS: YES
-        INFOPLIST_KEY_UILaunchScreen_Generation: YES
-        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
-        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_LSRequiresIPhoneOS[sdk=iphone*]: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphone*]: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations[sdk=iphone*]: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad[sdk=iphone*]: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks"
+        LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]: "$(inherited) @executable_path/../Frameworks"
+        PRODUCT_NAME: ProxyCat
         PRODUCT_BUNDLE_IDENTIFIER: io.proxycat.Pcat
-        SWIFT_OBJC_BRIDGING_HEADER: ""
+        PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]: io.proxycat.Pcat$(PROXYCAT_MAC_BUNDLE_ID_SUFFIX)
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
         # Keep UIApplicationSceneManifest in Pcat/Info.plist. Xcode's
@@ -148,7 +177,7 @@ targets:
 
   PcatExtension:
     type: app-extension
-    platform: iOS
+    supportedDestinations: [iOS, macOS]
     sources:
       - path: PcatExtension
     dependencies:
@@ -160,10 +189,15 @@ targets:
     settings:
       base:
         CODE_SIGN_ENTITLEMENTS: PcatExtension/PcatExtension.entitlements
+        CODE_SIGN_ENTITLEMENTS[sdk=macosx*]: PcatExtension/PcatExtensionMac.entitlements
+        ENABLE_HARDENED_RUNTIME[sdk=macosx*]: YES
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: PcatExtension/Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: "ProxyCat Tunnel"
+        LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]: "$(inherited) @executable_path/../../../../Frameworks"
         PRODUCT_BUNDLE_IDENTIFIER: io.proxycat.Pcat.PcatExtension
+        PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]: io.proxycat.Pcat$(PROXYCAT_MAC_BUNDLE_ID_SUFFIX).PcatExtension
+        SKIP_INSTALL: YES
         # PacketTunnelProvider overrides NEPacketTunnelProvider APIs whose
         # iOS 26 SDK annotations conflict with complete Swift 6 concurrency.
         # Keep strict checking on the shared libraries and limit this shim to
@@ -173,9 +207,13 @@ targets:
 
   PcatUITests:
     type: bundle.ui-testing
-    platform: iOS
+    supportedDestinations: [iOS, macOS]
     sources:
       - path: Tests/PcatUITests
+        excludes: [macOS]
+        destinationFilters: [iOS]
+      - path: Tests/PcatUITests/macOS
+        destinationFilters: [macOS]
     dependencies:
       - target: Pcat
     settings:
@@ -186,7 +224,7 @@ targets:
 
   LibraryTests:
     type: bundle.unit-test
-    platform: iOS
+    supportedDestinations: [iOS, macOS]
     sources:
       - path: Tests/LibraryTests
     dependencies:
@@ -194,129 +232,5 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
+        LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]: "$(inherited) @executable_path/../Frameworks @loader_path/../Frameworks"
         PRODUCT_BUNDLE_IDENTIFIER: io.proxycat.LibraryTests
-
-  LibraryMac:
-    type: framework
-    platform: macOS
-    deploymentTarget: "14.0"
-    productName: Library
-    sources:
-      - path: Library
-      - path: BundledAssets
-        type: folder
-        buildPhase: resources
-        optional: true
-    dependencies:
-      - framework: Frameworks/Libmihomo.xcframework
-        embed: false
-      - sdk: libresolv.tbd
-    settings:
-      base:
-        PRODUCT_NAME: Library
-        PRODUCT_MODULE_NAME: Library
-        PRODUCT_BUNDLE_IDENTIFIER: io.proxycat.Library
-        GENERATE_INFOPLIST_FILE: YES
-        DEFINES_MODULE: YES
-        SKIP_INSTALL: YES
-        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @loader_path/../../.."
-    scheme:
-      testTargets:
-        - LibraryTestsMac
-
-  ApplicationLibraryMac:
-    type: framework
-    platform: macOS
-    deploymentTarget: "14.0"
-    productName: ApplicationLibrary
-    sources:
-      - path: ApplicationLibrary
-      - path: Localizable.xcstrings
-    dependencies:
-      - target: LibraryMac
-        embed: false
-    settings:
-      base:
-        PRODUCT_NAME: ApplicationLibrary
-        PRODUCT_MODULE_NAME: ApplicationLibrary
-        PRODUCT_BUNDLE_IDENTIFIER: io.proxycat.ApplicationLibrary
-        GENERATE_INFOPLIST_FILE: YES
-        DEFINES_MODULE: YES
-        SKIP_INSTALL: YES
-        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @loader_path/../../.."
-
-  PcatMac:
-    type: application
-    platform: macOS
-    deploymentTarget: "14.0"
-    productName: ProxyCat
-    sources:
-      - path: PcatMac
-      - path: Localizable.xcstrings
-      - path: AppIcon.icon
-    dependencies:
-      - target: LibraryMac
-        embed: true
-      - target: ApplicationLibraryMac
-        embed: true
-      - target: PcatExtensionMac
-        embed: true
-        codeSign: true
-      - framework: Frameworks/Libmihomo.xcframework
-        embed: true
-        codeSign: true
-    settings:
-      base:
-        PRODUCT_NAME: ProxyCat
-        PRODUCT_BUNDLE_IDENTIFIER: io.proxycat.Pcat$(PROXYCAT_MAC_BUNDLE_ID_SUFFIX)
-        PROXYCAT_VPN_ENABLED: YES
-        CODE_SIGN_ENTITLEMENTS: PcatMac/PcatMac.entitlements
-        GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_FILE: PcatMac/Info.plist
-        INFOPLIST_KEY_CFBundleDisplayName: ProxyCat
-        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
-        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.utilities
-        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        ENABLE_HARDENED_RUNTIME: YES
-        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks"
-    scheme:
-      testTargets:
-        - LibraryTestsMac
-
-  PcatExtensionMac:
-    type: app-extension
-    platform: macOS
-    deploymentTarget: "14.0"
-    sources:
-      - path: PcatExtension
-    dependencies:
-      - target: LibraryMac
-        embed: false
-      - framework: Frameworks/Libmihomo.xcframework
-        embed: false
-      - sdk: libresolv.tbd
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.proxycat.Pcat$(PROXYCAT_MAC_BUNDLE_ID_SUFFIX).PcatExtension
-        CODE_SIGN_ENTITLEMENTS: PcatExtension/PcatExtensionMac.entitlements
-        GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_FILE: PcatExtension/Info.plist
-        INFOPLIST_KEY_CFBundleDisplayName: "ProxyCat Tunnel"
-        SKIP_INSTALL: YES
-        SWIFT_STRICT_CONCURRENCY: minimal
-        SWIFT_VERSION: "5"
-        ENABLE_HARDENED_RUNTIME: YES
-        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../../../../Frameworks"
-
-  LibraryTestsMac:
-    type: bundle.unit-test
-    platform: macOS
-    deploymentTarget: "14.0"
-    sources:
-      - path: Tests/LibraryTests
-    dependencies:
-      - target: LibraryMac
-    settings:
-      base:
-        GENERATE_INFOPLIST_FILE: YES
-        PRODUCT_BUNDLE_IDENTIFIER: io.proxycat.LibraryTestsMac

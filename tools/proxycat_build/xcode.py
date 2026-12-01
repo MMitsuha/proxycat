@@ -118,7 +118,7 @@ def build_macos(
         "-destination", "generic/platform=macOS",
         "-derivedDataPath", str(derived_data),
         *signing,
-        scheme="PcatMac",
+        scheme=DEFAULT_SCHEME,
         configuration=configuration,
     )
     app = derived_data / "Build" / "Products" / configuration / "ProxyCat.app"

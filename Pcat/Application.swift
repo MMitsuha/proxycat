@@ -1,12 +1,18 @@
-import AppIntents
 import ApplicationLibrary
 import Library
 import SwiftUI
+#if os(iOS)
+import AppIntents
+#endif
 
 @main
 struct ProxyCatApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
+    #if os(macOS)
+    static let mainWindowID = "main"
+    @State private var environment = ExtensionEnvironment()
+    #elseif os(iOS)
     init() {
         if #available(iOS 18.0, *) {
             let action: SetVPNConnectionIntent.Action = { enabled in
@@ -15,20 +21,41 @@ struct ProxyCatApp: App {
             AppDependencyManager.shared.add(key: "setVPNConnection", dependency: action)
         }
     }
+    #endif
 
     var body: some Scene {
+        mainWindow
+            .onChange(of: scenePhase) { _, phase in
+                guard phase == .active else { return }
+                StorageMaintenance.pruneSavedLogs(policy: HostSettingsStore.shared.logRetention)
+            }
+
+        #if os(macOS)
+        Settings {
+            NavigationStack {
+                SettingsView()
+            }
+            .modifier(ProxyCatEnvironment(environment: environment))
+            .frame(width: 580, height: 540)
+        }
+
+        MenuBarExtra("ProxyCat", systemImage: environment.profile.isConnected ? "shield.fill" : "shield") {
+            VPNMenu(profile: environment.profile)
+        }
+        #endif
+    }
+
+    private var mainWindow: some Scene {
+        #if os(macOS)
+        Window("ProxyCat", id: Self.mainWindowID) {
+            MainView(environment: environment)
+                .frame(minWidth: 720, minHeight: 480)
+        }
+        .defaultSize(width: 940, height: 640)
+        #else
         WindowGroup {
             MainView()
         }
-        .onChange(of: scenePhase) { _, phase in
-            // Foreground enforcement of the user's saved-log retention
-            // policy. Cheap (a directory listing + a few unlinks) and
-            // idempotent — covers the case where the user never opens
-            // Saved Logs but still wants the on-disk count bounded.
-            guard phase == .active else { return }
-            StorageMaintenance.pruneSavedLogs(
-                policy: HostSettingsStore.shared.logRetention
-            )
-        }
+        #endif
     }
 }

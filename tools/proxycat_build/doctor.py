@@ -51,7 +51,6 @@ def doctor() -> int:
         _tool("git", required=True),
         _tool("xcodegen", required=True),
         _tool("xcodebuild", required=True),
-        _tool("strip", required=True),
         _tool("gomobile", required=True),
         _tool("garble", required=False),
         _tool("uv", required=False),

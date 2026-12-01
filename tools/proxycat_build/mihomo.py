@@ -214,7 +214,6 @@ def build(
 
     go = require("go")
     require("git")
-    strip = require("strip")
 
     if obfuscate is None:
         obfuscate = os.environ.get("LIBMIHOMO_OBFUSCATE", "0") == "1"
@@ -292,9 +291,6 @@ def build(
             bind(env)
     else:
         bind(build_env)
-
-    for binary in XCFRAMEWORK_PATH.glob("*/Libmihomo.framework/Libmihomo"):
-        run([strip, "-x", str(binary)], check=False, quiet=True)
 
     size = _tree_size(XCFRAMEWORK_PATH)
     print(f"==> Built {XCFRAMEWORK_PATH}", flush=True)

@@ -10,8 +10,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from tools.proxycat_build import assets, mihomo, versions
-from tools.proxycat_build.cli import _parser
+from tools.proxycat_build import assets, mihomo, project, versions
+from tools.proxycat_build.cli import _parser, main
 from tools.proxycat_build.config import BuildError
 
 
@@ -150,6 +150,53 @@ class XCFrameworkSliceTests(unittest.TestCase):
                     with self.subTest(contents=contents):
                         (framework / "Info.plist").write_bytes(contents)
                         self.assertFalse(mihomo.has_macos_slice())
+
+
+class ProjectGenerationTests(unittest.TestCase):
+    def test_all_recreates_project_and_preserves_user_settings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bundle = root / "ProxyCat.xcodeproj"
+            (root / "project.yml").touch()
+            old = bundle / "xcshareddata/xcschemes/Removed.xcscheme"
+            old.parent.mkdir(parents=True)
+            old.touch()
+            personal = bundle / "xcuserdata/dev.xcuserdatad/xcdebugger/Breakpoints_v2.xcbkptlist"
+            personal.parent.mkdir(parents=True)
+            personal.write_text("breakpoints")
+
+            def generate(*args, **kwargs):
+                self.assertFalse(old.exists())
+                (bundle / "project.pbxproj").write_text("new")
+
+            with (
+                patch.object(mihomo, "initialize"),
+                patch.object(mihomo, "build"),
+                patch.object(project, "ROOT", root),
+                patch.object(project, "XCODEPROJ_PATH", bundle),
+                patch.object(project, "require", return_value="xcodegen"),
+                patch.object(project, "project_env", return_value={
+                    "PROXYCAT_MARKETING_VERSION": "1.0",
+                    "PROXYCAT_BUILD_NUMBER": "1",
+                    "XCODE_DEVELOPMENT_TEAM": "",
+                }),
+                patch.object(project, "run", side_effect=generate),
+            ):
+                self.assertEqual(main(["all"]), 0)
+            self.assertEqual((bundle / "project.pbxproj").read_text(), "new")
+            self.assertEqual(personal.read_text(), "breakpoints")
+
+    def test_failed_recreation_restores_previous_project(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp) / "ProxyCat.xcodeproj"
+            bundle.mkdir()
+            project_file = bundle / "project.pbxproj"
+            project_file.write_text("old")
+            with self.assertRaises(BuildError), project._fresh_project(bundle):
+                bundle.mkdir()
+                project_file.write_text("incomplete")
+                raise BuildError("generation failed")
+            self.assertEqual(project_file.read_text(), "old")
 
 
 class CliParserTests(unittest.TestCase):

@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import Library
 import NetworkExtension
@@ -54,7 +55,8 @@ struct VPNMenu: View {
     }
 
     private func showMainWindow() {
-        openWindow(id: ProxyCatMacApp.mainWindowID)
+        openWindow(id: ProxyCatApp.mainWindowID)
         NSApplication.shared.activate()
     }
 }
+#endif

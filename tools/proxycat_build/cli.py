@@ -106,12 +106,12 @@ def _parser() -> argparse.ArgumentParser:
     )
     _add_mihomo_build_options(p, target=False)
 
-    p = command("all", "mihomo-init + libmihomo + project", _all)
+    p = command("all", "initialize mihomo, build libmihomo, and recreate the Xcode project", _all)
     _add_mihomo_build_options(p, target=False)
 
     p = command(
         "all-obf",
-        "mihomo-init + obfuscated libmihomo + project",
+        "initialize mihomo, build obfuscated libmihomo, and recreate the Xcode project",
         lambda args: _all(args, force_obfuscate=True),
     )
     _add_mihomo_build_options(p, target=False)
@@ -190,7 +190,7 @@ def _build_libmihomo(args: argparse.Namespace, *, force_obfuscate: bool = False)
 def _all(args: argparse.Namespace, *, force_obfuscate: bool = False) -> None:
     mihomo.initialize()
     _build_libmihomo(args, force_obfuscate=force_obfuscate)
-    project.generate()
+    project.generate(recreate=True)
 
 
 def _build_device(args: argparse.Namespace) -> None:
