@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: libmihomo/go.mod
+          cache-dependency-path: libmihomo/go.sum
+      - name: Test libmihomo
+        working-directory: libmihomo
+        run: go test ./...
+
+  python:
+    name: Python build script tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.10'
+      - name: Test build scripts
+        run: python3 -m unittest discover -s tools/tests -t . -v
+
+  swift:
+    name: Swift tests (iOS Simulator)
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # Project build numbers come from the commit count.
+          persist-credentials: false
+          submodules: recursive
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.10'
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: libmihomo/go.mod
+          cache-dependency-path: libmihomo/go.sum
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Install gomobile and gobind
+        working-directory: libmihomo
+        run: |
+          mobile_version=$(go list -m -f '{{.Version}}' golang.org/x/mobile)
+          go install "golang.org/x/mobile/cmd/gomobile@$mobile_version" "golang.org/x/mobile/cmd/gobind@$mobile_version"
+      - name: Build Libmihomo and generate Xcode project
+        run: |
+          python3 build.py libmihomo --target sim
+          python3 build.py project
+      - name: Test Library on iPhone simulator
+        run: >-
+          xcodebuild test -project ProxyCat.xcodeproj -scheme Library
+          -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=latest'
+          -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO
