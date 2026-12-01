@@ -30,6 +30,7 @@
     },
     "%@" : {
       "extractionState" : "manual",
+      "generatesSymbol" : false,
       "localizations" : {
         "ja" : {
           "stringUnit" : {
@@ -1580,6 +1581,7 @@
     },
     "Clear cache?" : {
       "extractionState" : "manual",
+      "generatesSymbol" : false,
       "localizations" : {
         "ja" : {
           "stringUnit" : {
@@ -2527,6 +2529,7 @@
     "Daily traffic" : {
       "comment" : "Statistics chart card title.",
       "extractionState" : "manual",
+      "generatesSymbol" : false,
       "localizations" : {
         "ja" : {
           "stringUnit" : {
@@ -6766,6 +6769,7 @@
     },
     "Protocol" : {
       "extractionState" : "manual",
+      "generatesSymbol" : false,
       "localizations" : {
         "ja" : {
           "stringUnit" : {
@@ -6977,6 +6981,7 @@
     "Recent days" : {
       "comment" : "Statistics list section title.",
       "extractionState" : "manual",
+      "generatesSymbol" : false,
       "localizations" : {
         "ja" : {
           "stringUnit" : {
@@ -7543,6 +7548,7 @@
     "Reset statistics?" : {
       "comment" : "Confirmation dialog title for the Reset Statistics action.",
       "extractionState" : "manual",
+      "generatesSymbol" : false,
       "localizations" : {
         "ja" : {
           "stringUnit" : {
@@ -7681,6 +7687,7 @@
     },
     "Restore from iCloud?" : {
       "extractionState" : "manual",
+      "generatesSymbol" : false,
       "localizations" : {
         "ja" : {
           "stringUnit" : {
@@ -8335,6 +8342,7 @@
     },
     "Settings…" : {
       "extractionState" : "manual",
+      "generatesSymbol" : false,
       "localizations" : {
         "ja" : {
           "stringUnit" : {
@@ -9733,6 +9741,7 @@
     },
     "Type" : {
       "extractionState" : "manual",
+      "generatesSymbol" : false,
       "localizations" : {
         "ja" : {
           "stringUnit" : {
@@ -10534,5 +10543,5 @@
       }
     }
   },
-  "version" : "1.0"
+  "version" : "1.1"
 }
