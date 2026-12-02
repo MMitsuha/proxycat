@@ -39,8 +39,11 @@ struct ProxyCatApp: App {
             .frame(width: 580, height: 540)
         }
 
-        MenuBarExtra("ProxyCat", systemImage: environment.profile.isConnected ? "shield.fill" : "shield") {
+        MenuBarExtra {
             VPNMenu(profile: environment.profile)
+        } label: {
+            Label("ProxyCat", image: "ProxyCatFace")
+                .fontWeight(environment.profile.isConnected ? .black : .regular)
         }
         #endif
     }

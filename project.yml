@@ -108,6 +108,8 @@ targets:
         excludes: ["**/Info.plist"]
       - path: PcatControl/SetVPNConnectionIntent.swift
         destinationFilters: [iOS]
+      - path: PcatControl/Assets.xcassets
+        destinationFilters: [macOS]
       - path: Localizable.xcstrings
       - path: AppIcon.icon
     preBuildScripts:

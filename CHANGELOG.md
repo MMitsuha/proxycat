@@ -16,6 +16,7 @@ ProxyCat 的所有重要变更都记录在本文件。格式参考 [Keep a Chang
 
 ### 变更
 
+- macOS 顶部菜单栏使用 ProxyCat 猫脸图标，VPN 连接后图标线条加粗。
 - Xcode 中使用同一个 `Pcat` scheme 构建 iOS 和 macOS 应用，使用 `Library` 运行两端的单元测试。`python3 build.py all` 会在重建内核后重新创建 Xcode 工程，清理旧的共享 scheme。
 - 添加节点页拆成「节点」与「连接参数」两段：节点名与加入分组在上，协议与选项在下，链接导入改为区块内的粘贴按钮。
 - 隐私默认收紧：设置中的「停用 Web 控制器」默认开启，新安装不再让 mihomo 绑定本机 HTTP 控制面板与内置 Web UI，仪表盘的「打开 Web UI」需先在设置中放开；网页编辑器仍然默认关闭。
