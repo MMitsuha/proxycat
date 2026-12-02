@@ -17,6 +17,7 @@ ProxyCat 的所有重要变更都记录在本文件。格式参考 [Keep a Chang
 
 ### 变更
 
+- README 与 MITM 文档补充 JavaScript 重写规则的说明：动作名称、URL 命中即生效、脚本字段与执行限制，并补充 macOS 根证书信任步骤。
 - 在配置示例和文档中注明，iOS 与 macOS 的 VPN 扩展在启动或重载时都会将 `dns.enhanced-mode` 固定为 `redir-host`，即使 YAML 中填写了 `fake-ip`。
 - macOS 顶部菜单栏使用 ProxyCat 猫脸图标，VPN 连接后图标线条加粗。
 - Xcode 中使用同一个 `Pcat` scheme 构建 iOS 和 macOS 应用，使用 `Library` 运行两端的单元测试。`python3 build.py all` 会在重建内核后重新创建 Xcode 工程，清理旧的共享 scheme。

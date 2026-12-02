@@ -17,7 +17,9 @@ The rule editor checks URL and replacement match patterns with mihomo. Save upda
 
 ## Certificate Setup
 
-HTTPS rewriting requires iOS to trust ProxyCat's local MITM root CA.
+HTTPS rewriting requires the device to trust ProxyCat's local MITM root CA.
+
+On iOS:
 
 1. Open ProxyCat Settings.
 2. In `MITM Certificate`, tap `Install Certificate`.
@@ -31,7 +33,9 @@ ProxyCat stores the generated files in the shared App Group working directory:
 - `Working/mitm_ca.crt`
 - `Working/mitm_ca.key`
 
-Keep `mitm_ca.key` private. If the certificate or key is deleted, ProxyCat creates a new local root CA the next time `Install Certificate` is used, and any previously installed root CA should be removed from iOS.
+Keep `mitm_ca.key` private. If the certificate or key is deleted, ProxyCat creates a new local root CA the next time `Install Certificate` is used, and any previously installed root CA should be removed from the device.
+
+On macOS, `Install Certificate` opens `mitm_ca.crt` in Keychain Access. Set the certificate's trust to **Always Trust**, then return to ProxyCat and tap `Refresh Status`.
 
 ## YAML Shape
 

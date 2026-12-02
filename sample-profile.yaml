@@ -58,6 +58,13 @@ dns:
 #       action: response-body
 #       old: '"score":\d+'
 #       new: '"score":999'
+#     - url: '^https?://example\.com/.*'
+#       action: request-js
+#       script: |
+#         function rewrite(request) {
+#           request.headers["X-Preview"] = ["on"]
+#           return request
+#         }
 
 # DIRECT is built in; add your own proxies and list them here.
 proxy-groups:
