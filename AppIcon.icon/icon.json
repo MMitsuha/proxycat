@@ -6,6 +6,7 @@
         {
           "blend-mode" : "normal",
           "fill" : "automatic",
+          "hidden" : false,
           "image-name" : "cat-svgrepo-com.svg",
           "name" : "cat"
         }

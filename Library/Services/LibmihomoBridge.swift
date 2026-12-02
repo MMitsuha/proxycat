@@ -96,6 +96,15 @@ public enum LibmihomoBridge {
         if let error { throw error }
     }
 
+    public static func validateMitmRuleScript(_ script: String) throws {
+        guard !script.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw MitmProfileConfigError.missingRuleScript
+        }
+        var error: NSError?
+        LibmihomoValidateMitmRuleScript(script, &error)
+        if let error { throw error }
+    }
+
     /// Tell the embedded gRPC command server where to listen. Path must
     /// be inside the App Group container so the host app can connect.
     public static func setCommandSocketPath(_ path: String) {

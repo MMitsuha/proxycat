@@ -44,13 +44,25 @@ func openEditorSource(s string) (editorSource, error) {
 
 // Only spans consisting entirely of form-owned YAML can be replaced. go-yaml
 // gives start locations, so verify the resulting syntax tree after the splice.
-func editableNode(path string, n *yaml.Node, preserveComment bool) (int, error) {
+func editableNode(path string, n *yaml.Node, preserveComment bool, scriptEnds map[int]int) (int, error) {
 	if n.Kind == yaml.AliasNode || n.Anchor != "" || n.Style&(yaml.TaggedStyle|yaml.LiteralStyle|yaml.FoldedStyle) != 0 || (n.LineComment != "" && !preserveComment) {
 		return 0, editorError(path, n, "use the YAML editor to preserve comments, anchors or scalar syntax")
 	}
 	end := n.Line
-	for _, child := range n.Content {
-		last, err := editableNode(path, child, false)
+	for i, child := range n.Content {
+		// Literal scripts preserve internal line breaks. Count their source
+		// lines so a final script can be spliced without consuming adjacent YAML.
+		if scriptEnds != nil && n.Kind == yaml.MappingNode && i%2 == 1 && n.Content[i-1].Value == "script" &&
+			child.Style == yaml.LiteralStyle && child.Anchor == "" && child.LineComment == "" {
+			last := child.Line + strings.Count(child.Value, "\n")
+			if child.Value != "" && !strings.HasSuffix(child.Value, "\n") {
+				last++
+			}
+			scriptEnds[child.Line] = last
+			end = max(end, last)
+			continue
+		}
+		last, err := editableNode(path, child, false, scriptEnds)
 		if err != nil {
 			return 0, err
 		}
@@ -75,11 +87,15 @@ func (e editorSource) fieldSpan(name string) (editorSpan, error) {
 	if err := cfg.readField(name, p.value, true); err != nil {
 		return editorSpan{}, err
 	}
-	if _, err := editableNode(path, p.key, false); err != nil {
+	if _, err := editableNode(path, p.key, false, nil); err != nil {
 		return editorSpan{}, err
 	}
 	inlineScalar := p.value.Kind == yaml.ScalarNode && p.key.Line == p.value.Line
-	end, err := editableNode(path, p.value, inlineScalar)
+	var scriptEnds map[int]int
+	if name == "rules" {
+		scriptEnds = make(map[int]int)
+	}
+	end, err := editableNode(path, p.value, inlineScalar, scriptEnds)
 	if err != nil {
 		return editorSpan{}, err
 	}
@@ -91,9 +107,12 @@ func (e editorSource) fieldSpan(name string) (editorSpan, error) {
 	if !strings.HasPrefix(line, name+":") {
 		return editorSpan{}, editorError(path, p.key, "use the YAML editor for complex field keys")
 	}
-	for _, s := range e.lines[start:end] {
-		if strings.HasPrefix(strings.TrimSpace(s), "#") {
+	for line := start; line < end; line++ {
+		if strings.HasPrefix(strings.TrimSpace(e.lines[line]), "#") {
 			return editorSpan{}, editorError(path, p.key, "use the YAML editor to preserve comments")
+		}
+		if last, ok := scriptEnds[line+1]; ok {
+			line = last - 1 // '#' inside a literal script is JavaScript source.
 		}
 	}
 	raw := strings.Join(e.lines[start:end], "")

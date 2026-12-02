@@ -20,6 +20,8 @@ tun:
 
 dns:
   enable: true
+  # ProxyCat's VPN extension overrides enhanced-mode with redir-host on every
+  # start and reload, even when the profile specifies fake-ip.
   enhanced-mode: fake-ip
   fake-ip-range: 198.18.0.1/16
   default-nameserver:

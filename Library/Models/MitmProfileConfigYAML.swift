@@ -34,16 +34,18 @@ public enum MitmProfileConfigYAML {
         var action: MitmRewriteRule.Action
         var old: String?
         var new: String?
+        var script: String?
 
         init(_ rule: MitmRewriteRule) {
             url = rule.url
             action = rule.action
             if action.usesPatternReplacement && !rule.old.isEmpty { old = rule.old }
             if action.requiresNewValue { new = rule.new }
+            if action.usesScript { script = rule.script }
         }
 
         var rule: MitmRewriteRule {
-            MitmRewriteRule(url: url, action: action, old: old ?? "", new: new ?? "")
+            MitmRewriteRule(url: url, action: action, old: old ?? "", new: new ?? "", script: script ?? "")
         }
     }
 
@@ -78,6 +80,9 @@ public enum MitmProfileConfigYAML {
                 }
                 if rule.action.requiresNewValue && rule.new.isEmpty {
                     throw MitmProfileConfigError.missingRuleNewValue(rule.action.rawValue)
+                }
+                if rule.action.usesScript {
+                    try LibmihomoBridge.validateMitmRuleScript(rule.script)
                 }
             }
             changes.rules = config.rules.map(RuleFields.init)

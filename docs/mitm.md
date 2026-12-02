@@ -89,11 +89,13 @@ Request-side actions:
 - `307`: return a `307` redirect to `new`.
 - `request-header`: rewrite request headers with `old` and `new`.
 - `request-body`: rewrite request body with `old` and `new`.
+- `request-js`: pass the request to an inline JavaScript function before forwarding.
 
 Response-side actions:
 
 - `response-header`: rewrite response headers with `old` and `new`.
 - `response-body`: rewrite response body with `old` and `new`.
+- `response-js`: pass the upstream response to an inline JavaScript function before replying.
 
 For `302` and `307`, `new` may reference URL capture groups as `$1`, `$2`, and so on. For header and body rewrites, `old` is the regular expression to replace and `new` may also reference capture groups. Omitting `old` replaces each header line or the entire body.
 
@@ -101,8 +103,54 @@ Body rewrites apply to text, JSON, XML, Atom, XHTML, and form-encoded content. R
 
 The rewrite buffer accepts up to 1 MiB of wire data and 1 MiB of decoded text per body. Larger bodies, event streams, partial responses, and bodies with unsupported encodings pass through unchanged.
 
+## JavaScript rules
+
+In the MITM rule editor, select **Request JavaScript** or **Response JavaScript** and edit the function. In YAML, put the same source in the rule’s `script` field. The following rules add a header to the request and change a field in the JSON response. Include the service port in `mitm.ports`.
+
+```yaml
+mitm:
+  enable: true
+  domain: [localhost]
+  ports: [8080]
+  rules:
+    - url: '^http://localhost:8080/settings$'
+      action: request-js
+      script: |
+        function rewrite(request) {
+          request.headers["X-Preview"] = ["dark"]
+          return request
+        }
+    - url: '^http://localhost:8080/settings$'
+      action: response-js
+      script: |
+        function rewrite(response) {
+          const settings = JSON.parse(response.body)
+          settings.theme = "dark"
+          response.body = JSON.stringify(settings)
+          return response
+        }
+```
+
+Each matching message gets a fresh JavaScript environment. Return the complete message synchronously. The following fields are available.
+
+| Field | Request | Response |
+|---|---|---|
+| `url` | Absolute URL. The path and query can change within the original origin. | URL of the forwarded request, read-only. |
+| `method` | HTTP method. HEAD retains its method and body semantics. | |
+| `status` | | Numeric HTTP status. |
+| `headers` | Object mapping header names to arrays of string values. | Same format, including repeated fields such as `Set-Cookie`. |
+| `body` | UTF-8 text, or an empty string for an absent body. | UTF-8 text. Supported gzip bodies are decoded before the call. |
+
+The script actions run on every message whose URL matches a rule; matching alone is enough. Request rules and response rules are evaluated independently, so one URL can use either phase or both.
+
+The engine manages framing and routing headers, including `Host`, `Content-Encoding` and `Content-Length`. Return the original values for these fields. After a successful body change, the engine sets the encoded byte length. The body size, content type and encoding limits above also apply to script rules. When the body is ineligible, the whole message passes through. A script exception, timeout or invalid result discards all edits to that message.
+
+Scripts can contain up to 64 KiB of UTF-8 source. A single execution has a 250 ms deadline and a 16 MiB JavaScript heap budget. To bound memory use in the tunnel extension, one script at a time can buffer a message and execute. A message that waits longer than 250 ms for that slot passes through.
+
 ## iOS Notes
 
 For ProxyCat profiles, keep `tun.enable: true`; the Network Extension still owns the TUN file descriptor and route setup. Do not add `tun.file-descriptor` manually.
 
-MITM only changes traffic that matches the `mitm` block. Normal routing, proxy selection, rules, DNS behavior, and the native Proxies / Connections views continue to use the rest of the active mihomo profile.
+MITM only changes traffic that matches the `mitm` block. Normal routing, proxy selection, rules, and the native Proxies / Connections views continue to use the rest of the active mihomo profile.
+
+On iOS and macOS, the VPN extension sets `dns.enhanced-mode` to `redir-host` each time it starts or reloads the active profile. This overrides `fake-ip` in the YAML whether MITM is enabled or disabled.

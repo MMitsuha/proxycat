@@ -7,3 +7,8 @@ func ValidateMitmRulePattern(pattern string) error {
 	_, err := rewrite.CompileRulePattern(pattern)
 	return err
 }
+
+// ValidateMitmRuleScript checks inline rewrite source with the profile compiler.
+func ValidateMitmRuleScript(source string) error {
+	return rewrite.ValidateScript(source)
+}

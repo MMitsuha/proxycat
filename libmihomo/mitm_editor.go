@@ -20,6 +20,7 @@ type editorRule struct {
 	Action string `json:"action" yaml:"action"`
 	Old    string `json:"old,omitempty" yaml:"old,omitempty"`
 	New    string `json:"new,omitempty" yaml:"new,omitempty"`
+	Script string `json:"script,omitempty" yaml:"script,omitempty"`
 }
 
 type editorConfig struct {
@@ -207,6 +208,8 @@ func projectEditorRule(n *yaml.Node) (editorRule, error) {
 			rule.Old = p.value.Value
 		case "new":
 			rule.New = p.value.Value
+		case "script":
+			rule.Script = p.value.Value
 		default:
 			return rule, editorError(path+"."+name, p.key, "this rule field needs the YAML editor")
 		}
@@ -215,10 +218,14 @@ func projectEditorRule(n *yaml.Node) (editorRule, error) {
 	if !known || strings.TrimSpace(rule.URL) == "" {
 		return rule, editorError(path, n, "this URL or action needs the YAML editor")
 	}
-	if old := fields["old"]; old.key != nil && (rule.Old == "" || action < C.MitmRequestHeader) {
+	scriptAction := action == C.MitmRequestJS || action == C.MitmResponseJS
+	if script := fields["script"]; script.key != nil && !scriptAction {
+		return rule, editorError(path+".script", script.key, "use YAML to preserve the script on this action")
+	}
+	if old := fields["old"]; old.key != nil && (rule.Old == "" || action < C.MitmRequestHeader || scriptAction) {
 		return rule, editorError(path+".old", old.key, "use YAML to preserve the explicit pattern")
 	}
-	if replacement := fields["new"]; replacement.key != nil && action < C.Mitm302 {
+	if replacement := fields["new"]; replacement.key != nil && (action < C.Mitm302 || scriptAction) {
 		return rule, editorError(path+".new", replacement.key, "use YAML to preserve the explicit replacement")
 	}
 	return rule, nil

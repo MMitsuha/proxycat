@@ -3438,6 +3438,29 @@
         }
       }
     },
+    "Enter a JavaScript function named rewrite." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rewrite という名前の JavaScript 関数を入力してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Введите функцию JavaScript с именем rewrite."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请输入名为 rewrite 的 JavaScript 函数。"
+          }
+        }
+      }
+    },
     "Enter a TCP port from 1 to 65535." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4493,6 +4516,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在本设备上至少从仪表盘点过一次「连接」后，iOS 才会启用自动连接。"
+          }
+        }
+      }
+    },
+    "JavaScript" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "JavaScript"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "JavaScript"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "JavaScript"
           }
         }
       }
@@ -7521,6 +7567,29 @@
         }
       }
     },
+    "Request JavaScript" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "JavaScript でリクエストを変更"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Изменение запроса с помощью JavaScript"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 JavaScript 修改请求"
+          }
+        }
+      }
+    },
     "Reset" : {
       "comment" : "Confirmation button on the Reset Statistics dialog.",
       "extractionState" : "manual",
@@ -7658,6 +7727,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "响应头"
+          }
+        }
+      }
+    },
+    "Response JavaScript" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "JavaScript でレスポンスを変更"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Изменение ответа с помощью JavaScript"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 JavaScript 修改响应"
           }
         }
       }

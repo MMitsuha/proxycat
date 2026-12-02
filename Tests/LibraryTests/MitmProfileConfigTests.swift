@@ -198,4 +198,35 @@ import Testing
             Issue.record("Unexpected error: \(error)")
         }
     }
+
+    @Test func editAndReopenMultilineJavaScriptRules() throws {
+        let yaml = """
+        mode: rule
+        mitm:
+          rules:
+            - url: localhost/settings
+              action: request-js
+              script: |-
+                function rewrite(message) {
+                  return message
+                }
+        """
+        var config = try MitmProfileConfigYAML.editableConfig(from: yaml)
+        #expect(config.rulesReadOnlyReason == nil)
+        let request = try #require(config.rules.first)
+        #expect(request.action == .requestJS)
+        #expect(request.script.contains("\n  return message\n"))
+        config.rules[0].script = request.script.replacingOccurrences(of: "  return", with: "  // request\n  return")
+        config.rules.append(MitmRewriteRule(url: request.url, action: .responseJS, script: request.script))
+        let saved = try MitmProfileConfigYAML.replacingConfig(in: yaml, with: config)
+        #expect(try MitmProfileConfigYAML.editableConfig(from: saved) == config)
+        try LibmihomoBridge.validate(yaml: Data(saved.utf8))
+    }
+
+    @Test func rejectsInvalidJavaScriptOnSave() {
+        let rule = MitmRewriteRule(url: "localhost", action: .requestJS, script: "function rewrite(")
+        #expect(throws: (any Error).self) {
+            try MitmProfileConfigYAML.replacingConfig(in: "", with: MitmProfileConfig(rules: [rule]))
+        }
+    }
 }

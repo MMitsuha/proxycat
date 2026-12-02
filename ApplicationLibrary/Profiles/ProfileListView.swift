@@ -19,12 +19,16 @@ public struct ProfileListView: View {
             if showProfileTips, let currentTip {
                 Section {
                     ProfileTipRow(tip: currentTip)
+                        #if os(macOS)
+                        .padding(.vertical, 12)
+                        #else
                         .listRowInsets(EdgeInsets(
                             top: 12,
                             leading: ProxyCatUI.cardPadding,
                             bottom: 12,
                             trailing: ProxyCatUI.cardPadding
                         ))
+                        #endif
                 }
             }
             if profileStore.profiles.isEmpty {

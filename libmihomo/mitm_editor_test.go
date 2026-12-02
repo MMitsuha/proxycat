@@ -49,6 +49,11 @@ func TestMitmEditorUnsafeForms(t *testing.T) {
 		{"mitm:\n  rules:\n    - {url: 'a', action: 'future'}\n", `{"rules":[]}`},
 		{"mitm:\n  rules:\n    - {url: a, action: reject, extra: keep}\n", `{"rules":[]}`},
 		{"mitm:\n  rules:\n    - {url: a, action: response-body, old: '', new: x}\n", `{"rules":[]}`},
+		{"mitm:\n  rules:\n    - {url: a, action: request-js, old: pattern, script: code}\n", `{"rules":[]}`},
+		{"mitm:\n  rules:\n    - {url: a, action: response-js, new: value, script: code}\n", `{"rules":[]}`},
+		{"mitm:\n  rules:\n    - {url: a, action: response-body, new: x, script: code}\n", `{"rules":[]}`},
+		{"mitm:\n  rules:\n    - url: a\n      action: request-js\n      script: | # keep\n        return message\n", `{"rules":[]}`},
+		{"mitm:\n  rules:\n    - url: a\n      action: request-js\n      script: &saved |\n        return message\nother: *saved\n", `{"rules":[]}`},
 		{"mitm:\n  ports: &a [80]\nother: *a\n", `{"ports":[]}`},
 		{"defaults: &d {ports: [80]}\nmitm:\n  <<: *d\n", `{"ports":[]}`},
 		{"defaults: &d {mitm: {ports: [80]}}\n<<: *d\n", `{"ports":[]}`},
@@ -125,6 +130,38 @@ func TestMitmEditorCanEditMultilineReplacementAgain(t *testing.T) {
 	}
 	if _, err = PatchMitmEditorConfig(updated, updated, []byte(`{"rules":[]}`)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestMitmEditorLiteralScriptRoundTrip(t *testing.T) {
+	const suffix = "  ports: [80, 443] # keep\nother: untouched\n"
+	const source = "mitm:\n  rules:\n    - url: example\n      action: request-js\n      script: |\n        const label = `line one\n        # line two`\n        return message\n" + suffix
+	const patch = `{"rules":[{"url":"example","action":"response-js","script":"message.body = 'updated'\nreturn message"}]}`
+	check := func(source, action, script string) {
+		t.Helper()
+		data, err := ReadMitmEditorConfig(source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var config struct {
+			Rules               []struct{ Action, Script string }
+			RulesReadOnlyReason string
+		}
+		if err := json.Unmarshal(data, &config); err != nil {
+			t.Fatal(err)
+		}
+		if config.RulesReadOnlyReason != "" || len(config.Rules) != 1 || config.Rules[0].Action != action || config.Rules[0].Script != script {
+			t.Fatalf("unexpected projection: %s", data)
+		}
+	}
+	check(source, "request-js", "const label = `line one\n# line two`\nreturn message\n")
+	updated, err := PatchMitmEditorConfig(source, source, []byte(patch))
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(updated, "response-js", "message.body = 'updated'\nreturn message")
+	if !strings.HasSuffix(updated, suffix) {
+		t.Fatalf("changed adjacent fields: %s", updated)
 	}
 }
 

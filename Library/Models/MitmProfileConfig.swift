@@ -59,16 +59,22 @@ public struct MitmRewriteRule: Identifiable, Sendable {
         case redirect307 = "307"
         case requestHeader = "request-header"
         case requestBody = "request-body"
+        case requestJS = "request-js"
         case responseHeader = "response-header"
         case responseBody = "response-body"
+        case responseJS = "response-js"
 
         public var id: String { rawValue }
+
+        public var usesScript: Bool {
+            self == .requestJS || self == .responseJS
+        }
 
         public var usesPatternReplacement: Bool {
             switch self {
             case .requestHeader, .requestBody, .responseHeader, .responseBody:
                 return true
-            case .reject, .reject200, .rejectImg, .rejectDict, .rejectArray, .redirect302, .redirect307:
+            case .reject, .reject200, .rejectImg, .rejectDict, .rejectArray, .redirect302, .redirect307, .requestJS, .responseJS:
                 return false
             }
         }
@@ -77,7 +83,7 @@ public struct MitmRewriteRule: Identifiable, Sendable {
             switch self {
             case .redirect302, .redirect307, .requestHeader, .requestBody, .responseHeader, .responseBody:
                 return true
-            case .reject, .reject200, .rejectImg, .rejectDict, .rejectArray:
+            case .reject, .reject200, .rejectImg, .rejectDict, .rejectArray, .requestJS, .responseJS:
                 return false
             }
         }
@@ -88,19 +94,22 @@ public struct MitmRewriteRule: Identifiable, Sendable {
     public var action: Action
     public var old: String
     public var new: String
+    public var script: String
 
     public init(
         id: UUID = UUID(),
         url: String = "",
         action: Action = .reject,
         old: String = "",
-        new: String = ""
+        new: String = "",
+        script: String = ""
     ) {
         self.id = id
         self.url = url
         self.action = action
         self.old = old
         self.new = new
+        self.script = script
     }
 }
 
@@ -110,6 +119,7 @@ extension MitmRewriteRule: Equatable {
             && lhs.action == rhs.action
             && lhs.old == rhs.old
             && lhs.new == rhs.new
+            && lhs.script == rhs.script
     }
 }
 
@@ -118,6 +128,7 @@ public enum MitmProfileConfigError: LocalizedError, Equatable {
     case missingEnabledPort
     case missingRuleURL
     case missingRuleNewValue(String)
+    case missingRuleScript
 
     public var errorDescription: String? {
         switch self {
@@ -129,6 +140,8 @@ public enum MitmProfileConfigError: LocalizedError, Equatable {
             return String(localized: "Every MITM rewrite rule needs a URL pattern.", bundle: .main)
         case let .missingRuleNewValue(action):
             return String(localized: "MITM action \(action) needs a replacement value.", bundle: .main)
+        case .missingRuleScript:
+            return String(localized: "Enter a JavaScript function named rewrite.", bundle: .main)
         }
     }
 }

@@ -23,8 +23,10 @@ extension MitmRewriteRule.Action {
         case .redirect307: return "307 Redirect"
         case .requestHeader: return "Request Header"
         case .requestBody: return "Request Body"
+        case .requestJS: return "Request JavaScript"
         case .responseHeader: return "Response Header"
         case .responseBody: return "Response Body"
+        case .responseJS: return "Response JavaScript"
         }
     }
 
@@ -36,7 +38,7 @@ extension MitmRewriteRule.Action {
             return "New Header"
         case .requestBody, .responseBody:
             return "Replacement"
-        case .reject, .reject200, .rejectImg, .rejectDict, .rejectArray:
+        case .reject, .reject200, .rejectImg, .rejectDict, .rejectArray, .requestJS, .responseJS:
             return "New"
         }
     }
@@ -78,15 +80,17 @@ struct MitmFieldError: View {
 }
 
 struct MitmRewriteRuleEditor: View {
-    private struct Patterns: Equatable, Sendable {
+    private struct ValidationInputs: Equatable, Sendable {
         let url: String
         let old: String
+        let script: String?
     }
 
     private struct Validation: Sendable {
-        let patterns: Patterns
+        let inputs: ValidationInputs
         let urlError: String?
         let oldError: String?
+        let scriptError: String?
     }
 
     @Environment(\.dismiss) private var dismiss
@@ -113,6 +117,26 @@ struct MitmRewriteRuleEditor: View {
                 }
                 .pickerStyle(.menu)
                 .accessibilityIdentifier("mitm.rule.action")
+                .onChange(of: rule.action) { oldAction, newAction in
+                    if newAction.usesScript && !oldAction.usesScript && rule.script.isEmpty {
+                        rule.script = "function rewrite(message) {\n    return message\n}"
+                    }
+                }
+            }
+
+            if rule.action.usesScript {
+                Section {
+                    YAMLCodeEditor(text: $rule.script, isEditable: true)
+                        .frame(minHeight: 160)
+                        .accessibilityLabel(Text("JavaScript"))
+                        .accessibilityIdentifier("mitm.rule.script")
+                    if let error = currentValidation?.scriptError {
+                        MitmFieldError(message: error)
+                            .accessibilityIdentifier("mitm.rule.script.error")
+                    }
+                } header: {
+                    Text("JavaScript")
+                }
             }
 
             if rule.action.usesPatternReplacement {
@@ -146,24 +170,28 @@ struct MitmRewriteRuleEditor: View {
             FormSaveToolbar(
                 isWorking: false,
                 canSave: currentValidation != nil && urlError == nil
-                    && currentValidation?.oldError == nil && replacementError == nil,
+                    && currentValidation?.oldError == nil && currentValidation?.scriptError == nil
+                    && replacementError == nil,
                 onCancel: { dismiss() },
                 onSave: {
-                    onSave(rule)
+                    var saved = rule
+                    if !saved.action.usesScript { saved.script = "" }
+                    onSave(saved)
                     dismiss()
                 }
             )
         }
-        .task(id: patterns) {
-            let inputs = patterns
+        .task(id: validationInputs) {
+            let inputs = validationInputs
             do {
                 try await Task.sleep(for: .milliseconds(150))
             } catch { return }
             let result = await Task.detached(priority: .userInitiated) {
                 Validation(
-                    patterns: inputs,
+                    inputs: inputs,
                     urlError: Self.patternError(inputs.url),
-                    oldError: Self.patternError(inputs.old)
+                    oldError: Self.patternError(inputs.old),
+                    scriptError: inputs.script.flatMap(Self.scriptError)
                 )
             }.value
             if !Task.isCancelled { validation = result }
@@ -186,19 +214,20 @@ struct MitmRewriteRuleEditor: View {
         }
     }
 
-    private var patterns: Patterns {
-        Patterns(
+    private var validationInputs: ValidationInputs {
+        ValidationInputs(
             url: rule.url.trimmingCharacters(in: .whitespacesAndNewlines),
-            old: rule.action.usesPatternReplacement ? rule.old : ""
+            old: rule.action.usesPatternReplacement ? rule.old : "",
+            script: rule.action.usesScript ? rule.script : nil
         )
     }
 
     private var currentValidation: Validation? {
-        validation?.patterns == patterns ? validation : nil
+        validation?.inputs == validationInputs ? validation : nil
     }
 
     private var urlError: String? {
-        if patterns.url.isEmpty { return String(localized: "URL pattern cannot be empty.") }
+        if validationInputs.url.isEmpty { return String(localized: "URL pattern cannot be empty.") }
         return currentValidation?.urlError
     }
 
@@ -212,6 +241,15 @@ struct MitmRewriteRuleEditor: View {
         guard !pattern.isEmpty else { return nil }
         do {
             try LibmihomoBridge.validateMitmRulePattern(pattern)
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    private nonisolated static func scriptError(_ script: String) -> String? {
+        do {
+            try LibmihomoBridge.validateMitmRuleScript(script)
             return nil
         } catch {
             return error.localizedDescription
