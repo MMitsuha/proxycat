@@ -430,6 +430,7 @@ kbd {
 }
 
 .feedback.is-error { color: var(--danger); }
+.feedback.is-warning { color: var(--warning); }
 
 .gate { display: grid; place-items: center; flex: 1; padding: 26px; }
 

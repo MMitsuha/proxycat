@@ -200,6 +200,9 @@
 
   function setDocument(profile, draft = null) {
     const detail = profile || draft;
+    const isRemote = profiles.some((summary) => summary.id === profile?.id && summary.hasRemote);
+    $("remoteUpdateWarning").hidden = !isRemote;
+    yamlInput.setAttribute("aria-describedby", isRemote ? "remoteUpdateWarning hint" : "hint");
     editor.hidden = !detail;
     emptyState.hidden = Boolean(detail);
     nameInput.value = detail?.name || "";

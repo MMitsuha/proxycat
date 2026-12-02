@@ -8,6 +8,7 @@ public struct ProfileListView: View {
     @State private var currentTip: ProfileTip?
     @State private var showImporter = false
     @State private var actionError: String?
+    @State private var pendingRemoteEdit: EditorSheet?
     @State private var presentedSheet: EditorSheet?
     @State private var shareItem: ProfileShareItem?
 
@@ -182,25 +183,38 @@ public struct ProfileListView: View {
         .sheet(item: $shareItem) { item in
             ShareSheet(url: item.url)
         }
+        .alert(
+            "Edit Remote Profile?",
+            isPresented: Binding(
+                get: { pendingRemoteEdit != nil },
+                set: { if !$0 { pendingRemoteEdit = nil } }
+            ),
+            presenting: pendingRemoteEdit
+        ) { sheet in
+            Button("Cancel", role: .cancel) {}
+            Button("Continue Editing") { presentedSheet = sheet }
+        } message: { _ in
+            Text("The next update will overwrite your local changes to this profile.")
+        }
         .errorAlert($actionError, title: "Action failed", hapticFeedback: true)
     }
 
     @ViewBuilder
     private func profileActions(_ profile: Profile) -> some View {
         Button {
-            presentedSheet = .editing(profile)
+            openEditor(for: profile, using: EditorSheet.editing)
         } label: {
             Label("Edit", systemImage: "pencil")
         }
         .tint(.blue)
         Button {
-            presentedSheet = .nodes(profile)
+            openEditor(for: profile, using: EditorSheet.nodes)
         } label: {
             Label("Manage Nodes", systemImage: "point.3.connected.trianglepath.dotted")
         }
         .tint(.teal)
         Button {
-            presentedSheet = .mitm(profile)
+            openEditor(for: profile, using: EditorSheet.mitm)
         } label: {
             Label("MITM", systemImage: "shield.lefthalf.filled")
         }
@@ -218,6 +232,15 @@ public struct ProfileListView: View {
                 Label("Update Now", systemImage: "arrow.clockwise")
             }
             .tint(.orange)
+        }
+    }
+
+    private func openEditor(for profile: Profile, using makeSheet: (Profile) -> EditorSheet) {
+        let sheet = makeSheet(profile)
+        if profile.remoteURL != nil {
+            pendingRemoteEdit = sheet
+        } else {
+            presentedSheet = sheet
         }
     }
 

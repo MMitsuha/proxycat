@@ -2178,6 +2178,29 @@
         }
       }
     },
+    "Continue Editing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "編集を続ける"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Продолжить редактирование"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "继续编辑"
+          }
+        }
+      }
+    },
     "Copied" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3249,6 +3272,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已编辑"
+          }
+        }
+      }
+    },
+    "Edit Remote Profile?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リモートプロファイルを編集しますか？"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Редактировать удалённый профиль?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑远程配置？"
           }
         }
       }
@@ -9143,6 +9189,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "本地 MITM 根 CA 已被 iOS 信任。启用 MITM 的配置可以使用 HTTPS 重写。"
+          }
+        }
+      }
+    },
+    "The next update will overwrite your local changes to this profile." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "次回の更新で、このプロファイルへのローカル変更は上書きされます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "При следующем обновлении локальные изменения этого профиля будут перезаписаны."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下次更新将覆盖对此配置所做的本地修改。"
           }
         }
       }
