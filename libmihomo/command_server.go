@@ -41,6 +41,7 @@ const (
 
 	controllerMaxMessageBytes = 32 * 1024 * 1024
 	logStreamBuffer           = 128
+	reloadMemoryTrailer       = "proxycat-reload-memory-refused"
 )
 
 type commandServer struct {
@@ -276,8 +277,13 @@ func enqueueLatestLogEvent(ctx context.Context, out chan stampedLogEvent, event 
 // since that's a transient state on the host side (tunnel still
 // connecting); codes.Internal covers parse / apply failures, where the
 // message text carries the precise reason.
-func (s *commandServiceImpl) Reload(_ context.Context, _ *pb.ReloadRequest) (*pb.ReloadResponse, error) {
+func (s *commandServiceImpl) Reload(ctx context.Context, _ *pb.ReloadRequest) (*pb.ReloadResponse, error) {
 	if err := Reload(); err != nil {
+		if errors.Is(err, errReloadMemory) {
+			// Distinguish the core's refusal from gRPC's own message-size limits.
+			_ = grpc.SetTrailer(ctx, metadata.Pairs(reloadMemoryTrailer, "1"))
+			return nil, status.Error(codes.ResourceExhausted, err.Error())
+		}
 		if errors.Is(err, errMihomoNotStarted) {
 			return nil, status.Error(codes.FailedPrecondition, err.Error())
 		}

@@ -96,6 +96,9 @@ public final class SettingsChangeCoordinator {
                 needsReload = false
                 do {
                     try await reload()
+                } catch let refusal as ReloadMemoryError {
+                    // Reconnecting IPC cannot provide more memory for this edit.
+                    onError?(refusal.localizedDescription)
                 } catch {
                     if availability() == .waitingForClient {
                         needsReload = true

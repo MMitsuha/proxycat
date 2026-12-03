@@ -1,0 +1,66 @@
+<h2 id="prepare">准备一个测试接口</h2>
+<p>在自己的设备上调试自己的 HTTPS 服务时，可以用一个响应头验证 ProxyCat 的改写效果。以下用 <code>probe.example.test</code> 代表你的测试域名。请在域名过滤、URL 表达式和测试请求中一起换成实际域名。</p>
+<p>准备一个通过 TCP 443 提供 HTTPS 的测试接口 <code>/health</code>，让它返回 <code>200</code> 和 <code>X-Demo: origin</code>。用设备上信任系统证书的测试客户端访问一次，确认域名可解析、证书有效，并记下响应头的原值。示例使用独立的本地配置，订阅配置的下次更新会覆盖本地编辑。</p>
+
+<h2 id="certificate">在测试设备上信任根证书</h2>
+<p>在 ProxyCat 打开「设置 → MITM 证书」，点「安装证书」。ProxyCat 会打开本机生成的 <code>mitm_ca.crt</code>，首次使用时会同时生成配套的私钥。证书允许系统信任该根签发的 HTTPS 证书，请将私钥 <code>mitm_ca.key</code> 留在本机。</p>
+<ul>
+  <li><strong>iOS</strong>　打开系统「设置 → 通用 → VPN 与设备管理」，选中刚下载的证书描述文件并安装。再到「设置 → 通用 → 关于本机 → 证书信任设置」，为刚安装的根证书开启完全信任。<a href="https://support.apple.com/zh-cn/102390">Apple 证书信任说明</a></li>
+  <li><strong>macOS</strong>　在「钥匙串访问」中将证书导入「登录」钥匙串，双击刚导入的证书，展开「信任」，将 SSL 项设为「始终信任」，关闭窗口并按系统提示确认。</li>
+</ul>
+<p>回到 ProxyCat 的「MITM 证书」，点「刷新状态」，确认显示「已信任」。证书信任属于设备设置，是否对测试服务启用改写则由当前配置决定。</p>
+
+<h2 id="scope">限定域名和端口</h2>
+<ol>
+  <li>在「配置」中找到测试配置。iOS 向右滑动或长按该行，macOS 打开行尾操作菜单，选择「MITM」。</li>
+  <li>在「域名过滤」中只填测试主机名，如 <code>probe.example.test</code>。填完整域名可精确匹配该主机。留空会使域名过滤失效，指定端口上的其他主机也会进入处理范围。</li>
+  <li>在「端口」中仅保留 <code>443</code>，将「加密 SNI」保持为「跳过」。这样，遇到加密客户端问候（ECH）时，连接会按普通连接继续。</li>
+</ol>
+<p>域名与端口决定哪些连接进入 MITM。下一步的 URL 正则进一步决定哪些响应会被修改，同一主机的其他路径仍可能经过本机的 TLS 处理。</p>
+
+<h2 id="rule">替换一个响应头</h2>
+<p>在「重写规则 → 添加规则」中将「操作」设为「响应头」，按下面规则的 <code>url</code>、<code>old</code>、<code>new</code> 分别填写「URL 正则表达式」「旧模式」「新头部」。正则中的 <code>\.</code> 匹配域名里的点。保存规则，打开「启用 MITM」，再保存整份 MITM 配置。</p>
+<p>用 YAML 编辑器设置时，可把下面的 <code>mitm</code> 段合入测试配置。若已有同名段，直接编辑现有字段。<code>old</code> 匹配服务原先返回的头部，本例把该值从 <code>origin</code> 改为 <code>rewritten</code>。</p>
+<pre><code class="language-yaml">mitm:
+  enable: true
+  domain:
+    - probe.example.test
+  ports: [443]
+  encrypted-sni-policy: skip
+  rules:
+    - url: '^https://probe\.example\.test/health$'
+      action: response-header
+      old: 'X-Demo: origin'
+      new: 'X-Demo: rewritten'</code></pre>
+
+<h2 id="verify">验证响应</h2>
+<ol>
+  <li>在「配置」选中测试配置，到「仪表盘」连接 VPN。打开「日志」，将等级设为「信息」，搜索 <code>[MITM]</code>。</li>
+  <li>在同一设备上发起一个新的 <code>GET /health</code> 请求，查看客户端收到的响应头。在 Mac 上可用下面的命令发送 GET，仅输出响应头。</li>
+</ol>
+<pre><code class="language-shell">curl --http1.1 -sS -D - -o /dev/null https://probe.example.test/health</code></pre>
+<p>成功时，客户端应收到 <code>X-Demo: rewritten</code>，日志中会出现 <code>response matched response-header</code> 和测试主机名。日志表示 URL 匹配了规则，响应头的实际值可用来确认替换成功。</p>
+
+<h2 id="actions">选择改写动作</h2>
+<p>请求和响应分别匹配规则，每个阶段只执行第一条 URL 匹配的规则。可以在表单中进入排序模式调整优先级，把精确路径放在同阶段的通用规则之前。</p>
+<ul>
+  <li><strong>拒绝或重定向请求。</strong><code>reject</code> 返回 404。<code>302</code> 和 <code>307</code> 将请求重定向到 <code>new</code> 指定的 URL，在 YAML 中将动作值写成字符串。</li>
+  <li><strong>替换头部或正文。</strong><code>request-header</code> 与 <code>response-header</code> 分别处理请求头和响应头。对应的 <code>request-body</code> 与 <code>response-body</code> 处理文本正文，用 <code>old</code> 表示待匹配的正则，<code>new</code> 表示替换文本。正文的传输数据和解码后文本各有 1 MiB 上限，超限时保留原文。</li>
+  <li><strong>运行 JavaScript。</strong><code>request-js</code> 和 <code>response-js</code> 在对应阶段运行 <code>script</code> 中的 <code>rewrite</code> 函数。脚本源码限 64 KiB，每次执行限 250 毫秒，JavaScript 堆上限为 16 MiB。函数抛出异常或执行超时时，该次改写会被跳过。</li>
+</ul>
+
+<h2 id="troubleshooting">按现象排查</h2>
+<ul>
+  <li><strong>没有 MITM 日志。</strong>确认当前选中测试配置且 VPN 已连接，重新发起请求。检查域名、目的端口和传输协议。HTTP/3 使用 UDP，本例处理 TCP。测试客户端可选择 HTTP/1.1 或 HTTP/2。</li>
+  <li><strong>有连接日志，响应头仍为原值。</strong>核对完整 URL。本例仅匹配 <code>/health</code>，尾部斜杠和查询参数都会改变匹配结果。每个阶段按顺序采用首条命中规则，检查是否已有更靠前的响应规则。如果日志已显示命中，检查源站的 <code>X-Demo</code> 值是否与旧模式一致。</li>
+  <li><strong>客户端报告证书错误。</strong>先关闭该配置的 MITM，确认测试服务本身的证书有效，再核对本机根证书的信任状态。对于使用证书固定的客户端，请在自有服务端查看诊断日志。</li>
+  <li><strong>规则只读或保存冲突。</strong>带有共享 YAML 锚点或表单未支持字段的规则，可在配置的 YAML 编辑器中修改。若提示字段已被其他编辑器修改，请重新打开最新配置再编辑。</li>
+</ul>
+
+<h2 id="disable">停用并撤销信任</h2>
+<ol>
+  <li>在测试配置的「MITM」中关闭「启用 MITM」并保存。用新连接再次访问同一个接口，确认响应头恢复为 <code>X-Demo: origin</code>。</li>
+  <li>本机测试结束后撤销证书信任。iOS 到「证书信任设置」关闭刚才启用的完全信任，再到「VPN 与设备管理」选中此次安装的证书描述文件，点「移除描述文件」。macOS 在「钥匙串访问」的「登录」钥匙串中找到本次导入的根证书，将其信任恢复为系统默认，再删除该证书。</li>
+  <li>回到「MITM 证书」点「刷新状态」。本机保留已生成的证书文件时，状态应变为「未信任」。</li>
+</ol>
+<p>其他动作、请求与响应的处理顺序、正文大小限制及日志字段见<a href="https://github.com/MMitsuha/proxycat/blob/main/docs/mitm.md">项目 MITM 配置参考</a>。</p>

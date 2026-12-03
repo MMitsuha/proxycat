@@ -35,6 +35,10 @@ import Testing
         #expect(MemoryMonitor.classify(availableBytes: 0) == .normal)
     }
 
+    @Test func zeroAfterMeasuredHeadroomIsCritical() {
+        #expect(MemoryMonitor.classify(availableBytes: 0, hasMeasuredHeadroom: true) == .critical)
+    }
+
     @Test func classifyWarningThreshold() {
         #expect(MemoryMonitor.classify(availableBytes: 6 * 1024 * 1024) == .normal)
         #expect(MemoryMonitor.classify(availableBytes: 6 * 1024 * 1024 - 1) == .warning)

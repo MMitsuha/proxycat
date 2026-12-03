@@ -213,7 +213,7 @@ func loadActiveYAML(settings RuntimeSettings) ([]byte, error) {
 	for _, e := range entries {
 		if e.ID == id {
 			yamlPath := filepath.Join(dir, e.FileName)
-			data, err := os.ReadFile(yamlPath)
+			data, err := readProfileYAML(yamlPath)
 			if err != nil {
 				return nil, fmt.Errorf("read profile yaml %s: %w", e.FileName, err)
 			}
@@ -268,8 +268,7 @@ func Start() error {
 //
 // Use this for any change the host wants the extension to pick up:
 // profile switch, profile YAML edit, or runtime_settings.json toggle.
-// There's no separate "settings only" path because hub.ApplyConfig is
-// already idempotent and a full re-parse takes well under 100ms.
+// iOS checks reload headroom while the existing configuration is still live.
 func Reload() error {
 	startMu.Lock()
 	defer startMu.Unlock()
@@ -281,20 +280,39 @@ func Reload() error {
 }
 
 func applyActiveConfig() error {
+	var before int64
+	if coreReloadGuard != nil {
+		before = MemoryUsage()
+	}
 	settings := loadSettings()
 	yaml, err := loadActiveYAML(settings)
 	if err != nil {
 		return err
 	}
+	return buildAndApplyConfig(before, func() (*config.Config, error) {
+		return prepareConfig(yaml, settings)
+	}, hub.ApplyConfig)
+}
+
+// Keep the matchers and footprint history for the last successful
+// configuration across both native and REST reloads.
+func buildAndApplyConfig(before int64, build func() (*config.Config, error), apply func(*config.Config)) error {
 	finishMatchers := geodata.BeginMatcherUpdate()
-	cfg, err := prepareConfig(yaml, settings)
+	cfg, err := build()
 	if err != nil {
 		finishMatchers(false)
 		runtimeDebug.FreeOSMemory()
 		return err
 	}
 
-	hub.ApplyConfig(cfg)
+	var afterParse int64
+	if coreReloadGuard != nil {
+		afterParse = MemoryUsage()
+	}
+	apply(cfg)
+	if coreReloadGuard != nil && before > 0 {
+		coreReloadGuard.lastBuildBytes = max(0, max(afterParse, MemoryUsage())-before)
+	}
 	finishMatchers(true)
 	runtimeDebug.FreeOSMemory()
 	return nil
@@ -314,7 +332,7 @@ func prepareConfig(yamlConfig []byte, settings RuntimeSettings) (*config.Config,
 	// The extension uses mapping mode. Selecting it here avoids constructing
 	// fake-IP pools and domain filters that would never serve a query.
 	raw.DNS.EnhancedMode = C.DNSMapping
-	cfg, err := config.ParseRawConfig(raw)
+	cfg, err := parseReloadCandidate(raw, len(yamlConfig))
 	if err != nil {
 		return nil, err
 	}
@@ -453,6 +471,9 @@ func Stop() {
 	// stale fd silently drops every packet.
 	atomic.StoreInt32(&pendingFd, 0)
 	started.Store(false)
+	if coreReloadGuard != nil {
+		coreReloadGuard.lastBuildBytes = 0
+	}
 }
 
 // SetTunFd installs a TUN file descriptor obtained from

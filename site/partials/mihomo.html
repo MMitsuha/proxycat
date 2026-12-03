@@ -1,0 +1,71 @@
+<h2 id="structure">读懂一份配置</h2>
+<p>在 ProxyCat 中选中一份配置，就是为 VPN 选定一份 mihomo YAML。先找到 <code>mode</code>。当它的值是 <code>rule</code> 时，可以从 <code>rules</code> 里某条规则的最后一项向回查，看看一条连接会走哪个出口。</p>
+<ul>
+  <li><code>tun</code> 和 <code>dns</code> 分别设置系统流量的入口和域名解析。</li>
+  <li><code>proxies</code> 定义单个出站节点。<code>proxy-providers</code> 定义可供多个组引用的节点集合。</li>
+  <li><code>proxy-groups</code> 把多个出口放在一个名字下，供规则引用。<code>DIRECT</code> 是内置直连出口，可以直接使用。</li>
+  <li><code>rules</code> 从上到下决定连接的去向。规则可以指向节点、代理组或内置出口。</li>
+</ul>
+<p>这些字段都写在顶层。子字段用空格缩进，列表中的每一项以短横线开头。可<a href="sample-profile.yaml" download>下载仓库示例配置</a>，或查阅<a href="https://wiki.metacubex.one/config/">mihomo 官方配置索引</a>。</p>
+
+<h2 id="minimal-profile">从一份直连配置开始</h2>
+<p>在「配置」页点「+」，选择「新建或粘贴 YAML」，输入名称并粘贴下面的完整配置。它只使用内置的 <code>DIRECT</code>，可以先验证导入、连接和分流流程，无需准备代理服务器。</p>
+<pre><code class="language-yaml">mode: rule
+
+tun:
+  enable: true
+  dns-hijack:
+    - any:53
+
+dns:
+  enable: true
+  enhanced-mode: redir-host
+  nameserver:
+    - https://1.1.1.1/dns-query
+
+proxy-groups:
+  - name: 出口
+    type: select
+    proxies:
+      - DIRECT
+
+rules:
+  - DOMAIN-SUFFIX,example.com,DIRECT
+  - MATCH,出口</code></pre>
+<p>保存并选中这份配置，回到「仪表盘」连接。访问 <code>example.com</code> 会命中第一条规则，其他域名走「出口」组。两条路径目前都使用本机网络直连。</p>
+
+<h2 id="proxies-and-groups">为代理组添加节点</h2>
+<p>假设你有一个 SOCKS5 服务，可以在上面的示例中新增顶层 <code>proxies</code>，并用下面的 <code>proxy-groups</code> 替换原有同名段。将示例域名和端口换成服务方给出的值。如需认证，在该节点下填写 <code>username</code> 和 <code>password</code>。</p>
+<pre><code class="language-yaml">proxies:
+  - name: 我的 SOCKS5
+    type: socks5
+    server: proxy.example.net
+    port: 1080
+
+proxy-groups:
+  - name: 出口
+    type: select
+    proxies:
+      - DIRECT
+      - 我的 SOCKS5</code></pre>
+<p>连接后在「代理」页打开「出口」，选择「我的 SOCKS5」。这样，命中 <code>MATCH,出口</code> 的新连接会使用该节点，命中 <code>example.com</code> 规则的连接仍会直连。节点改名后也要更新组内对应的名称。</p>
+<p>若配置使用 <code>proxy-providers</code> 管理一批节点，在组的 <code>use</code> 中写提供者名称。需要按延迟自动选择时，可以配置 <code>url-test</code> 组及其测试地址。参见<a href="https://wiki.metacubex.one/config/proxies/">出站代理</a>、<a href="https://wiki.metacubex.one/config/proxy-groups/">代理组</a>和<a href="https://wiki.metacubex.one/config/proxy-providers/">代理集合</a>。</p>
+
+<h2 id="dns">设置 DNS 上游</h2>
+<p><code>dns.nameserver</code> 是普通域名查询使用的上游。示例通过 HTTPS 向 <code>1.1.1.1</code> 查询，请根据当前网络选择可达的解析服务。如果上游 URL 自身使用域名，可以用 <code>default-nameserver</code> 指定解析这个域名的服务器地址。节点服务器本身的域名则可单独交给 <code>proxy-server-nameserver</code> 解析。</p>
+<p>每次启动或重新加载 VPN 时，ProxyCat 的扩展都会开启 DNS 并使用 <code>redir-host</code>。即使导入的配置写了 <code>fake-ip</code>，运行中的扩展也会用真实 IP 回答查询。参见<a href="https://wiki.metacubex.one/config/dns/">mihomo DNS 配置</a>。</p>
+
+<h2 id="rules">按顺序编排路由规则</h2>
+<p>将需要例外处理的目标放在前面。<code>DOMAIN</code> 匹配完整域名，<code>DOMAIN-SUFFIX,example.com,DIRECT</code> 同时匹配 <code>example.com</code> 和 <code>www.example.com</code>。<code>MATCH,出口</code> 匹配所有到达该行的连接，应放在末尾。</p>
+<p>若要让特定内网地址直连，可在 <code>MATCH</code> 前插入 <code>- IP-CIDR,192.168.0.0/16,DIRECT,no-resolve</code>。末尾的 <code>no-resolve</code> 让内核只在已有目标 IP 时尝试这条规则，避免仅为了匹配网段而发起 DNS 查询。完整写法见<a href="https://wiki.metacubex.one/config/rules/">mihomo 路由规则</a>。</p>
+
+<h2 id="tun">理解系统 VPN 的 TUN 设置</h2>
+<p>保留 <code>tun.enable: true</code>。连接时，系统 Packet Tunnel 扩展取得设备对应的文件描述符，再交给 mihomo。配置文件中请省略 <code>file-descriptor</code>。示例中的 <code>dns-hijack</code> 将进入隧道且匹配 <code>any:53</code> 的 DNS 请求交给内核解析。</p>
+<p>ProxyCat 会设置隧道地址、MTU 和 <code>gvisor</code> 协议栈，并由系统扩展配置路由。从桌面独立内核迁移配置时，YAML 中的 <code>auto-route</code> 和 <code>auto-detect-interface</code> 会在接入系统隧道时关闭。字段说明见<a href="https://wiki.metacubex.one/config/inbound/tun/">mihomo TUN 配置</a>。</p>
+
+<h2 id="validation">验证配置与排查问题</h2>
+<ul>
+  <li><strong>保存失败。</strong> 内置编辑器在写入前调用 mihomo 校验。先查看报错中提及的行或字段，再检查缩进、漏写的列表标记，以及规则和代理组引用的名称。</li>
+  <li><strong>可以保存，节点却超时。</strong> 校验检查配置能否解析。连接后可在「代理」页对该节点测速，再到「日志」页查看同一时间的解析或连接错误，并核对节点地址、端口与凭据。</li>
+  <li><strong>连接走错了出口。</strong> 打开「仪表盘」中的活动连接，选择目标连接查看命中规则和路由。对照文件中的顺序，确认 <code>MATCH</code> 位于最后，并检查手动选择组的当前节点。修改后发起一个新连接再查看结果。</li>
+</ul>

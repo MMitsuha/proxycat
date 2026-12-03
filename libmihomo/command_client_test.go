@@ -7,6 +7,30 @@ import (
 	"time"
 )
 
+// Called with a running core whose pending profile exceeds the reload budget.
+func checkCommandReloadMemoryRefusal(t *testing.T) {
+	t.Helper()
+	// Darwin's Unix socket path length limit is smaller than a typical t.TempDir path.
+	dir, err := os.MkdirTemp("/tmp", "pcmd-reload-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	socket := filepath.Join(dir, "command.sock")
+	if err := StartCommandServer(socket); err != nil {
+		t.Fatal(err)
+	}
+	defer StopCommandServer()
+	client := NewCommandClient(nil, nil)
+	if err := client.Connect(socket); err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	if err := client.Reload(); !IsReloadMemoryError(err) {
+		t.Fatalf("command reload returned %v, want memory refusal", err)
+	}
+}
+
 type commandClientTestDelegate struct {
 	connected    chan struct{}
 	disconnected chan string

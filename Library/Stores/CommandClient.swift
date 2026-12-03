@@ -12,6 +12,12 @@ public enum CommandConnectionState: Equatable, Sendable {
     case connected
 }
 
+struct ReloadMemoryError: LocalizedError {
+    var errorDescription: String? {
+        String(localized: "The VPN needs more memory to apply your changes. It is still using the previous configuration.", bundle: .main)
+    }
+}
+
 /// Host-app-side counterpart to the gRPC command server running inside
 /// the Network Extension. Subscribes to `Status` (traffic + memory) and,
 /// only while the Logs tab is visible AND the app is foreground, the
@@ -126,11 +132,14 @@ public final class CommandClient: ControllerTransport {
     /// established yet: runtime_settings.json is the source of truth,
     /// so a tunnel that hasn't started will pick up the latest values
     /// on the next Start. Errors thrown here come from the Go core's
-    /// reload (parse / semantic failures) and should be surfaced to
-    /// the user verbatim.
+    /// reload. Preserve parse errors and localize memory refusals.
     public func reload() async throws {
         guard let client = goClient else { return }
-        try await Task.detached { try client.reload() }.value
+        do {
+            try await Task.detached { try client.reload() }.value
+        } catch where LibmihomoIsReloadMemoryError(error as NSError) {
+            throw ReloadMemoryError()
+        }
     }
 
     /// Sends a native-controller REST request through the command IPC

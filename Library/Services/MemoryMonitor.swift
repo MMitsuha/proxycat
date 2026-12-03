@@ -54,6 +54,7 @@ public final class MemoryMonitor: @unchecked Sendable {
     private var pollTimer: DispatchSourceTimer?
     private var listeners: [UUID: @Sendable (Snapshot) -> Void] = [:]
     private var lastEmittedPressure: Pressure?
+    private var hasMeasuredHeadroom = false
 
     private init() {}
 
@@ -74,6 +75,7 @@ public final class MemoryMonitor: @unchecked Sendable {
             pollTimer?.cancel()
             pollTimer = nil
             lastEmittedPressure = nil
+            hasMeasuredHeadroom = false
         }
     }
 
@@ -96,14 +98,20 @@ public final class MemoryMonitor: @unchecked Sendable {
     /// `os_proc_available_memory()` is unavailable, `available` is 0 and
     /// pressure is `.normal`.
     public static func snapshot(systemPressure: Pressure? = nil) -> Snapshot {
+        snapshot(systemPressure: systemPressure, hasMeasuredHeadroom: false)
+    }
+
+    private static func snapshot(systemPressure: Pressure?, hasMeasuredHeadroom: Bool) -> Snapshot {
         let resident = residentBytes()
         let available = availableBytes()
-        let pressure = max(classify(availableBytes: available), systemPressure ?? .normal)
+        let pressure = max(classify(availableBytes: available, hasMeasuredHeadroom: hasMeasuredHeadroom), systemPressure ?? .normal)
         return Snapshot(resident: resident, available: available, pressure: pressure)
     }
 
-    static func classify(availableBytes: Int) -> Pressure {
-        guard availableBytes > 0 else { return .normal }
+    static func classify(availableBytes: Int, hasMeasuredHeadroom: Bool = false) -> Pressure {
+        // A zero from an unsupported process is ambiguous. Once this session
+        // has reported a positive allowance, zero indicates exhaustion.
+        guard availableBytes > 0 else { return hasMeasuredHeadroom ? .critical : .normal }
         if availableBytes < criticalAvailableBytes {
             return .critical
         }
@@ -146,7 +154,8 @@ public final class MemoryMonitor: @unchecked Sendable {
     }
 
     private func emitIfNeeded(systemPressure: Pressure? = nil, force: Bool = false) {
-        let snapshot = Self.snapshot(systemPressure: systemPressure)
+        let snapshot = Self.snapshot(systemPressure: systemPressure, hasMeasuredHeadroom: hasMeasuredHeadroom)
+        if snapshot.available > 0 { hasMeasuredHeadroom = true }
         let pressureChanged = snapshot.pressure != lastEmittedPressure
         let shouldEmit = force
             || (pressureChanged && (snapshot.pressure != .normal || lastEmittedPressure != nil))

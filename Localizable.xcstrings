@@ -9365,6 +9365,29 @@
         }
       }
     },
+    "The VPN needs more memory to apply your changes. It is still using the previous configuration." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "変更を適用するには VPN の空きメモリが不足しています。引き続き変更前の設定を使用しています。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VPN не хватает памяти для применения изменений. Предыдущая конфигурация продолжает действовать."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VPN 扩展的可用内存不足，无法应用更改。当前连接仍使用之前的配置。"
+          }
+        }
+      }
+    },
     "This core does not use the Snell v6 userkey." : {
       "extractionState" : "manual",
       "localizations" : {

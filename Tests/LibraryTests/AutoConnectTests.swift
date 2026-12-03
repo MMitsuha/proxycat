@@ -283,6 +283,30 @@ import Testing
         var reloads = 0
     }
 
+    @Test func memoryRefusalDuringReconnectIsReportedWithoutRetry() async throws {
+        let session = Session()
+        session.availability = .ready
+        let center = NotificationCenter()
+        let coordinator = SettingsChangeCoordinator(center: center, availability: { session.availability }) {
+            session.reloads += 1
+            session.availability = .waitingForClient
+            throw ReloadMemoryError()
+        }
+        var messages: [String] = []
+        coordinator.onError = { messages.append($0) }
+        coordinator.start()
+        center.post(name: ProfileStore.activeContentDidChange, object: nil)
+        let deadline = ContinuousClock.now + .seconds(1)
+        while session.reloads == 0, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(messages == [ReloadMemoryError().localizedDescription])
+        session.availability = .ready
+        try await Task.sleep(for: .milliseconds(25))
+        #expect(session.reloads == 1)
+        withExtendedLifetime(coordinator) {}
+    }
+
     @Test func editsWhileCommandClientReconnectsReloadLatestSettingsOnce() async throws {
         let session = Session()
         let center = NotificationCenter()

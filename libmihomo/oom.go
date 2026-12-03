@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/metacubex/mihomo/common/memorypressure"
 	"github.com/metacubex/mihomo/log"
 	smemory "github.com/metacubex/sing/common/memory"
 )
@@ -17,7 +18,7 @@ import (
 //
 // iOS jetsam compares a process' phys_footprint against an undocumented
 // per-process budget. Swift estimates that budget as
-// resident + os_proc_available_memory() at tunnel start and passes it through
+// footprint + os_proc_available_memory() at tunnel start and passes it through
 // SetMemoryLimit. On iOS, cap that estimate at 40 MiB to leave room for
 // allocation spikes when the system budget is higher. The Go side then:
 //
@@ -25,8 +26,8 @@ import (
 //     starts working harder before jetsam.
 //  2. Poll phys_footprint inside the extension process; this keeps the guard
 //     independent of Swift dispatch-source delivery.
-//  3. On critical pressure, return unused memory to the kernel and measure
-//     again before dropping tracked connections.
+//  3. On iOS, pause optional work at warning and pace new sessions at critical.
+//     Reclaim unused memory before considering a bounded batch of idle flows.
 
 const (
 	defaultMemoryLimit  = 40 * 1024 * 1024
@@ -51,6 +52,7 @@ type oomPolicy struct {
 	safety    uint64
 	warnAt    uint64
 	triggerAt uint64
+	ios       bool
 }
 
 type oomWatchdog struct {
@@ -62,7 +64,8 @@ type oomWatchdog struct {
 	policyMu sync.RWMutex
 	policy   oomPolicy
 
-	state atomic.Uint32 // oomPressure
+	state atomic.Uint32       // oomPressure
+	ios   iosPressureResponse // owned by run
 
 	previousMemoryLimit int64
 	previousGCPercent   int
@@ -185,6 +188,9 @@ func (w *oomWatchdog) currentPolicy() oomPolicy {
 
 func (w *oomWatchdog) run() {
 	defer close(w.done)
+	if w.currentPolicy().ios {
+		defer memorypressure.Reset()
+	}
 
 	timer := time.NewTimer(oomFastPoll)
 	defer timer.Stop()
@@ -204,6 +210,9 @@ func (w *oomWatchdog) run() {
 }
 
 func (w *oomWatchdog) evaluate(policy oomPolicy, usage uint64) oomPressure {
+	if policy.ios {
+		return w.evaluateIOS(policy, time.Now(), oomReading{usage, readSystemHeadroom()}, reclaimIOSMemory)
+	}
 	previous := oomPressure(w.state.Load())
 	next := policy.classify(previous, usage)
 	if next == oomPressureCritical && previous != oomPressureCritical {
@@ -231,6 +240,7 @@ func newOOMPolicy(limit int64, platform string) oomPolicy {
 		safety:    safety,
 		warnAt:    saturatingSub(budget, 2*safety),
 		triggerAt: saturatingSub(budget, safety),
+		ios:       platform == "ios",
 	}
 }
 

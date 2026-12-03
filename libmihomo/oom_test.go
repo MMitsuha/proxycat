@@ -1,10 +1,13 @@
 package libmihomo
 
 import (
+	"errors"
 	"runtime/debug"
 	"testing"
 	"time"
 
+	"github.com/metacubex/mihomo/common/memorypressure"
+	"github.com/metacubex/mihomo/common/utils"
 	"github.com/metacubex/mihomo/tunnel/statistic"
 )
 
@@ -152,8 +155,8 @@ func TestWatchdogRestoresPreviousRuntimeSettings(t *testing.T) {
 	}
 }
 
-func TestOOMPolicyClassifyAndHysteresis(t *testing.T) {
-	policy := newOOMPolicy(40<<20, "ios")
+func TestDesktopOOMPolicyClassifyAndHysteresis(t *testing.T) {
+	policy := newOOMPolicy(40<<20, "darwin")
 
 	if got := policy.classify(oomPressureNormal, policy.warnAt-1); got != oomPressureNormal {
 		t.Fatalf("below warn = %v, want normal", got)
@@ -172,9 +175,9 @@ func TestOOMPolicyClassifyAndHysteresis(t *testing.T) {
 	}
 }
 
-func TestWatchdogRearmsAtRecoveredWorkingSet(t *testing.T) {
+func TestDesktopWatchdogRearmsAtRecoveredWorkingSet(t *testing.T) {
 	const mib = 1 << 20
-	policy := newOOMPolicy(40*mib, "ios")
+	policy := newOOMPolicy(40*mib, "darwin")
 	state := oomPressureNormal
 	episodes := 0
 	for _, usage := range []uint64{38 * mib, 33 * mib, 25 * mib, 38 * mib} {
@@ -201,5 +204,204 @@ func TestNextOOMInterval(t *testing.T) {
 	}
 	if got := nextOOMInterval(8*time.Second, oomPressureNormal); got != oomSlowPoll {
 		t.Fatalf("normal capped interval = %v, want %v", got, oomSlowPoll)
+	}
+}
+
+type monitoredTestConnection struct {
+	statistic.Tracker
+	info    statistic.TrackerInfo
+	onClose func() error
+}
+
+func (c *monitoredTestConnection) ID() string                   { return c.info.UUID.String() }
+func (c *monitoredTestConnection) Info() *statistic.TrackerInfo { return &c.info }
+func (c *monitoredTestConnection) Close() error {
+	statistic.DefaultManager.Leave(c)
+	if c.onClose != nil {
+		return c.onClose()
+	}
+	return nil
+}
+
+func joinMonitoredTestConnection(t *testing.T) *monitoredTestConnection {
+	c := &monitoredTestConnection{}
+	c.info.UUID = utils.NewUUIDV4()
+	c.info.Start = time.Now().Add(-time.Hour)
+	statistic.DefaultManager.Join(c)
+	t.Cleanup(func() { statistic.DefaultManager.Leave(c) })
+	return c
+}
+
+func TestIOSCriticalNeverDropsAllConnections(t *testing.T) {
+	t.Cleanup(memorypressure.Reset)
+	p := newOOMPolicy(1024, "ios")
+	w := newOOMWatchdog(p)
+	defer w.cancel()
+	conn := joinMonitoredTestConnection(t)
+	w.evaluate(p, 2048)
+	if statistic.DefaultManager.Get(conn.ID()) == nil {
+		t.Fatal("first critical sample closed the active connection")
+	}
+}
+
+func TestIOSWatchdogSheddingRequiresRealHeadroomGrowthAndIdleEvidence(t *testing.T) {
+	const mib = 1 << 20
+	for _, tc := range []struct {
+		name       string
+		headroom   int64
+		growth     uint64
+		wantClosed int
+	}{
+		{"unknown allowance", -1, mib, 0},
+		{"ample allowance", 20 * mib, mib, 0},
+		{"stable footprint", 0, 0, 0},
+		{"rising footprint and exhausted allowance", 0, mib, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newOOMPolicy(40*mib, "ios")
+			w := newOOMWatchdog(p)
+			defer w.cancel()
+			t.Cleanup(memorypressure.Reset)
+			var conns []*monitoredTestConnection
+			for range 8 {
+				conns = append(conns, joinMonitoredTestConnection(t))
+			}
+			start := time.Now()
+			reclaims := 0
+			for i := 0; i < 45; i++ {
+				conns[0].info.UploadTotal.Add(10)
+				conns[1].info.DownloadTotal.Add(10)
+				reading := oomReading{footprint: 36*mib + uint64(i)*tc.growth, headroom: tc.headroom}
+				reclaim := func() oomReading { reclaims++; return reading }
+				w.evaluateIOS(p, start.Add(time.Duration(i)*time.Second), reading, reclaim)
+				if i < 2 {
+					for _, c := range conns {
+						if statistic.DefaultManager.Get(c.ID()) == nil {
+							t.Fatalf("tracker dropped on early observation %d", i)
+						}
+					}
+				}
+			}
+			closed := 0
+			for i, c := range conns {
+				if statistic.DefaultManager.Get(c.ID()) == nil {
+					closed++
+					if i < 2 {
+						t.Fatal("connection with ongoing traffic was shed")
+					}
+				}
+			}
+			if closed != tc.wantClosed {
+				t.Fatalf("closed %d connections, want %d", closed, tc.wantClosed)
+			}
+			if reclaims != 1+min(1, tc.wantClosed) {
+				t.Fatalf("unexpected reclaim count %d", reclaims)
+			}
+		})
+	}
+}
+
+func TestIOSWatchdogReclassifiesAfterGCAndResumesBackgroundWork(t *testing.T) {
+	p := newOOMPolicy(40<<20, "ios")
+	w := newOOMWatchdog(p)
+	defer w.cancel()
+	t.Cleanup(memorypressure.Reset)
+	now := time.Now()
+	unexpectedGC := func() oomReading {
+		t.Fatal("unexpected GC at warning")
+		return oomReading{}
+	}
+	if got := w.evaluateIOS(p, now, oomReading{29 << 20, 8 << 20}, unexpectedGC); got != oomPressureWarning || !memorypressure.BackgroundPaused() {
+		t.Fatal("low headroom failed to pause background tasks")
+	}
+	got := w.evaluateIOS(p, now.Add(time.Second), oomReading{29 << 20, 0}, func() oomReading {
+		if !memorypressure.BackgroundPaused() {
+			t.Fatal("expected admission gates before reclaim")
+		}
+		return oomReading{28 << 20, 14 << 20}
+	})
+	if got != oomPressureNormal || memorypressure.BackgroundPaused() {
+		t.Fatal("recovery after GC failed to release admission gates")
+	}
+}
+
+func TestIOSReclaimsWhenCooldownExpiresWithinNewCriticalEpisode(t *testing.T) {
+	p := newOOMPolicy(40<<20, "ios")
+	w := newOOMWatchdog(p)
+	defer w.cancel()
+	t.Cleanup(memorypressure.Reset)
+	start := time.Now()
+	calls := 0
+	for i := range 9 {
+		w.evaluateIOS(p, start.Add(time.Duration(i)*time.Second), oomReading{38 << 20, 1 << 20}, func() oomReading {
+			calls++
+			if i == 0 {
+				return oomReading{25 << 20, 20 << 20}
+			}
+			return oomReading{0, -1}
+		})
+	}
+	if calls != 2 || oomPressure(w.state.Load()) != oomPressureCritical {
+		t.Fatalf("got %d collections and level %d, want two collections and continued pacing", calls, w.state.Load())
+	}
+}
+
+func TestIOSCloseErrorsCannotExhaustConnections(t *testing.T) {
+	p := newOOMPolicy(40<<20, "ios")
+	w := newOOMWatchdog(p)
+	defer w.cancel()
+	t.Cleanup(memorypressure.Reset)
+	attempted := 0
+	for range 8 {
+		c := joinMonitoredTestConnection(t)
+		c.onClose = func() error { attempted++; return errors.New("underlying socket already closed") }
+	}
+	start := time.Now()
+	for i := range 45 {
+		reading := oomReading{(36 + uint64(i)) << 20, 0}
+		w.evaluateIOS(p, start.Add(time.Duration(i)*time.Second), reading, func() oomReading { return reading })
+	}
+	if attempted != 2 {
+		t.Fatalf("attempted %d closes on underlying errors, want 2", attempted)
+	}
+}
+
+func TestIOSRechecksIdleCountersImmediatelyBeforeClosing(t *testing.T) {
+	var conns []*monitoredTestConnection
+	closed := 0
+	for range 6 {
+		c := joinMonitoredTestConnection(t)
+		conns = append(conns, c)
+		c.onClose = func() error {
+			closed++
+			for _, other := range conns {
+				other.info.DownloadTotal.Add(1)
+			}
+			return nil
+		}
+	}
+	var sample connectionActivitySample
+	sample.sample(statistic.DefaultManager, time.Now())
+	sample.closeIdle(statistic.DefaultManager)
+	if closed != 1 {
+		t.Fatalf("closed %d connections after traffic resumed, want 1", closed)
+	}
+}
+
+func TestIOSWatchdogStopResetsOutstandingReservations(t *testing.T) {
+	p := newOOMPolicy(40<<20, "ios")
+	w := newOOMWatchdog(p)
+	reading := oomReading{36 << 20, 0}
+	w.evaluateIOS(p, time.Now(), reading, func() oomReading { return reading })
+	first, _ := memorypressure.ReserveSession()
+	first.Wait()
+	queued, ok := memorypressure.ReserveSession()
+	if !ok {
+		t.Fatal("expected queued new session")
+	}
+	go w.run()
+	w.stop()
+	if queued.Wait() || memorypressure.BackgroundPaused() {
+		t.Fatal("stopped tunnel left admission state live")
 	}
 }

@@ -39,8 +39,7 @@ func TrafficNow() *Traffic {
 }
 
 // CloseAllConnections drops every active connection and returns how many
-// trackers were closed. Useful when memory pressure climbs in the iOS
-// extension.
+// trackers were closed.
 func CloseAllConnections() int {
 	mgr := statistic.DefaultManager
 	if mgr == nil {

@@ -12,6 +12,7 @@ import (
 	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
 	pb "github.com/proxycat/libmihomo/proto/command"
@@ -327,10 +328,20 @@ func (c *CommandClient) Reload() error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), commandReloadTimeout)
 	defer cancel()
-	if _, err := cli.Reload(ctx, &pb.ReloadRequest{}); err != nil {
+	var trailer metadata.MD
+	if _, err := cli.Reload(ctx, &pb.ReloadRequest{}, grpc.Trailer(&trailer)); err != nil {
+		if status.Code(err) == codes.ResourceExhausted && len(trailer.Get(reloadMemoryTrailer)) > 0 {
+			return errReloadMemory
+		}
 		return fmt.Errorf("%s", grpcMessage(err))
 	}
 	return nil
+}
+
+// IsReloadMemoryError identifies a reload refused by the running core.
+// gomobile preserves the Go error identity across the NSError bridge.
+func IsReloadMemoryError(err error) bool {
+	return errors.Is(err, errReloadMemory)
 }
 
 // ControllerRequest forwards one native-controller HTTP request through
