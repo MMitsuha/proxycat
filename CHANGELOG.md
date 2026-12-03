@@ -19,11 +19,12 @@ ProxyCat 的所有重要变更都记录在本文件。格式参考 [Keep a Chang
 
 ### 变更
 
+- VPN 扩展在大量轻载 UDP 会话并存时占用更少内存。加载大型域名规则集、解析提供者内嵌的节点列表，以及持续更新 DNS 映射缓存时，内核也减少了临时内存分配。
 - iOS VPN 扩展内存紧张时会暂缓后台测速，短时错开新连接的建立。回收后内存仍持续上涨且系统余量很低时，只尝试关闭少量近期无流量的连接。热重载前会检查可用内存，余量不足时保留当前运行配置。
 
 - 撤回为 OOM 后自动重连准备的 VPN 会话标记，扩展恢复原有的启动与停止流程。
 - MITM 的 JavaScript 规则最多允许三个脚本同时执行（此前为一个），并发请求下的响应改写更少被跳过；单个脚本的内存与执行时间上限不变。
-- README 与 MITM 文档补充 JavaScript 重写规则的说明：动作名称、URL 命中即生效、脚本字段与执行限制，并补充 macOS 根证书信任步骤。
+- README 与 MITM 文档补充 macOS 根证书信任步骤。MITM 网页和 Markdown 指南详解 JavaScript 函数写法、消息字段与日志排查，并提供可验证的请求路径改写、JSON 主题预览和 503 重试测试示例。
 - 在配置示例和文档中注明，iOS 与 macOS 的 VPN 扩展在启动或重载时都会将 `dns.enhanced-mode` 固定为 `redir-host`，即使 YAML 中填写了 `fake-ip`。
 - macOS 顶部菜单栏使用 ProxyCat 猫脸图标，VPN 连接后图标线条加粗。
 - Xcode 中使用同一个 `Pcat` scheme 构建 iOS 和 macOS 应用，使用 `Library` 运行两端的单元测试。`python3 build.py all` 会在重建内核后重新创建 Xcode 工程，清理旧的共享 scheme。

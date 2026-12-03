@@ -46,8 +46,90 @@
 <ul>
   <li><strong>拒绝或重定向请求。</strong><code>reject</code> 返回 404。<code>302</code> 和 <code>307</code> 将请求重定向到 <code>new</code> 指定的 URL，在 YAML 中将动作值写成字符串。</li>
   <li><strong>替换头部或正文。</strong><code>request-header</code> 与 <code>response-header</code> 分别处理请求头和响应头。对应的 <code>request-body</code> 与 <code>response-body</code> 处理文本正文，用 <code>old</code> 表示待匹配的正则，<code>new</code> 表示替换文本。正文的传输数据和解码后文本各有 1 MiB 上限，超限时保留原文。</li>
-  <li><strong>运行 JavaScript。</strong><code>request-js</code> 和 <code>response-js</code> 在对应阶段运行 <code>script</code> 中的 <code>rewrite</code> 函数。脚本源码限 64 KiB，每次执行限 250 毫秒，JavaScript 堆上限为 16 MiB。函数抛出异常或执行超时时，该次改写会被跳过。</li>
+  <li><strong>运行 JavaScript。</strong><code>request-js</code> 和 <code>response-js</code> 分别在向源站发送请求前、向客户端返回响应前调用脚本。需要根据状态码判断、读写 JSON 字段或同时改写多个字段时，可以选这两种动作。</li>
 </ul>
+
+<h2 id="javascript">编写 JavaScript 规则</h2>
+<p>在「重写规则 → 添加规则」中填写「URL 正则表达式」，再将「操作」设为「用 JavaScript 修改请求」或「用 JavaScript 修改响应」。在「JavaScript」框内输入完整函数，保存规则，再保存 MITM 配置。可以先用以下函数验证规则是否命中。</p>
+<pre><code class="language-javascript">function rewrite(message) {
+  return message
+}</code></pre>
+<p>函数名固定为 <code>rewrite</code>，参数名可以自取。用 YAML 配置时，在规则里写 <code>url</code>、<code>action</code> 和 <code>script: |</code>，将函数整体缩进到 <code>script</code> 下方。保存时会检查源码语法。函数是否可调用、返回的字段是否合法，要在实际请求命中后才能验证。</p>
+<h3>读取和返回哪些字段</h3>
+<ul>
+  <li><strong>请求</strong>包含 <code>url</code>、<code>method</code>、<code>headers</code> 和 <code>body</code>。<code>url</code> 是绝对 URL，可以改路径或查询参数，需保留协议、主机及端口。<code>method</code> 支持 GET、HEAD、POST、PUT、PATCH、DELETE 和 OPTIONS，HEAD 请求须保留 HEAD，其他方法之间可以切换。</li>
+  <li><strong>响应</strong>包含 <code>url</code>、<code>status</code>、<code>headers</code> 和 <code>body</code>。<code>url</code> 记录实际转发的请求 URL，只读。<code>status</code> 是数字，可设为 200 到 599 之间除 206 以外的整数。HEAD 响应及状态码为 204、205、304 的响应须返回空正文。</li>
+  <li><strong>头部</strong>的每个值都是字符串数组。用 <code>message.headers["X-Preview"] = ["dark"]</code> 设置单值，用 <code>delete message.headers["X-Preview"]</code> 删除普通头部。重复头部（如 <code>Set-Cookie</code>）在数组中每项一行。同一个头名请沿用输入中的大小写，添加大小写不同的同名键会使结果无效。</li>
+  <li><strong>正文</strong>是 UTF-8 字符串。无正文时读到 <code>""</code>。处理 JSON 时用 <code>JSON.parse(message.body)</code> 取得对象，修改后用 <code>JSON.stringify</code> 写回字符串。正文长度由内核按字节重算，<code>Host</code>、<code>Content-Length</code>、<code>Content-Encoding</code> 等传输头应交给内核管理。</li>
+</ul>
+<p>直接修改参数，在每条执行路径同步返回完整的消息对象。只返回正文、遗漏 <code>return</code> 或使用 <code>async function</code> 返回 Promise 都会导致本次改写失败。每条消息使用独立的 JavaScript 环境，请求和响应之间不能用全局变量传值。脚本可使用标准 JavaScript 的字符串、数组和 JSON 方法，运行时不提供 <code>fetch</code> 或 <code>require</code>。</p>
+
+<h2 id="javascript-settings">用脚本预览深色主题</h2>
+<p>在自己的测试服务增加 <code>GET /settings</code>，返回状态码 <code>200</code>、类型 <code>application/json</code> 和正文 <code>{"theme":"light","language":"zh"}</code>。下面两条规则将客户端访问的 <code>/preview/settings</code> 转发到源站的 <code>/settings</code>，并将返回的配置中的 <code>theme</code> 改为 <code>dark</code>。域名沿用上文的测试主机。已有 <code>mitm.rules</code> 时只需合入对应的列表项。</p>
+<pre><code class="language-yaml">mitm:
+  enable: true
+  domain: [probe.example.test]
+  ports: [443]
+  rules:
+    - url: '^https://probe\.example\.test/preview/settings$'
+      action: request-js
+      script: |
+        function rewrite(request) {
+          if (request.method !== "GET") return request
+          request.url = request.url.replace(/\/preview\/settings$/, "/settings")
+          request.headers["X-Preview"] = ["dark"]
+          return request
+        }
+
+    - url: '^https://probe\.example\.test/settings$'
+      action: response-js
+      script: |
+        function rewrite(response) {
+          if (response.status !== 200 || !response.body) return response
+          const type = (response.headers["Content-Type"] || [""])[0]
+          if (type.split(";")[0].trim().toLowerCase() !== "application/json") {
+            return response
+          }
+          const settings = JSON.parse(response.body)
+          if (settings &amp;&amp; typeof settings === "object" &amp;&amp; !Array.isArray(settings)) {
+            settings.theme = "dark"
+            response.body = JSON.stringify(settings)
+          }
+          return response
+        }</code></pre>
+<p>连接使用该配置的 VPN 后，在测试设备上发送请求。</p>
+<pre><code class="language-shell">curl --http1.1 -sS https://probe.example.test/preview/settings</code></pre>
+<ol>
+  <li>在源站记录请求路径及 <code>X-Preview</code>。应看到 <code>GET /settings</code> 和 <code>X-Preview: dark</code>。这是转发前的改写，客户端只需发出一次请求。</li>
+  <li>响应阶段按转发后的 <code>/settings</code> 匹配。客户端应读到 <code>{"theme":"dark","language":"zh"}</code>。直接访问 <code>/settings</code> 也会命中这条响应规则。</li>
+</ol>
+<p>两个阶段各取第一条 URL 命中的规则。即使函数提前返回原消息、抛出异常，或正文被跳过，同阶段也不会继续尝试下一条规则。需要对同一请求既改路径又加头部时，可像上例那样写在同一个函数里。</p>
+
+<h2 id="javascript-retry">模拟服务维护响应</h2>
+<p>如果要验证客户端遇到 <code>503</code> 时的提示和重试行为，可让源站的 <code>GET /retry-demo</code> 正常返回 <code>200</code>、<code>Content-Type: text/plain</code> 和正文 <code>ready</code>。将下面这一项追加到现有 <code>mitm.rules</code> 列表，与其他规则的 <code>- url</code> 对齐。</p>
+<pre><code class="language-yaml">- url: '^https://probe\.example\.test/retry-demo$'
+  action: response-js
+  script: |
+    function rewrite(response) {
+      if (response.status !== 200 || !response.body) return response
+      response.status = 503
+      response.headers["Content-Type"] = ["application/json"]
+      response.headers["Retry-After"] = ["5"]
+      response.body = JSON.stringify({error: "maintenance"})
+      return response
+    }</code></pre>
+<pre><code class="language-shell">curl --http1.1 -sS -i https://probe.example.test/retry-demo</code></pre>
+<p>客户端应收到状态码 <code>503</code>、<code>Retry-After: 5</code> 和 JSON 正文 <code>{"error":"maintenance"}</code>。这里的 <code>5</code> 表示服务建议客户端在五秒后重试。源站返回空正文或其他状态码时，函数会在第一行判断处直接返回。</p>
+
+<h2 id="javascript-debug">判断脚本为什么没有生效</h2>
+<p>在「日志」中搜索 <code>request-js</code> 或 <code>response-js</code>，再按测试主机名核对。已保存的 <code>mihomo-*.log</code> 也记录这些结果。</p>
+<ul>
+  <li><strong>信息级别。</strong><code>applied changes</code> 表示已应用修改。<code>completed without changes</code> 表示脚本已运行，返回值与输入相同。使用最小函数时应看到后一条。测试深色主题时，可核对源站状态码、正文和 <code>Content-Type</code> 是否满足函数的条件。</li>
+  <li><strong>警告级别。</strong><code>JavaScript execution failed</code> 表示脚本执行出错，例如 <code>JSON.parse</code> 收到无效 JSON。<code>JavaScript returned an invalid message</code> 常见于只返回修改过的字段或把头部值写成单个字符串。<code>rejected: transport header changed</code> 表示脚本改动了传输头。异常、超时或非法返回值会让本次脚本的所有修改一起作废。</li>
+  <li><strong>调试级别。</strong><code>skipped: unsupported body type, encoding or size</code> 表示输入正文不符合条件。即使脚本只改头部，带正文的消息也要通过正文检查。<code>skipped: execution slot unavailable</code> 表示该次调用未取得执行名额，可稍后重新发起单个测试请求。</li>
+</ul>
+<p>脚本可处理文本、JSON、XML、Atom、XHTML 及 URL 编码表单。带正文的请求需要已知长度，并使用未压缩正文。响应可以没有预先声明的长度，也支持 gzip。脚本读到解压后的文本，修改过的正文以未压缩形式发送。事件流响应、分段响应（206 或带 <code>Content-Range</code>）、不支持的编码及非 UTF-8 正文会跳过脚本。传输正文、解码后的文本和返回正文分别以 1 MiB 为限。</p>
+<p>每条规则的 UTF-8 源码上限为 64 KiB，每次执行限时 250 毫秒，JavaScript 堆上限为 16 MiB。内核最多同时为三条消息缓冲正文并运行脚本，等待执行名额超过 250 毫秒的消息会跳过改写。</p>
 
 <h2 id="troubleshooting">按现象排查</h2>
 <ul>

@@ -109,53 +109,126 @@ The rewrite buffer accepts up to 1 MiB of wire data and 1 MiB of decoded text pe
 
 ## JavaScript rules
 
-In the MITM rule editor, select **Request JavaScript** or **Response JavaScript** and edit the function. In YAML, put the same source in the rule’s `script` field. The following rules add a header to the request and change a field in the JSON response. Include the service port in `mitm.ports`.
+### Write your first function
+
+In the profile’s **MITM** editor, add a rewrite rule, enter a URL regular expression and choose **Request JavaScript** or **Response JavaScript**. Paste the function into the **JavaScript** field, save the rule, then save the MITM configuration. In YAML, use `action: request-js` or `action: response-js` and put the indented function under `script: |`. The YAML `|` preserves line breaks. The `url` field selects the message. Put any method, status or content checks inside the function.
+
+```javascript
+function rewrite(message) {
+  return message
+}
+```
+
+This is a working rule that forwards the message as received. To make a change, edit fields on `message` and return it. For conditional edits, return `message` early when the input does not meet your condition. The editor checks the script’s syntax. When a matching message arrives, the engine looks up `rewrite`, calls it with one argument and validates the returned object.
+
+### What the function receives and returns
+
+| Field | In a request | In a response |
+|---|---|---|
+| `url` | Absolute URL string. To change the path or query, keep the original scheme, host and port. Supply an absolute URL without credentials or a fragment. | Read-only URL of the forwarded request. |
+| `method` | One of `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` or `OPTIONS`. A rewrite must preserve whether the method is `HEAD`. | Absent. |
+| `status` | Absent. | Integer from 200 to 599, excluding 206. A response to `HEAD` or one returned with status 204, 205 or 304 must have an empty body. |
+| `headers` | Object with one key per header and an array of strings per key. | Same format. A repeated header has one array entry per value. |
+| `body` | UTF-8 string. An absent body is `""`. | UTF-8 string. Eligible gzip responses are decoded before the call. |
+
+Return the complete object for the current phase synchronously. Returning only `{body: "..."}`, returning a Promise (including from an `async` function), or omitting `return` discards the edits. Each call starts in a fresh JavaScript environment. Use built-ins such as `JSON.parse`, `JSON.stringify` and string methods. Globals do not carry over between requests or phases, and the environment provides neither `fetch` nor Node’s `require`.
+
+Header keys arrive in canonical spelling, such as `Content-Type`. Set a single value with `message.headers["X-Preview"] = ["dark"]`, remove an ordinary header with `delete message.headers["X-Preview"]`, or read its first value with `(message.headers["X-Preview"] || [])[0]`. Keep repeated fields as arrays. Returning two keys that differ only in case invalidates the result. Leave transport headers such as `Host`, `Connection`, `Content-Encoding` and `Content-Length` as received. The engine updates framing when the body changes.
+
+### Example 1 · Preview a JSON setting across both phases
+
+Use a test host you control in place of `probe.example.test`. Its `GET /settings` endpoint should return status 200, `Content-Type: application/json` and the body `{"theme":"light","language":"zh"}`. Use the certificate setup above and merge this block into the active test profile. Replace the hostname in the domain filter, both URL patterns and the test command. In the patterns, escape each dot in the hostname with a backslash.
 
 ```yaml
 mitm:
   enable: true
-  domain: [localhost]
-  ports: [8080]
+  domain: [probe.example.test]
+  ports: [443]
   rules:
-    - url: '^http://localhost:8080/settings$'
+    - url: '^https://probe\.example\.test/preview/settings$'
       action: request-js
       script: |
         function rewrite(request) {
+          if (request.method !== "GET") return request
+          request.url = request.url.replace(/\/preview\/settings$/, "/settings")
           request.headers["X-Preview"] = ["dark"]
           return request
         }
-    - url: '^http://localhost:8080/settings$'
+
+    - url: '^https://probe\.example\.test/settings$'
       action: response-js
       script: |
         function rewrite(response) {
+          if (response.status !== 200 || !response.body) return response
+          const type = (response.headers["Content-Type"] || [""])[0]
+          if (type.split(";")[0].trim().toLowerCase() !== "application/json") {
+            return response
+          }
           const settings = JSON.parse(response.body)
-          settings.theme = "dark"
-          response.body = JSON.stringify(settings)
+          if (settings && typeof settings === "object" && !Array.isArray(settings)) {
+            settings.theme = "dark"
+            response.body = JSON.stringify(settings)
+          }
           return response
         }
 ```
 
-Each matching message gets a fresh JavaScript environment. Return the complete message synchronously. The following fields are available.
+Connect the VPN and send a GET from the test device.
 
-| Field | Request | Response |
-|---|---|---|
-| `url` | Absolute URL. The path and query can change within the original origin. | URL of the forwarded request, read-only. |
-| `method` | HTTP method. HEAD retains its method and body semantics. | |
-| `status` | | Numeric HTTP status. |
-| `headers` | Object mapping header names to arrays of string values. | Same format, including repeated fields such as `Set-Cookie`. |
-| `body` | UTF-8 text, or an empty string for an absent body. | UTF-8 text. Supported gzip bodies are decoded before the call. |
+```sh
+curl --http1.1 -i https://probe.example.test/preview/settings
+```
 
-The script actions run on every message whose URL matches a rule; matching alone is enough. Request rules and response rules are evaluated independently, so one URL can use either phase or both.
+1. The client requests `/preview/settings`. The origin should receive `GET /settings` with `X-Preview: dark`. Check the origin’s request log for both values.
+2. The response rule matches the **forwarded** URL ending in `/settings`. The client should receive status 200 and `{"theme":"dark","language":"zh"}`. A direct request to `/settings` also matches this response rule.
+3. To check the guard, have the origin return a 404. The script returns that response as received. If a 200 response advertises JSON but contains malformed JSON, `JSON.parse` throws and the client receives the original response.
 
-The engine manages framing and routing headers, including `Host`, `Content-Encoding` and `Content-Length`. Return the original values for these fields. After a successful body change, the engine sets the encoded byte length. The body size, content type and encoding limits above also apply to script rules. When the body is ineligible, the whole message passes through. A script exception, timeout or invalid result discards all edits to that message.
+Each phase takes its first matching rule in profile order. Returning early, skipping an ineligible message or rejecting a script result ends processing for that phase. Put specific URL patterns before broader ones, and combine edits that need to run together in one function. The example patterns end in `$`, so a query string or trailing slash changes the match.
 
-Scripts can contain up to 64 KiB of UTF-8 source. A single execution has a 250 ms deadline and a 16 MiB JavaScript heap budget. To bound memory use in the tunnel extension, up to three scripts at a time can buffer a message and execute. A message that waits longer than 250 ms for a free slot passes through.
+### Example 2 · Simulate a temporary service failure
+
+To exercise a client’s retry handling, configure a test endpoint `GET /retry-demo` that normally returns `200`, `Content-Type: text/plain` and the body `ready`. Append this list item under the same `mitm.rules`, aligned with the other rules. The origin still receives the request.
+
+```yaml
+- url: '^https://probe\.example\.test/retry-demo$'
+  action: response-js
+  script: |
+    function rewrite(response) {
+      if (response.status !== 200 || !response.body) return response
+      response.status = 503
+      response.headers["Content-Type"] = ["application/json"]
+      response.headers["Retry-After"] = ["5"]
+      response.body = JSON.stringify({error: "maintenance"})
+      return response
+    }
+```
+
+```sh
+curl --http1.1 -i https://probe.example.test/retry-demo
+```
+
+The client should see status `503`, `Retry-After: 5`, `Content-Type: application/json` and `{"error":"maintenance"}`. The string `"5"` in the header array is a delay in seconds. Removing the rule restores the origin’s response.
+
+### Body eligibility and execution limits
+
+- A message with no body can still run a script and change headers. For a message with a body, the engine checks eligibility **before** calling the function, even if the script only changes headers.
+- Supported bodies include UTF-8 text, JSON, XML, Atom, XHTML and form-encoded data. A request body needs a known positive length and identity encoding (or no content encoding). A response body may have unknown length or use gzip. When the script changes gzip-decoded text, the engine sends the replacement uncompressed with its new byte length. Header-only changes preserve the encoded body.
+- Wire data, decoded text and the returned body each have a 1 MiB limit. Binary bodies, event-stream responses, partial responses (206 or `Content-Range`) and unsupported encodings skip the script. A returned body change on a message with trailers is rejected.
+- Each script can contain up to 64 KiB of UTF-8 source. Each call has a 250 ms execution deadline and a 16 MiB JavaScript heap. Up to three messages can reserve a slot for buffering and execution at once. A message that cannot obtain a slot within 250 ms passes through.
+- An exception, timeout or invalid result discards all edits to that message, including earlier assignments in the same call. A successful request rewrite has already reached the origin by the time the response script runs.
 
 ## Viewing MITM logs
 
-In **Logs**, select **Info** and search for `[MITM]` to see the connection protocol, destination host, and matched rewrite actions. Search for `request-js` or `response-js` to follow one phase. A completed script reports whether it applied changes. Warnings identify failures such as a TLS handshake error, script timeout, or invalid return value. Select **Debug** to also see why a matched script was skipped, for example when the body is too large or the execution slot is busy.
+In **Logs**, search for `[MITM]` to see connection and rule events, or search for `request-js` or `response-js` to follow one phase. The same events appear in the session’s saved `mihomo-*.log`. Script diagnostics identify the host and use fixed error descriptions. To inspect values, compare the request received by your test service with the response received by your client.
 
-The same events are available in the saved `mihomo-*.log` for the session. Rule diagnostics include only the hostname from the URL and use fixed descriptions for script errors.
+| Level | Example text | What to check |
+|---|---|---|
+| Info | `applied changes` or `completed without changes` | The first means the engine accepted an edit. For the second, check the guard conditions and whether the returned values already matched the input. |
+| Warning | `JavaScript did not initialize rewrite(message)` or `JavaScript returned an invalid message` | Check the function name and the full return object, including the header arrays. |
+| Warning | `JavaScript execution failed`, `JavaScript execution timed out` or `rejected: transport header changed` | Check for exceptions (for example, malformed JSON), expensive work or edits to managed headers. |
+| Debug | `skipped: unsupported body type, encoding or size` or `skipped: execution slot unavailable` | Check the body’s media type, encoding and size, or retry with fewer concurrent requests. |
+
+If there is no script event even at Debug level, check the active profile, domain and port, the complete URL for that phase and any higher-priority rules. For ordinary rewrite actions, Info includes the matched action. TLS handshake failures appear as warnings.
 
 ## iOS Notes
 
