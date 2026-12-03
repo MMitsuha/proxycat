@@ -302,3 +302,131 @@ import Testing
         withExtendedLifetime(coordinator) {}
     }
 }
+
+@MainActor
+@Suite struct TunnelRecoveryTests {
+    private final class Connection: NEVPNConnection {
+        var reportedStatus: NEVPNStatus = .disconnected
+        var starts: [[String: NSObject]] = []
+        override var status: NEVPNStatus { reportedStatus }
+
+        override func startVPNTunnel(options: [String: NSObject]? = nil) throws {
+            starts.append(options ?? [:])
+        }
+
+        override func stopVPNTunnel() {}
+    }
+
+    private final class Manager: NETunnelProviderManager {
+        let tunnel = Connection()
+        override var connection: NEVPNConnection { tunnel }
+    }
+
+    private let manager: Manager
+    private let marker: TunnelRecoveryMarker
+    private let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+
+    init() {
+        marker = TunnelRecoveryMarker(url: url)
+        manager = Manager()
+        let proto = NETunnelProviderProtocol()
+        proto.providerBundleIdentifier = AppConfiguration.extensionBundleID
+        manager.protocolConfiguration = proto
+        manager.isEnabled = true
+    }
+
+    private static var pluginFailed: NSError {
+        NSError(domain: NEVPNConnectionErrorDomain, code: NEVPNConnectionError.pluginFailed.rawValue)
+    }
+
+    private func makeProfile(
+        error: @escaping @MainActor (NEVPNConnection) async -> NSError? = { _ in Self.pluginFailed }
+    ) -> ExtensionProfile {
+        ExtensionProfile(
+            loadManagers: { [manager] in [manager] },
+            persist: { _ in Issue.record("Recovery attempted to change VPN preferences") },
+            recoveryMarker: marker,
+            lastDisconnectError: error
+        )
+    }
+
+    private func waitUntil(_ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(2)
+        while !condition(), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try #require(condition())
+    }
+
+    @Test(arguments: [true, false])
+    func pluginFailureRecoversOnceOnNotificationOrForegroundLoad(useNotification: Bool) async throws {
+        defer { try? FileManager.default.removeItem(at: url) }
+        try marker.arm()
+        let profile = makeProfile()
+        if useNotification {
+            manager.tunnel.reportedStatus = .connected
+            try await profile.load()
+            manager.tunnel.reportedStatus = .disconnected
+            NotificationCenter.default.post(name: .NEVPNStatusDidChange, object: manager.tunnel)
+        } else {
+            // The tunnel died while the host was suspended.
+            try await profile.load()
+        }
+        try await waitUntil { !manager.tunnel.starts.isEmpty }
+        #expect(manager.tunnel.starts.first?[TunnelRecoveryMarker.restartOption] != nil)
+        #expect(marker.session == nil)
+        try await profile.load()
+        #expect(manager.tunnel.starts.count == 1)
+    }
+
+    @Test(arguments: [nil, NEVPNConnectionErrorDomain, "provider.error"] as [String?])
+    func cleanDisconnectsAndOtherErrorsStayDisconnected(domain: String?) async throws {
+        defer { try? FileManager.default.removeItem(at: url) }
+        try marker.arm()
+        var fetched = false
+        let profile = makeProfile { _ in
+            fetched = true
+            guard let domain else { return nil }
+            let code = domain == NEVPNConnectionErrorDomain
+                ? NEVPNConnectionError.noNetworkAvailable.rawValue : NEVPNConnectionError.pluginFailed.rawValue
+            return NSError(domain: domain, code: code)
+        }
+        try await profile.load()
+        try await waitUntil { fetched }
+        #expect(manager.tunnel.starts.isEmpty)
+    }
+
+    @Test(arguments: [false, true])
+    func respectsDisabledAndOnDemandConfigurations(onDemand: Bool) async throws {
+        defer { try? FileManager.default.removeItem(at: url) }
+        try marker.arm()
+        manager.isEnabled = onDemand
+        manager.isOnDemandEnabled = onDemand
+        let profile = makeProfile()
+        try await profile.load()
+        #expect(manager.tunnel.starts.isEmpty)
+        #expect(manager.isEnabled == onDemand)
+        #expect(manager.isOnDemandEnabled == onDemand)
+    }
+
+    @Test func stopDuringDisconnectErrorLookupCancelsRecovery() async throws {
+        defer { try? FileManager.default.removeItem(at: url) }
+        try marker.arm()
+        var fetching = false
+        let (release, signal) = AsyncStream<Void>.makeStream()
+        defer { signal.finish() }
+        let profile = makeProfile { _ in
+            fetching = true
+            for await _ in release { break }
+            return Self.pluginFailed
+        }
+        let load = Task { try await profile.load() }
+        try await waitUntil { fetching }
+        profile.stop()
+        signal.finish()
+        try await load.value
+        try await profile.load()
+        #expect(marker.session == nil)
+        #expect(manager.tunnel.starts.isEmpty)
+    }
+}

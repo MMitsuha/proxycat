@@ -149,7 +149,13 @@ The script actions run on every message whose URL matches a rule; matching alone
 
 The engine manages framing and routing headers, including `Host`, `Content-Encoding` and `Content-Length`. Return the original values for these fields. After a successful body change, the engine sets the encoded byte length. The body size, content type and encoding limits above also apply to script rules. When the body is ineligible, the whole message passes through. A script exception, timeout or invalid result discards all edits to that message.
 
-Scripts can contain up to 64 KiB of UTF-8 source. A single execution has a 250 ms deadline and a 16 MiB JavaScript heap budget. To bound memory use in the tunnel extension, one script at a time can buffer a message and execute. A message that waits longer than 250 ms for that slot passes through.
+Scripts can contain up to 64 KiB of UTF-8 source. A single execution has a 250 ms deadline and a 16 MiB JavaScript heap budget. To bound memory use in the tunnel extension, up to three scripts at a time can buffer a message and execute. A message that waits longer than 250 ms for a free slot passes through.
+
+## Viewing MITM logs
+
+In **Logs**, select **Info** and search for `[MITM]` to see the connection protocol, destination host, and matched rewrite actions. Search for `request-js` or `response-js` to follow one phase. A completed script reports whether it applied changes. Warnings identify failures such as a TLS handshake error, script timeout, or invalid return value. Select **Debug** to also see why a matched script was skipped, for example when the body is too large or the execution slot is busy.
+
+The same events are available in the saved `mihomo-*.log` for the session. Rule diagnostics include only the hostname from the URL and use fixed descriptions for script errors.
 
 ## iOS Notes
 
