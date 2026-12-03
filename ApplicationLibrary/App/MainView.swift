@@ -196,6 +196,7 @@ public struct MainView: View {
 
 public struct ProxyCatEnvironment: ViewModifier {
     private let environment: ExtensionEnvironment
+    @AppStorage(ThemeColor.storageKey) private var themeColor = ThemeColor.system
 
     public init(environment: ExtensionEnvironment) {
         self.environment = environment
@@ -211,5 +212,8 @@ public struct ProxyCatEnvironment: ViewModifier {
             .environment(HostSettingsStore.shared)
             .environment(DailyUsageStore.shared)
             .environment(ICloudBackupStore.shared)
+            // Custom highlights read Color.accentColor, while native controls use tint.
+            .accentColor(themeColor.color)
+            .tint(themeColor.color)
     }
 }

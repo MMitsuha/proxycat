@@ -2,9 +2,11 @@ import Library
 import SwiftUI
 
 public struct SettingsView: View {
+    @Environment(\.self) private var colorEnvironment
     @Environment(RuntimeSettings.self) private var settings
     @Environment(HostSettingsStore.self) private var hostSettings
     @AppStorage(ProfileTip.visibilityKey) private var showProfileTips = true
+    @AppStorage(ThemeColor.storageKey) private var themeColor = ThemeColor.system
 
     public init() {}
 
@@ -55,6 +57,19 @@ public struct SettingsView: View {
                     )
                 }
                 .accessibilityIdentifier("settings.showProfileTips")
+            }
+
+            Section("Appearance") {
+                ColorPicker(selection: selectedColor, supportsOpacity: false) {
+                    settingsRowLabel(title: "Theme Color", systemImage: "paintpalette", tint: .accentColor)
+                }
+                .accessibilityIdentifier("settings.themeColor")
+
+                Button("Restore Default Color") {
+                    themeColor = .system
+                }
+                .disabled(themeColor.color == nil)
+                .accessibilityIdentifier("settings.resetThemeColor")
             }
 
             Section {
@@ -156,6 +171,16 @@ public struct SettingsView: View {
         .proxyCatForm()
         .navigationTitle("Settings")
         .accessibilityIdentifier("screen.settings.root")
+    }
+
+    private var selectedColor: Binding<Color> {
+        Binding {
+            themeColor.color ?? .accentColor
+        } set: { color in
+            if let selection = ThemeColor(resolved: color.resolve(in: colorEnvironment)) {
+                themeColor = selection
+            }
+        }
     }
 
     private func settingsRowLabel(
