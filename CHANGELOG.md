@@ -17,6 +17,7 @@ ProxyCat 的所有重要变更都记录在本文件。格式参考 [Keep a Chang
 
 ### 变更
 
+- 撤回为 OOM 后自动重连准备的 VPN 会话标记，扩展恢复原有的启动与停止流程。
 - MITM 的 JavaScript 规则最多允许三个脚本同时执行（此前为一个），并发请求下的响应改写更少被跳过；单个脚本的内存与执行时间上限不变。
 - README 与 MITM 文档补充 JavaScript 重写规则的说明：动作名称、URL 命中即生效、脚本字段与执行限制，并补充 macOS 根证书信任步骤。
 - 在配置示例和文档中注明，iOS 与 macOS 的 VPN 扩展在启动或重载时都会将 `dns.enhanced-mode` 固定为 `redir-host`，即使 YAML 中填写了 `fake-ip`。

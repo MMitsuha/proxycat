@@ -26,13 +26,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     #endif
     private var memoryObserverToken: UUID?
     private lazy var pathMonitor = NetworkPathMonitor(logger: Self.logger)
-    private let recovery = RecoverySession()
 
     // MARK: - Lifecycle
 
-    override func startTunnel(options: [String: NSObject]?) async throws {
-        let recovered = (options?[TunnelRecoveryMarker.restartOption] as? NSNumber)?.boolValue == true
-        let attempt = await recovery.reset()
+    override func startTunnel(options _: [String: NSObject]?) async throws {
         startProxyCatLogFile()
         do {
             try await startTunnelImpl()
@@ -46,7 +43,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 ControlCenter.shared.reloadControls(ofKind: TunnelActivity.controlKind)
             }
             #endif
-            await recovery.established(attempt, afterRestart: recovered)
         } catch {
             Self.logger.error("startTunnel failed: \(error.localizedDescription)")
             // A failure can happen anywhere between "memory monitor up"
@@ -156,7 +152,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     override func stopTunnel(with reason: NEProviderStopReason) async {
-        await recovery.reset()
         Self.logger.info("stopTunnel reason=\(reason.rawValue)")
         tearDownTunnelResources()
     }
@@ -285,43 +280,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             LibmihomoBridge.setMemoryLimit(Int64(snapshot.estimatedLimit))
         }
         LibmihomoBridge.notifyMemoryPressure()
-    }
-
-    /// Serialize the marker with stops that can arrive during asynchronous startup.
-    private actor RecoverySession {
-        private var attempt = UUID()
-        private var pendingArm: Task<Void, Never>?
-
-        @discardableResult func reset() -> UUID {
-            pendingArm?.cancel()
-            pendingArm = nil
-            TunnelRecoveryMarker.shared.clear()
-            attempt = UUID()
-            return attempt
-        }
-
-        func established(_ completed: UUID, afterRestart: Bool) {
-            guard completed == attempt else { return }
-            if afterRestart {
-                // If the same profile immediately kills the provider again,
-                // leave the retry consumed until a new manual start.
-                pendingArm = Task {
-                    try? await Task.sleep(for: .seconds(60))
-                    guard !Task.isCancelled else { return }
-                    arm()
-                }
-            } else {
-                arm()
-            }
-        }
-
-        private func arm() {
-            do {
-                try TunnelRecoveryMarker.shared.arm()
-            } catch {
-                PacketTunnelProvider.logger.warning("Could not record tunnel session for recovery: \(error.localizedDescription)")
-            }
-        }
     }
 }
 
