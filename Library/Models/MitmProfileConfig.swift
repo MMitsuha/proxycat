@@ -63,18 +63,19 @@ public struct MitmRewriteRule: Identifiable, Sendable {
         case responseHeader = "response-header"
         case responseBody = "response-body"
         case responseJS = "response-js"
+        case responseJSBinary = "response-js-binary"
 
         public var id: String { rawValue }
 
         public var usesScript: Bool {
-            self == .requestJS || self == .responseJS
+            self == .requestJS || self == .responseJS || self == .responseJSBinary
         }
 
         public var usesPatternReplacement: Bool {
             switch self {
             case .requestHeader, .requestBody, .responseHeader, .responseBody:
                 return true
-            case .reject, .reject200, .rejectImg, .rejectDict, .rejectArray, .redirect302, .redirect307, .requestJS, .responseJS:
+            case .reject, .reject200, .rejectImg, .rejectDict, .rejectArray, .redirect302, .redirect307, .requestJS, .responseJS, .responseJSBinary:
                 return false
             }
         }
@@ -83,7 +84,7 @@ public struct MitmRewriteRule: Identifiable, Sendable {
             switch self {
             case .redirect302, .redirect307, .requestHeader, .requestBody, .responseHeader, .responseBody:
                 return true
-            case .reject, .reject200, .rejectImg, .rejectDict, .rejectArray, .requestJS, .responseJS:
+            case .reject, .reject200, .rejectImg, .rejectDict, .rejectArray, .requestJS, .responseJS, .responseJSBinary:
                 return false
             }
         }

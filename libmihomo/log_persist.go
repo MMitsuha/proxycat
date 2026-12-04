@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/metacubex/mihomo/log"
+	"github.com/metacubex/mihomo/rewrite"
 )
 
 // Log persistence: every time the tunnel comes up the host app calls
@@ -22,10 +23,11 @@ import (
 // receive the same events without affecting each other.
 
 type logFileSession struct {
-	path string
-	dir  string
-	file *os.File
-	pump *logPump
+	path     string
+	dir      string
+	file     *os.File
+	pump     *logPump
+	captures *captureStore
 }
 
 var (
@@ -70,6 +72,16 @@ func logTimeNow() time.Time {
 // reconnect happens, a `-N` suffix is appended so each session keeps
 // its own file.
 func StartLogFile() (string, error) {
+	return startLogFile(false)
+}
+
+// StartLogFileWithCapture also records MITM matches. Call only after the
+// capture directory has been successfully excluded from device backups.
+func StartLogFileWithCapture() (string, error) {
+	return startLogFile(true)
+}
+
+func startLogFile(captureEnabled bool) (string, error) {
 	sessionMu.Lock()
 	if currentSession != nil {
 		path := currentSession.path
@@ -152,6 +164,10 @@ func StartLogFile() (string, error) {
 		)
 		_, _ = s.file.WriteString(line)
 	})
+	if captureEnabled {
+		s.captures = startCaptureStore(dir)
+		rewrite.SetCaptureCallbacks(s.captures.generation, s.captures.enqueue)
+	}
 	currentSession = s
 	writeActiveLogMarker(dir, path)
 	sessionMu.Unlock()
@@ -166,6 +182,10 @@ func StopLogFile() {
 	sessionMu.Lock()
 	s := currentSession
 	currentSession = nil
+	if s != nil && s.captures != nil {
+		rewrite.SetCaptureSink(nil)
+		s.captures.close()
+	}
 	sessionMu.Unlock()
 	if s == nil {
 		return

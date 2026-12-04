@@ -104,19 +104,20 @@ Response-side actions:
 
 - `response-header`: rewrite response headers with `old` and `new`.
 - `response-body`: rewrite response body with `old` and `new`.
-- `response-js`: pass the upstream response to an inline JavaScript function before replying.
+- `response-js`: pass the upstream response with a text body to an inline JavaScript function before replying.
+- `response-js-binary`: pass a protobuf or octet-stream response to an inline function with a `Uint8Array` body.
 
 For `302` and `307`, `new` may reference URL capture groups as `$1`, `$2`, and so on. For header and body rewrites, `old` is the regular expression to replace and `new` may also reference capture groups. Omitting `old` replaces each header line or the entire body.
 
 Body rewrites apply to text, JSON, XML, Atom, XHTML, and form-encoded content. Requests need a known `Content-Length` and an uncompressed body. Responses can also be chunked or omit `Content-Length`. A changed gzip response is sent uncompressed with its new length.
 
-The rewrite buffer accepts up to 1 MiB of wire data and 1 MiB of decoded text per body. Larger bodies, event streams, partial responses, and bodies with unsupported encodings pass through unchanged.
+The rewrite buffer accepts up to 1 MiB of wire data and 1 MiB of decoded data per body. Larger bodies, event streams, partial responses, and bodies with unsupported encodings pass through unchanged.
 
 ## JavaScript rules
 
 ### Write your first function
 
-In the profile’s **MITM** editor, add a rewrite rule, enter a URL regular expression and choose **Request JavaScript** or **Response JavaScript**. Paste the function into the **JavaScript** field, save the rule, then save the MITM configuration. In YAML, use `action: request-js` or `action: response-js` and put the indented function under `script: |`. The YAML `|` preserves line breaks. The `url` field selects the message. Put any method, status or content checks inside the function.
+In the profile’s **MITM** editor, add a rewrite rule, enter a URL regular expression and choose **Request JavaScript**, **Response JavaScript** or **Binary Response JavaScript**. Paste the function into the **JavaScript** field, save the rule, then save the MITM configuration. In YAML, use `action: request-js`, `action: response-js` or `action: response-js-binary` and put the indented function under `script: |`. The YAML `|` preserves line breaks. The `url` field selects the message. Put any method, status or content checks inside the function.
 
 ```javascript
 function rewrite(message) {
@@ -134,11 +135,46 @@ This is a working rule that forwards the message as received. To make a change, 
 | `method` | One of `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` or `OPTIONS`. A rewrite must preserve whether the method is `HEAD`. | Absent. |
 | `status` | Absent. | Integer from 200 to 599, excluding 206. A response to `HEAD` or one returned with status 204, 205 or 304 must have an empty body. |
 | `headers` | Object with one key per header and an array of strings per key. | Same format. A repeated header has one array entry per value. |
-| `body` | UTF-8 string. An absent body is `""`. | UTF-8 string. Eligible gzip responses are decoded before the call. |
+| `body` | UTF-8 string. An absent body is `""`. | UTF-8 string for `response-js`. Eligible gzip responses are decoded before the call. |
+| `bodyBytes` | Absent. | For `response-js-binary`, a `Uint8Array` containing the decoded bytes. Edit it in place or assign another `Uint8Array`. |
+| `request` | Absent. | Snapshot of the forwarded request’s `url`, `method` and `headers`. For example, `response.request.headers["User-Agent"]?.[0]` reads the client identifier. |
 
 Return the complete object for the current phase synchronously. Returning only `{body: "..."}`, returning a Promise (including from an `async` function), or omitting `return` discards the edits. Each call starts in a fresh JavaScript environment. Use built-ins such as `JSON.parse`, `JSON.stringify` and string methods. Globals do not carry over between requests or phases, and the environment provides neither `fetch` nor Node’s `require`.
 
 Header keys arrive in canonical spelling, such as `Content-Type`. Set a single value with `message.headers["X-Preview"] = ["dark"]`, remove an ordinary header with `delete message.headers["X-Preview"]`, or read its first value with `(message.headers["X-Preview"] || [])[0]`. Keep repeated fields as arrays. Returning two keys that differ only in case invalidates the result. Leave transport headers such as `Host`, `Connection`, `Content-Encoding` and `Content-Length` as received. The engine updates framing when the body changes.
+
+### Store data between calls
+
+A script can persist strings with `storage.setItem(key, value)`, read them with `storage.getItem(key)` (which returns `null` for a missing key), and delete them with `storage.removeItem(key)`. Identical script source shares a storage namespace in the local mihomo cache. Scripts with identical source can retrieve the same values after a reload or restart. Editing the source selects a different namespace. Each key is 1 to 256 UTF-8 bytes. A namespace allows up to 64 keys and 256 KiB of key and value data combined. A script invocation allows 16 write or delete operations. Storage writes take effect immediately, including when the returned HTTP message later fails validation.
+
+### Rewrite a protobuf response
+
+For a protobuf response, put your decoder and encoder in the same script as `rewrite`. Use `response.bodyBytes` as the decoder input and assign the encoded result back to that field. The following example edits a test message whose schema defines field 1 as a boolean. The input bytes `08 01` encode `true`.
+
+```yaml
+- url: '^https://probe\.example\.test/flag$'
+  action: response-js-binary
+  script: |
+    function rewrite(response) {
+      const bytes = response.bodyBytes
+      if (response.status === 200 && bytes.length === 2 &&
+          bytes[0] === 0x08 && bytes[1] === 0x01) {
+        bytes[1] = 0x00
+      }
+      return response
+    }
+```
+
+With an endpoint serving `08 01` as `application/x-protobuf`, the client receives `08 00`. To inspect the two bytes, run `curl --http1.1 -sS https://probe.example.test/flag | od -An -tx1` on the connected device.
+
+The YouTube example contains the native binary response rule for `browse`, `next`, `player`, `search`, `reel/reel_watch_sequence`, `guide`, `account/get_setting` and `get_watch`. The inline script starts with the upstream revision and options, including the default `captionLang: "off"`. [YouTube rule](examples/youtube-response.yaml) · [Bundled licenses](examples/youtube-response.LICENSE)
+
+1. Open the active profile’s YAML. If it has no `mitm` section, copy the example’s entire `mitm` block.
+2. If the section exists, enable it and include TCP port 443 alongside the current ports. Add `youtubei.googleapis.com` to an existing restricted domain list. An empty or omitted domain list already covers the host.
+3. When merging into an existing section, copy the example’s single `response-js-binary` rule, including the indented `script: |` contents, into `mitm.rules`. Place it before any broader response rule that matches those paths. Save the profile and check the local CA trust status.
+4. Open YouTube through the VPN and search **Logs → MITM Logs** for the API hostname. To see execution messages in the live log, choose the **Info** level and search for `response-js-binary`. The rule sees HTTPS over TCP. A client connection using QUIC over UDP bypasses MITM.
+
+An optional Zhihu example contains 11 text-response rules for feeds, recommendations and client settings. Its `mitm.domain` lists the five Zhihu hosts used by those rules. [Zhihu rules](examples/zhihu-response.yaml)
 
 ### Example 1 · Preview a JSON setting across both phases
 
@@ -216,15 +252,19 @@ The client should see status `503`, `Retry-After: 5`, `Content-Type: application
 
 ### Body eligibility and execution limits
 
-- A message with no body can still run a script and change headers. For a message with a body, the engine checks eligibility **before** calling the function, even if the script only changes headers.
-- Supported bodies include UTF-8 text, JSON, XML, Atom, XHTML and form-encoded data. A request body needs a known positive length and identity encoding (or no content encoding). A response body may have unknown length or use gzip. When the script changes gzip-decoded text, the engine sends the replacement uncompressed with its new byte length. Header-only changes preserve the encoded body.
-- Wire data, decoded text and the returned body each have a 1 MiB limit. Binary bodies, event-stream responses, partial responses (206 or `Content-Range`) and unsupported encodings skip the script. A returned body change on a message with trailers is rejected.
-- Each script can contain up to 64 KiB of UTF-8 source. Each call has a 250 ms execution deadline and a 16 MiB JavaScript heap. Up to three messages can reserve a slot for buffering and execution at once. A message that cannot obtain a slot within 250 ms passes through.
+- An empty body can still run a script and change headers. The binary action requires a recognized binary media type even for an empty body. For a message with a body, the engine checks eligibility **before** calling the function, even if the script only changes headers.
+- Text-mode scripts support UTF-8 text, JSON, XML, Atom, XHTML and form-encoded data. A request body needs a known positive length and identity encoding (or no content encoding). A response body may have unknown length or use gzip. When the script changes gzip-decoded text, the engine sends the replacement uncompressed with its new byte length. Header-only changes preserve the encoded body.
+- The binary action accepts protobuf media types (`application/x-protobuf`, `application/protobuf`, `application/vnd.google.protobuf` and application subtypes ending in `+protobuf`) and `application/octet-stream`. It supports identity and gzip encoding. Unchanged bytes retain their original wire encoding. Changed bytes are sent uncompressed with the new length. Wire data, decoded data and the returned body each have a 1 MiB limit. Event streams, partial responses (206 or `Content-Range`) and unsupported encodings skip the script. A returned body change on a message with trailers is rejected.
+- Each script can contain up to 256 KiB of UTF-8 source. Each call has a 250 ms JavaScript deadline and a 16 MiB heap. Waiting to open script storage or acquire its transaction lock counts toward the deadline. When the deadline expires, the HTTP message passes through. A storage write that has already started committing can finish in the background. Up to three messages can reserve a slot for buffering and execution at once. A message that cannot obtain a slot within 250 ms passes through.
 - An exception, timeout or invalid result discards all edits to that message, including earlier assignments in the same call. A successful request rewrite has already reached the origin by the time the response script runs.
 
 ## Viewing MITM logs
 
-In **Logs**, search for `[MITM]` to see connection and rule events, or search for `request-js` or `response-js` to follow one phase. The same events appear in the session’s saved `mihomo-*.log`. Script diagnostics identify the host and use fixed error descriptions. To inspect values, compare the request received by your test service with the response received by your client.
+Open **Logs → MITM Logs** to view the 100 most recent matched rewrites on this device, including after disconnecting. Tap an entry to compare HTTP start lines, headers and body previews. A reject or redirect shows the incoming request and the response generated locally. Use the trash button to clear the history.
+
+Each side shows up to 16 KiB of decoded text or 256 bytes in hexadecimal for binary bodies. Header-only and streaming messages can show an unread body because the logger uses bytes already read by the rewrite. Common credential headers and sensitive URL query parameters are masked. Body previews retain application data. During bursts, the writer keeps newer records if its queue fills.
+
+In **Logs**, search for `[MITM]` to see connection and rule events, or search for the action name, such as `response-js-binary`, to follow a script. The same events appear in the session’s saved `mihomo-*.log`. Script diagnostics identify the host and use fixed error descriptions.
 
 | Level | Example text | What to check |
 |---|---|---|

@@ -50,7 +50,7 @@ dns:
 #     - url: '^https?://api\.example\.com/v1/(.*)'
 #       action: '302'
 #       new: 'https://api.example.com/v2/$1'
-#     - url: '^https?://example\.com/.*'
+#     - url: '^https?://example\.com/agent$'
 #       action: request-header
 #       old: 'User-Agent: .*'
 #       new: 'User-Agent: mihomo-mitm'
@@ -58,13 +58,26 @@ dns:
 #       action: response-body
 #       old: '"score":\d+'
 #       new: '"score":999'
-#     - url: '^https?://example\.com/.*'
+#     - url: '^https?://example\.com/preview$'
 #       action: request-js
 #       script: |
 #         function rewrite(request) {
 #           request.headers["X-Preview"] = ["on"]
 #           return request
 #         }
+#     - url: '^https://example\.com/flag$'
+#       action: response-js-binary
+#       script: |
+#         function rewrite(response) {
+#           // For an application/x-protobuf message with just boolean field 1.
+#           const bytes = response.bodyBytes
+#           if (response.status === 200 && bytes.length === 2 &&
+#               bytes[0] === 0x08 && bytes[1] === 0x01) {
+#             bytes[1] = 0x00
+#           }
+#           return response
+#         }
+# See docs/mitm.md for script limits, persistent storage and a YouTube example.
 
 # DIRECT is built in; add your own proxies and list them here.
 proxy-groups:

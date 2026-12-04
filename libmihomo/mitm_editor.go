@@ -237,7 +237,7 @@ func projectEditorRule(n *yaml.Node) (editorRule, error) {
 	if !known || strings.TrimSpace(rule.URL) == "" {
 		return rule, editorError(path, n, "this URL or action needs the YAML editor")
 	}
-	scriptAction := action == C.MitmRequestJS || action == C.MitmResponseJS
+	scriptAction := action == C.MitmRequestJS || action == C.MitmResponseJS || action == C.MitmResponseJSBinary
 	if script := fields["script"]; script.key != nil && !scriptAction {
 		return rule, editorError(path+".script", script.key, "use YAML to preserve the script on this action")
 	}

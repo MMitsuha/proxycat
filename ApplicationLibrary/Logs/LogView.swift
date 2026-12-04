@@ -13,13 +13,34 @@ public struct LogView: View {
 
     public var body: some View {
         @Bindable var model = model
-        return LogStreamList(
-            stream: model.stream,
-            query: model.searchText,
-            isPaused: model.isPaused,
-            selectedLevel: model.selectedLevel,
-            isConnected: model.isConnected
-        )
+        return VStack(spacing: 0) {
+            NavigationLink {
+                MitmLogsView()
+            } label: {
+                HStack {
+                    Label("MITM Logs", systemImage: "arrow.left.arrow.right")
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+                .padding(.horizontal)
+                .padding(.vertical, 10)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("logs.mitm")
+            Divider()
+            LogStreamList(
+                stream: model.stream,
+                query: model.searchText,
+                isPaused: model.isPaused,
+                selectedLevel: model.selectedLevel,
+                isConnected: model.isConnected
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
         .navigationTitle("Logs")
         .onAppear { model.bind(to: environment) }
         .onDisappear { model.detach() }

@@ -15,6 +15,6 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory build/pages
 
 首次发布时，在仓库的 **Settings → Pages → Build and deployment → Source** 选择 **GitHub Actions**。
 
-推送到 `main` 的改动如果涉及 `site/`、`assets/*.png`、`VERSION`、`sample-profile.yaml` 或 Pages 工作流，就会自动构建并发布。也可在 **Actions → Deploy site to GitHub Pages → Run workflow** 选择 `main` 手动发布。
+推送到 `main` 的改动如果涉及 `site/`、`docs/examples/`、`assets/*.png`、`VERSION`、`sample-profile.yaml` 或 Pages 工作流，就会自动构建并发布。也可在 **Actions → Deploy site to GitHub Pages → Run workflow** 选择 `main` 手动发布。
 
 部署成功后，工作流的 `github-pages` 环境会显示站点链接。[GitHub Pages 自定义工作流文档](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)

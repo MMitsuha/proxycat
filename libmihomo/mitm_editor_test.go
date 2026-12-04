@@ -160,6 +160,11 @@ func TestMitmEditorLiteralScriptRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(updated, "response-js", "message.body = 'updated'\nreturn message")
+	updated, err = PatchMitmEditorConfig(updated, updated, []byte(`{"rules":[{"url":"example","action":"response-js-binary","script":"function rewrite(m) { return m }"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(updated, "response-js-binary", "function rewrite(m) { return m }")
 	if !strings.HasSuffix(updated, suffix) {
 		t.Fatalf("changed adjacent fields: %s", updated)
 	}

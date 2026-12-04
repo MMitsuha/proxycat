@@ -27,6 +27,7 @@ extension MitmRewriteRule.Action {
         case .responseHeader: return "Response Header"
         case .responseBody: return "Response Body"
         case .responseJS: return "Response JavaScript"
+        case .responseJSBinary: return "Binary Response JavaScript"
         }
     }
 
@@ -38,7 +39,7 @@ extension MitmRewriteRule.Action {
             return "New Header"
         case .requestBody, .responseBody:
             return "Replacement"
-        case .reject, .reject200, .rejectImg, .rejectDict, .rejectArray, .requestJS, .responseJS:
+        case .reject, .reject200, .rejectImg, .rejectDict, .rejectArray, .requestJS, .responseJS, .responseJSBinary:
             return "New"
         }
     }

@@ -103,3 +103,48 @@ func TestSessionLogRecordsTimeZone(t *testing.T) {
 		t.Errorf("closing header should record the updated offset: %q", lines[2])
 	}
 }
+
+func TestSessionLogCaptureRequiresOptIn(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		start       func() (string, error)
+		wantCapture bool
+	}{
+		{"ordinary session", StartLogFile, false},
+		{"capture session", StartLogFileWithCapture, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			captureDir := filepath.Join(dir, "MITM")
+			if err := os.Mkdir(captureDir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			// Only a capture worker reclaims a previous session's temporary files.
+			abandoned := filepath.Join(captureDir, ".1710000000000-0000000000000000001-10-initial.tmp")
+			if err := os.WriteFile(abandoned, []byte("partial"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			previous := logFileDir.Load()
+			SetLogFileDir(dir)
+			t.Cleanup(func() {
+				StopLogFile()
+				SetLogFileDir(previous)
+			})
+			path, err := tc.start()
+			if err != nil {
+				t.Fatal(err)
+			}
+			StopLogFile()
+			if _, err := os.Stat(path); err != nil {
+				t.Fatalf("session log missing: %v", err)
+			}
+			_, err = os.Stat(abandoned)
+			if tc.wantCapture && !os.IsNotExist(err) {
+				t.Fatalf("capture worker did not reclaim abandoned file: %v", err)
+			}
+			if !tc.wantCapture && err != nil {
+				t.Fatalf("ordinary logging touched capture directory: %v", err)
+			}
+		})
+	}
+}

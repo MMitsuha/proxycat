@@ -190,9 +190,9 @@ public enum LibmihomoBridge {
     /// resulting file. Idempotent — a second call returns the active
     /// session's path without rotating.
     @discardableResult
-    public static func startLogFile() throws -> String {
+    public static func startLogFile(captureEnabled: Bool = false) throws -> String {
         var err: NSError?
-        let path = LibmihomoStartLogFile(&err)
+        let path = captureEnabled ? LibmihomoStartLogFileWithCapture(&err) : LibmihomoStartLogFile(&err)
         if let err {
             throw err
         }

@@ -92,9 +92,13 @@ ProxyCat 直接使用 mihomo 的配置格式，常见的订阅链接、规则集
 2. iOS 依次到 设置 → 通用 → VPN 与设备管理 安装描述文件，再到 设置 → 通用 → 关于本机 → 证书信任设置 开启完全信任；macOS 在钥匙串访问中打开生成的证书，把信任设为「始终信任」；
 3. 在配置列表右滑目标配置并进入 MITM，编辑域名、端口、ECH 策略与重写规则，保存后立即生效。
 
-重写规则可以拒绝请求、重定向，或替换请求 / 响应的头部与正文；也可以选择「用 JavaScript 修改请求」或「用 JavaScript 修改响应」，在对应阶段运行自定义脚本，修改 URL、方法、状态码、头部与文本正文。规则按 URL 正则匹配，命中即执行，请求与响应两个方向各自独立。
+重写规则按 URL 正则匹配，请求和响应阶段各执行第一条命中的规则。除了拒绝、重定向和文本替换，还可以编写内联 JavaScript。请求脚本可改路径、方法、请求头和文本正文。响应脚本可读取已转发请求的信息，修改响应头、状态码和正文。
 
-脚本在独立环境中执行，源码最长 64 KiB，单次执行最长 250 ms、堆上限 16 MiB；脚本异常、超时或返回无效消息时会放弃该次改写。规则写法与完整示例见 [docs/mitm.md](docs/mitm.md)。
+处理 protobuf 或 `application/octet-stream` 时，在规则编辑器中选择「用 JavaScript 修改二进制响应」（YAML 动作 `response-js-binary`）。在 `rewrite(response)` 中读写 `response.bodyBytes`（`Uint8Array`），通过 `response.request.headers` 读取请求头。相同源码的脚本可通过 `storage` 在本机保存字符串，供后续请求读取。
+
+每条脚本源码最多 **256 KiB**，单次执行限时 250 ms、堆上限 16 MiB。传输、解码和写回的正文各限 1 MiB。
+
+YouTube 示例只处理 `youtubei.googleapis.com` 的 HTTPS 响应。活动配置尚无 `mitm` 时，可复制整个示例。已有 `mitm` 时，启用 MITM，在原有端口中保留或加入 443，并将示例的 `response-js-binary` 规则放在可能匹配同一 URL 的通用响应规则之前。仅当 `mitm.domain` 已限定域名时才需补入该主机。空列表或省略该字段已覆盖所有域名。[YouTube 原生响应示例](docs/examples/youtube-response.yaml) · [脚本接口与验证步骤](docs/mitm.md)
 
 ### 网页编辑配置
 
@@ -221,10 +225,10 @@ echo 1.0.0 > VERSION && python3 build.py project
 | <img src="assets/profile-editor.png" width="200" alt="配置编辑器"> | <img src="assets/mitm-config.png" width="200" alt="MITM 配置"> | <img src="assets/saved-logs.png" width="200" alt="已保存日志"> | <img src="assets/auto-connect.png" width="200" alt="自动连接"> |
 | YAML 编辑与校验 | 域名 / 端口 / 重写规则 | 会话日志 / LIVE 标记 / 保留策略 | SSID / 蜂窝 / 默认动作 |
 
-| MITM 证书 | 诊断 |
-|:---:|:---:|
-| <img src="assets/mitm-certificate.png" width="200" alt="MITM 证书"> | <img src="assets/diagnostics.png" width="200" alt="诊断"> |
-| 本地根证书安装与信任 | 内核版本 / 构建标识 / 运行环境 |
+| MITM 证书 | 诊断 | MITM 日志 | MITM 日志详情 |
+|:---:|:---:|:---:|:---:|
+| <img src="assets/mitm-certificate.png" width="200" alt="MITM 证书"> | <img src="assets/diagnostics.png" width="200" alt="诊断"> | <img src="assets/mitm-logs.png" width="200" alt="MITM 日志列表"> | <img src="assets/mitm-log-detail.png" width="200" alt="MITM 日志详情"> |
+| 本地根证书安装与信任 | 内核版本 / 构建标识 / 运行环境 | 匹配的规则、执行结果与耗时 | 改写前后的 HTTP 头部与正文 |
 
 <p align="center">
   <img src="assets/web-editor.png" alt="网页配置编辑器" width="720">

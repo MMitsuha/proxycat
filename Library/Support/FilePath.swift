@@ -66,6 +66,10 @@ public enum FilePath {
         ensureSubdirectory("Logs")
     }
 
+    public static var mitmCaptureDirectory: URL {
+        logsDirectory.appendingPathComponent("MITM", isDirectory: true)
+    }
+
     /// Marker written by the Network Extension's Go runtime while a
     /// per-session log file is open. The host app reads it to avoid
     /// deleting or pruning the live file.

@@ -1,0 +1,419 @@
+mitm:
+  enable: true
+  domain:
+    - api.zhihu.com
+    - page-info.zhihu.com
+    - www.zhihu.com
+    - appcloud2.zhihu.com
+    - m-cloud.zhihu.com
+  ports: [443]
+  encrypted-sni-policy: skip
+  rules:
+    - url: '(?i:^https://(?:api|page-info)\.zhihu\.com/(?:answers|articles)/v2/\d+)'
+      description: 知乎移除首页推广：回答/文章详情下的「相关提问」（example）
+      author: mitsuha
+      enabled: true
+      action: response-js
+      script: |
+        function rewrite(response) {
+          var obj;
+          try {
+            obj = JSON.parse(response.body);
+          } catch (e) {
+            return response;
+          }
+          var related = obj && obj.third_business && obj.third_business.related_queries;
+          if (related && Array.isArray(related.queries) && related.queries.length > 0) {
+            related.queries = [];
+            response.body = JSON.stringify(obj);
+          }
+          return response;
+        }
+
+    - url: '(?i:^https://api\.zhihu\.com/commercial_api/app_float_layer)'
+      description: 知乎移除首页推广：悬浮图标
+      action: response-js
+      script: |
+        function rewrite(response) {
+          var obj;
+          try {
+            obj = JSON.parse(response.body);
+          } catch (e) {
+            return response;
+          }
+          if (obj && obj.feed_egg) {
+            delete obj.feed_egg;
+            response.body = JSON.stringify(obj);
+          }
+          return response;
+        }
+
+    - url: '(?i:^https://api\.zhihu\.com/feed/render/tab/config)'
+      description: 知乎移除首页推广：首页二级标签（只留推荐/分区）
+      action: response-js
+      script: |
+        function rewrite(response) {
+          var obj;
+          try {
+            obj = JSON.parse(response.body);
+          } catch (e) {
+            return response;
+          }
+          if (obj && Array.isArray(obj.selected_sections)) {
+            obj.selected_sections = obj.selected_sections.filter(function (item) {
+              return item && (item.tab_type === "recommend" || item.tab_type === "section");
+            });
+            response.body = JSON.stringify(obj);
+          }
+          return response;
+        }
+
+    - url: '(?i:^https://api\.zhihu\.com/(?:moments_v3|topstory/hot-lists/total|topstory/recommend))'
+      description: 知乎移除首页推广：关注动态 / 热榜排行榜 / 推荐信息流
+      action: response-js
+      script: |
+        function rewrite(response) {
+          var url = response.url || "";
+          var obj;
+          try {
+            obj = JSON.parse(response.body);
+          } catch (e) {
+            return response;
+          }
+          if (!obj) return response;
+
+          // 关注动态：去掉「为您推荐」
+          if (url.indexOf("/moments_v3") !== -1) {
+            if (Array.isArray(obj.data)) {
+              obj.data = obj.data.filter(function (item) {
+                return !(item && typeof item.title === "string" && item.title.indexOf("为您推荐") !== -1);
+              });
+              response.body = JSON.stringify(obj);
+            }
+            return response;
+          }
+
+          // 热榜排行榜：去掉带 ad 字段的品牌甄选
+          if (url.indexOf("/topstory/hot-lists/total") !== -1) {
+            if (Array.isArray(obj.data)) {
+              obj.data = obj.data.filter(function (item) {
+                return !(item && Object.prototype.hasOwnProperty.call(item, "ad"));
+              });
+              response.body = JSON.stringify(obj);
+            }
+            return response;
+          }
+
+          // 推荐信息流：去掉直播、广告、盐选、营销卡片，并修正视频 id 与 offset
+          if (url.indexOf("/topstory/recommend") !== -1) {
+            if (!Array.isArray(obj.data)) return response;
+            obj.data = obj.data.filter(function (item) {
+              if (!item) return true;
+
+              if (item.type === "market_card") {
+                if (item.fields && item.fields.header && item.fields.body && item.fields.body.video && item.fields.body.video.id) {
+                  var marketID = videoIDFromURL(item.fields.header.url);
+                  if (marketID) item.fields.body.video.id = marketID;
+                }
+                return true;
+              }
+
+              if (item.type === "common_card") {
+                var card = item.common_card || {};
+                var video = card.feed_content && card.feed_content.video;
+
+                if (item.extra && item.extra.type === "drama") return false;
+                if (item.extra && item.extra.type === "zvideo") {
+                  if (video) {
+                    var zvideoID = videoIDFromURL(video.customized_page_url);
+                    if (zvideoID) video.id = zvideoID;
+                  }
+                  return true;
+                }
+                if (video && video.id) return true;
+
+                var footline = card.footline && card.footline.elements && card.footline.elements[0];
+                var footlineText = footline && footline.text && typeof footline.text.panel_text === "string" ? footline.text.panel_text : "";
+                if (footlineText.indexOf("广告") !== -1) return false;
+
+                var sourceLine = card.feed_content && card.feed_content.source_line && card.feed_content.source_line.elements && card.feed_content.source_line.elements[1];
+                var sourceText = sourceLine && sourceLine.text && typeof sourceLine.text.panel_text === "string" ? sourceLine.text.panel_text : "";
+                if (sourceText.indexOf("盐选") !== -1) return false;
+
+                if (item.promotion_extra) return false;
+                return true;
+              }
+
+              if (typeof item.type === "string" && item.type.indexOf("aggregation_card") !== -1) return false;
+              if (item.type === "feed_advert") return false;
+              return true;
+            });
+
+            for (var i = 0; i < obj.data.length; i++) {
+              if (obj.data[i]) obj.data[i].offset = i + 1;
+            }
+            response.body = JSON.stringify(obj);
+            return response;
+          }
+
+          return response;
+        }
+
+        function videoIDFromURL(url) {
+          if (typeof url !== "string") return "";
+          var query = url.indexOf("?");
+          if (query === -1) return "";
+          var pairs = url.substring(query + 1).split("&");
+          for (var i = 0; i < pairs.length; i++) {
+            var eq = pairs[i].indexOf("=");
+            var name = eq === -1 ? pairs[i] : pairs[i].substring(0, eq);
+            if (name === "videoID") {
+              var value = eq === -1 ? "" : pairs[i].substring(eq + 1);
+              try {
+                return decodeURIComponent(value);
+              } catch (e) {
+                return value;
+              }
+            }
+          }
+          return "";
+        }
+
+    - url: '(?i:^https://api\.zhihu\.com/root/tab)'
+      description: 知乎精简顶部标签
+      action: response-js
+      script: |
+        function rewrite(response) {
+          var obj;
+          try {
+            obj = JSON.parse(response.body);
+          } catch (e) {
+            return response;
+          }
+          if (obj && Array.isArray(obj.tab_list)) {
+            obj.tab_list = obj.tab_list.filter(function (item) {
+              return item && (item.tab_type === "follow" || item.tab_type === "hot" || item.tab_type === "recommend");
+            });
+            response.body = JSON.stringify(obj);
+          }
+          return response;
+        }
+
+    - url: '(?i:^https://api\.zhihu\.com/v2/topstory/hot-lists/everyone-seeing)'
+      description: 知乎移除首页推广：热榜信息流里的「合作推广」
+      action: response-js
+      script: |
+        function rewrite(response) {
+          var obj;
+          try {
+            obj = JSON.parse(response.body);
+          } catch (e) {
+            return response;
+          }
+          if (obj && obj.data && Array.isArray(obj.data.data)) {
+            obj.data.data = obj.data.data.filter(function (item) {
+              var metrics = item && item.target && item.target.metrics_area;
+              var text = metrics && typeof metrics.text === "string" ? metrics.text : "";
+              return text.indexOf("合作推广") === -1;
+            });
+            response.body = JSON.stringify(obj);
+          }
+          return response;
+        }
+
+    - url: '(?i:^https://api\.zhihu\.com/next-(?:bff|data|render))'
+      description: 知乎移除回答详情页推广：next-bff / next-data / next-render
+      action: response-js
+      script: |
+        function rewrite(response) {
+          var url = response.url || "";
+          var obj;
+          try {
+            obj = JSON.parse(response.body);
+          } catch (e) {
+            return response;
+          }
+          if (!obj) return response;
+
+          if (url.indexOf("/next-bff") !== -1) {
+            if (Array.isArray(obj.data)) {
+              obj.data = obj.data.filter(function (item) {
+                if (!item) return true;
+                var origin = item.origin_data || {};
+                var type = typeof origin.type === "string" ? origin.type : "";
+                var resourceType = typeof origin.resource_type === "string" ? origin.resource_type : "";
+                var guideTitle = origin.next_guide && typeof origin.next_guide.title === "string" ? origin.next_guide.title : "";
+                return type.indexOf("ad") === -1 && resourceType.indexOf("ad") === -1 && guideTitle.indexOf("推荐") === -1;
+              });
+              response.body = JSON.stringify(obj);
+            }
+            return response;
+          }
+
+          if (url.indexOf("/next-data") !== -1) {
+            if (obj.data && Array.isArray(obj.data.data)) {
+              obj.data.data = obj.data.data.filter(function (item) {
+                if (!item) return true;
+                var type = typeof item.type === "string" ? item.type : "";
+                var answerType = item.data && typeof item.data.answer_type === "string" ? item.data.answer_type : "";
+                return type.indexOf("ad") === -1 && answerType.indexOf("PAID") === -1;
+              });
+              response.body = JSON.stringify(obj);
+            }
+            return response;
+          }
+
+          if (url.indexOf("/next-render") !== -1) {
+            if (Array.isArray(obj.data)) {
+              obj.data = obj.data.filter(function (item) {
+                if (!item) return true;
+                if (item.adjson) return false;
+                var bizList = Array.isArray(item.biz_type_list) ? item.biz_type_list : [];
+                for (var i = 0; i < bizList.length; i++) {
+                  if (bizList[i] === "article" || bizList[i] === "content") return false;
+                }
+                var businessType = typeof item.business_type === "string" ? item.business_type : "";
+                if (businessType.indexOf("paid") !== -1) return false;
+                if (item.section_info || item.tips) return false;
+                var type = typeof item.type === "string" ? item.type : "";
+                if (type.indexOf("ad") !== -1) return false;
+                return true;
+              });
+              response.body = JSON.stringify(obj);
+            }
+            return response;
+          }
+
+          return response;
+        }
+
+    - url: '(?i:^https://api\.zhihu\.com/questions/\d+(?:/answers|/feeds|\?include=))'
+      description: 知乎移除回答详情页推广：问题回答列表
+      action: response-js
+      script: |
+        function rewrite(response) {
+          var obj;
+          try {
+            obj = JSON.parse(response.body);
+          } catch (e) {
+            return response;
+          }
+          if (!obj) return response;
+          delete obj.ad_info;
+          delete obj.query_info;
+          if (obj.data) {
+            delete obj.data.ad_info;
+            if (Array.isArray(obj.data)) {
+              obj.data = obj.data.filter(function (item) {
+                if (!item || !item.target) return true;
+                var answerType = typeof item.target.answer_type === "string" ? item.target.answer_type : "";
+                return answerType.indexOf("paid") === -1;
+              });
+            }
+          }
+          response.body = JSON.stringify(obj);
+          return response;
+        }
+
+    - url: '(?i:^https://www\.zhihu\.com/api/v4/(?:articles|answers)/\d+/recommendations?)'
+      description: 知乎移除回答详情页推广：www.zhihu.com 的推荐接口
+      action: response-js
+      script: |
+        function rewrite(response) {
+          var url = response.url || "";
+          var obj;
+          try {
+            obj = JSON.parse(response.body);
+          } catch (e) {
+            return response;
+          }
+          if (!obj) return response;
+          if (url.indexOf("/api/v4/answers") !== -1) {
+            delete obj.data;
+            delete obj.paging;
+          } else if (url.indexOf("/api/v4/articles") !== -1) {
+            delete obj.ad_info;
+            delete obj.paging;
+            delete obj.recommend_info;
+          }
+          response.body = JSON.stringify(obj);
+          return response;
+        }
+
+    - url: '(?i:^https://appcloud2\.zhihu\.com/v3/config)'
+      description: 知乎拦截服务器推送配置：appcloud2 客户端配置
+      action: response-js
+      script: |
+        function rewrite(response) {
+          var obj;
+          try {
+            obj = JSON.parse(response.body);
+          } catch (e) {
+            return response;
+          }
+          if (!obj || !obj.config) return response;
+          var config = obj.config;
+
+          delete config.hp_channel_tab;
+
+          if (config.homepage_feed_tab && Array.isArray(config.homepage_feed_tab.tab_infos)) {
+            config.homepage_feed_tab.tab_infos = config.homepage_feed_tab.tab_infos.filter(function (tab) {
+              if (tab && tab.tab_type === "activity_tab") {
+                tab.start_time = "3818332800";
+                tab.end_time = "3818419199";
+                return true;
+              }
+              return false;
+            });
+          }
+          if (config.zombie_conf) {
+            config.zombie_conf.zombieEnable = false;
+          }
+          if (config.gray_mode) {
+            config.gray_modeenable = false;
+            config.gray_mode.start_time = "3818332800";
+            config.gray_mode.end_time = "3818419199";
+          }
+          if (config.zhcnh_thread_sync) {
+            config.zhcnh_thread_sync.LocalDNSSetHostWhiteList = [];
+            config.zhcnh_thread_sync.isOpenLocalDNS = "0";
+            config.zhcnh_thread_sync.ZHBackUpIP_Switch_Open = "0";
+            config.zhcnh_thread_sync.dns_ip_detector_operation_lock = "1";
+            config.zhcnh_thread_sync.ZHHTTPSessionManager_setupZHHTTPHeaderField = "1";
+          }
+          config.zvideo_max_number = 1;
+          config.is_show_followguide_alert = false;
+
+          response.body = JSON.stringify(obj);
+          return response;
+        }
+
+    - url: '(?i:^https://m-cloud\.zhihu\.com/api/cloud/(?:zhihu/)?config/all)'
+      description: 知乎拦截服务器推送配置：m-cloud 全局配置
+      action: response-js
+      script: |
+        function rewrite(response) {
+          var obj;
+          try {
+            obj = JSON.parse(response.body);
+          } catch (e) {
+            return response;
+          }
+          var configs = obj && obj.data && Array.isArray(obj.data.configs) ? obj.data.configs : null;
+          if (!configs) return response;
+
+          for (var i = 0; i < configs.length; i++) {
+            var item = configs[i];
+            if (!item || !item.configValue) continue;
+            if (item.configKey === "feed_gray_theme") {
+              item.configValue.start_time = 3818332800;
+              item.configValue.end_time = 3818419199;
+              item.status = false;
+            } else if (item.configKey === "feed_top_res") {
+              item.configValue.start_time = 3818332800;
+              item.configValue.end_time = 3818419199;
+            }
+          }
+          response.body = JSON.stringify(obj);
+          return response;
+        }

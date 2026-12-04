@@ -54,6 +54,8 @@ SHOTS = {
         ("auto-connect", "自动连接", "按网络类型与 Wi-Fi 名称设置连接动作。"),
         ("mitm-certificate", "MITM 证书", "安装本机根证书并检查信任状态。"),
         ("mitm-config", "MITM 配置", "设置匹配域名、端口和重写规则。"),
+        ("mitm-logs", "MITM 日志", "查看匹配的规则、执行结果与耗时。"),
+        ("mitm-log-detail", "MITM 日志详情", "对照改写前后的 HTTP 头部与正文。"),
         ("diagnostics", "诊断", "检查内核版本、构建标识和运行环境。"),
     ],
 }
@@ -147,6 +149,7 @@ def main():
         for slug, _, _ in group:
             copy2(ROOT / "assets" / f"{slug}.png", OUT / "assets")
     copy2(ROOT / "sample-profile.yaml", OUT)
+    copytree(ROOT / "docs" / "examples", OUT / "examples")
     layout = Template((HERE / "layout.html").read_text())
     version = escape((ROOT / "VERSION").read_text().strip())
     for slug, title in NAV.items():

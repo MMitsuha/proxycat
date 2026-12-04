@@ -55,6 +55,8 @@ proxy-groups:
 <p><code>dns.nameserver</code> 是普通域名查询使用的上游。示例通过 HTTPS 向 <code>1.1.1.1</code> 查询，请根据当前网络选择可达的解析服务。如果上游 URL 自身使用域名，可以用 <code>default-nameserver</code> 指定解析这个域名的服务器地址。节点服务器本身的域名则可单独交给 <code>proxy-server-nameserver</code> 解析。</p>
 <p>每次启动或重新加载 VPN 时，ProxyCat 的扩展都会开启 DNS 并使用 <code>redir-host</code>。即使导入的配置写了 <code>fake-ip</code>，运行中的扩展也会用真实 IP 回答查询。参见<a href="https://wiki.metacubex.one/config/dns/">mihomo DNS 配置</a>。</p>
 
+<p>修改 HTTP 响应时，将相应动作写入 <code>mitm.rules</code>。<a href="mitm.html#javascript-binary">合并 YouTube 二进制响应示例</a>。</p>
+
 <h2 id="rules">按顺序编排路由规则</h2>
 <p>将需要例外处理的目标放在前面。<code>DOMAIN</code> 匹配完整域名，<code>DOMAIN-SUFFIX,example.com,DIRECT</code> 同时匹配 <code>example.com</code> 和 <code>www.example.com</code>。<code>MATCH,出口</code> 匹配所有到达该行的连接，应放在末尾。</p>
 <p>若要让特定内网地址直连，可在 <code>MATCH</code> 前插入 <code>- IP-CIDR,192.168.0.0/16,DIRECT,no-resolve</code>。末尾的 <code>no-resolve</code> 让内核只在已有目标 IP 时尝试这条规则，避免仅为了匹配网段而发起 DNS 查询。完整写法见<a href="https://wiki.metacubex.one/config/rules/">mihomo 路由规则</a>。</p>

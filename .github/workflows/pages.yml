@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'site/**'
+      - 'docs/examples/**'
       - 'assets/*.png'
       - 'VERSION'
       - 'sample-profile.yaml'

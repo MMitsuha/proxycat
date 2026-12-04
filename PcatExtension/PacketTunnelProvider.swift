@@ -123,7 +123,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         )
         LibmihomoBridge.updateLogTimeZone()
         do {
-            let logPath = try LibmihomoBridge.startLogFile()
+            let logPath = try LibmihomoBridge.startLogFile(captureEnabled: prepareCaptureDirectory())
             Self.logger.info("mihomo session log = \(logPath)")
         } catch {
             Self.logger.warning("could not open mihomo session log: \(error.localizedDescription)")
@@ -240,6 +240,24 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
         // Where per-session log files land for the Saved Logs UI.
         LibmihomoBridge.setLogFileDir(FilePath.logsDirectory.path)
+    }
+
+    private func prepareCaptureDirectory() -> Bool {
+        // Captured HTTP messages are local diagnostics. Exclude the entire
+        // directory from device backups before the Go writer publishes files.
+        do {
+            var directory = FilePath.mitmCaptureDirectory
+            try FileManager.default.createDirectory(
+                at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
+            )
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try directory.setResourceValues(values)
+            return true
+        } catch {
+            Self.logger.warning("MITM capture disabled for this session: \(error.localizedDescription)")
+            return false
+        }
     }
 
     // MARK: - Network settings
