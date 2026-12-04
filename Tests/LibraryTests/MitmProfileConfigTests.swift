@@ -3,6 +3,58 @@ import Testing
 @testable import Library
 
 @Suite struct MitmProfileConfigTests {
+    @Test func reorderingRulesPreservesOptionalMetadata() throws {
+        let yaml = """
+        mitm:
+          rules:
+            - url: legacy
+            - url: annotated
+              author: Test Author
+              enabled: true
+              description: First version
+        """
+        var config = try MitmProfileConfigYAML.editableConfig(from: yaml)
+        try #require(config.rules.count == 2)
+        config.rules.swapAt(0, 1)
+        let saved = try MitmProfileConfigYAML.replacingConfig(in: yaml, with: config)
+        #expect(saved.ranges(of: "enabled:").count == 1)
+        #expect(saved.contains("enabled: true"))
+        #expect(saved.contains("author: Test Author"))
+        #expect(saved.contains("description: First version"))
+        #expect(try MitmProfileConfigYAML.editableConfig(from: saved).rules.map(\.url) == ["annotated", "legacy"])
+    }
+
+    @Test func editingOnlyRuleMetadataSurvivesReopening() throws {
+        var yaml = "mitm:\n  rules:\n    - url: legacy\n"
+        var config = try MitmProfileConfigYAML.editableConfig(from: yaml)
+        try #require(config.rules.count == 1)
+        #expect(config.rules[0].isEnabled)
+        #expect(config.rules[0].author.isEmpty)
+        #expect(config.rules[0].description.isEmpty)
+
+        config.rules[0].author = "编辑者"
+        yaml = try MitmProfileConfigYAML.replacingConfig(in: yaml, with: config)
+        config = try MitmProfileConfigYAML.editableConfig(from: yaml)
+        try #require(config.rules.first?.author == "编辑者")
+        #expect(!yaml.contains("enabled:"))
+
+        config.rules[0].description = "Line one\nLine two"
+        yaml = try MitmProfileConfigYAML.replacingConfig(in: yaml, with: config)
+        config = try MitmProfileConfigYAML.editableConfig(from: yaml)
+        try #require(config.rules.first?.description == "Line one\nLine two")
+
+        config.rules[0].isEnabled = false
+        yaml = try MitmProfileConfigYAML.replacingConfig(in: yaml, with: config)
+        #expect(yaml.contains("enabled: false"))
+        config = try MitmProfileConfigYAML.editableConfig(from: yaml)
+        try #require(config.rules.first?.isEnabled == false)
+
+        config.rules[0].isEnabled = true
+        yaml = try MitmProfileConfigYAML.replacingConfig(in: yaml, with: config)
+        #expect(yaml.contains("enabled: true"))
+        #expect(try MitmProfileConfigYAML.editableConfig(from: yaml).rules.first?.isEnabled == true)
+    }
+
     @Test func changingPortsPreservesUnrecognizedRulesAndComments() throws {
         let yaml = """
         mode: rule
@@ -227,6 +279,28 @@ import Testing
         let rule = MitmRewriteRule(url: "localhost", action: .requestJS, script: "function rewrite(")
         #expect(throws: (any Error).self) {
             try MitmProfileConfigYAML.replacingConfig(in: "", with: MitmProfileConfig(rules: [rule]))
+        }
+    }
+
+    @Test func disabledScriptRuleCanBeEditedAndMustValidateOnReenable() throws {
+        let yaml = """
+        mitm:
+          rules:
+            - url: example
+              action: request-js
+              enabled: false
+              script: 'function rewrite('
+        """
+        var config = try MitmProfileConfigYAML.editableConfig(from: yaml)
+        try #require(config.rules.count == 1)
+        config.rules[0].description = "Work in progress"
+        let saved = try MitmProfileConfigYAML.replacingConfig(in: yaml, with: config)
+        config = try MitmProfileConfigYAML.editableConfig(from: saved)
+        try #require(config.rules.first?.description == "Work in progress")
+        #expect(config.rules[0].script == "function rewrite(")
+        config.rules[0].isEnabled = true
+        #expect(throws: (any Error).self) {
+            try MitmProfileConfigYAML.replacingConfig(in: saved, with: config)
         }
     }
 }

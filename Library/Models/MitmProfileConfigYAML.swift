@@ -35,6 +35,9 @@ public enum MitmProfileConfigYAML {
         var old: String?
         var new: String?
         var script: String?
+        var author: String?
+        var description: String?
+        var enabled: Bool?
 
         init(_ rule: MitmRewriteRule) {
             url = rule.url
@@ -42,10 +45,16 @@ public enum MitmProfileConfigYAML {
             if action.usesPatternReplacement && !rule.old.isEmpty { old = rule.old }
             if action.requiresNewValue { new = rule.new }
             if action.usesScript { script = rule.script }
+            if !rule.author.isEmpty { author = rule.author }
+            if !rule.description.isEmpty { description = rule.description }
+            enabled = rule.explicitEnabled
         }
 
         var rule: MitmRewriteRule {
-            MitmRewriteRule(url: url, action: action, old: old ?? "", new: new ?? "", script: script ?? "")
+            MitmRewriteRule(
+                url: url, action: action, old: old ?? "", new: new ?? "", script: script ?? "",
+                author: author ?? "", description: description ?? "", isEnabled: enabled
+            )
         }
     }
 
@@ -78,6 +87,7 @@ public enum MitmProfileConfigYAML {
                 if rule.url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     throw MitmProfileConfigError.missingRuleURL
                 }
+                guard rule.isEnabled else { continue }
                 if rule.action.requiresNewValue && rule.new.isEmpty {
                     throw MitmProfileConfigError.missingRuleNewValue(rule.action.rawValue)
                 }

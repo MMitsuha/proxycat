@@ -16,11 +16,14 @@ import (
 var mitmEditorKeys = []string{"enable", "domain", "ports", "encrypted-sni-policy", "rules"}
 
 type editorRule struct {
-	URL    string `json:"url" yaml:"url"`
-	Action string `json:"action" yaml:"action"`
-	Old    string `json:"old,omitempty" yaml:"old,omitempty"`
-	New    string `json:"new,omitempty" yaml:"new,omitempty"`
-	Script string `json:"script,omitempty" yaml:"script,omitempty"`
+	Author      string `json:"author,omitempty" yaml:"author,omitempty"`
+	Enabled     *bool  `json:"enabled,omitempty" yaml:"enabled,omitempty"`
+	Description string `json:"description,omitempty" yaml:"description,omitempty"`
+	URL         string `json:"url" yaml:"url"`
+	Action      string `json:"action" yaml:"action"`
+	Old         string `json:"old,omitempty" yaml:"old,omitempty"`
+	New         string `json:"new,omitempty" yaml:"new,omitempty"`
+	Script      string `json:"script,omitempty" yaml:"script,omitempty"`
 }
 
 type editorConfig struct {
@@ -200,6 +203,22 @@ func projectEditorRule(n *yaml.Node) (editorRule, error) {
 			return rule, editorError(path+"."+name, p.value, "expected a scalar rule value")
 		}
 		switch name {
+		case "author", "description":
+			if p.value.ShortTag() != "!!str" {
+				return rule, editorError(path+"."+name, p.value, "expected a string")
+			}
+			if name == "author" {
+				rule.Author = p.value.Value
+			} else {
+				rule.Description = p.value.Value
+			}
+		case "enabled":
+			if p.value.ShortTag() != "!!bool" {
+				return rule, editorError(path+".enabled", p.value, "expected a boolean")
+			}
+			if err := p.value.Decode(&rule.Enabled); err != nil {
+				return rule, editorError(path+".enabled", p.value, err.Error())
+			}
 		case "url":
 			rule.URL = p.value.Value
 		case "action":

@@ -58,6 +58,17 @@ final class MitmProfileConfigUITests: XCTestCase {
         handles.element(boundBy: 1).press(forDuration: 0.5, thenDragTo: handles.element(boundBy: 0))
         order.tap()
         XCTAssertTrue(first.label.contains("second-path"))
+        first.tap()
+        let enabled = app.switches["mitm.rule.enabled"]
+        XCTAssertTrue(enabled.waitForExistence(timeout: 5))
+        XCTAssertEqual(enabled.value as? String, "1")
+        enabled.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        XCTAssertEqual(enabled.value as? String, "0")
+        let author = app.textFields["mitm.rule.author"]
+        let description = app.descendants(matching: .any)["mitm.rule.description"]
+        replaceText(in: author, with: "Example Team")
+        replaceText(in: description, with: "Temporarily paused")
+        app.navigationBars["Rewrite Rule"].buttons["Save"].tap()
         app.navigationBars.buttons["Save"].tap()
 
         openConfig(for: row, in: app)
@@ -69,6 +80,22 @@ final class MitmProfileConfigUITests: XCTestCase {
         scrollTo(second, in: app)
         XCTAssertTrue(first.label.contains("second-path"))
         XCTAssertTrue(second.label.contains("first-path"))
+        XCTAssertTrue(first.label.contains("Example Team"))
+        XCTAssertTrue(first.label.contains("Temporarily paused"))
+        XCTAssertTrue(first.label.contains("Disabled"))
+        first.tap()
+        XCTAssertTrue(enabled.waitForExistence(timeout: 5))
+        XCTAssertEqual(enabled.value as? String, "0")
+        XCTAssertEqual(author.value as? String, "Example Team")
+        XCTAssertEqual(description.value as? String, "Temporarily paused")
+
+        let pattern = app.descendants(matching: .any)["mitm.rule.url"]
+        replaceText(in: pattern, with: "[")
+        let saveRule = app.navigationBars["Rewrite Rule"].buttons["Save"]
+        XCTAssertTrue(saveRule.isEnabled)
+        enabled.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        XCTAssertTrue(app.staticTexts["mitm.rule.url.error"].waitForExistence(timeout: 5))
+        XCTAssertFalse(saveRule.isEnabled)
     }
 
     private func createProfile(named name: String, in app: XCUIApplication) -> XCUIElement {

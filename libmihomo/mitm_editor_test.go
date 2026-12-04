@@ -251,3 +251,63 @@ func TestMitmEditorUnsupportedRootOnLoad(t *testing.T) {
 		}
 	}
 }
+
+func TestMitmEditorRuleMetadata(t *testing.T) {
+	const suffix = "  # Adjacent YAML\n  ports: [443]\n"
+	for _, tc := range []struct{ header, description string }{
+		{"|-", "first line\n# second line"},
+		{">-", "first line # second line"},
+	} {
+		source := "mitm:\n  rules:\n    - url: legacy\n    - url: paused\n      author: '测试: 作者'\n      enabled: false\n      description: " + tc.header + "\n        first line\n        # second line\n" + suffix
+		data, err := ReadMitmEditorConfig(source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var view struct {
+			Rules               []map[string]any
+			RulesReadOnlyReason string
+		}
+		if err := json.Unmarshal(data, &view); err != nil {
+			t.Fatal(err)
+		}
+		if view.RulesReadOnlyReason != "" || len(view.Rules) != 2 {
+			t.Fatalf("metadata must be editable: %s", data)
+		}
+		if _, explicit := view.Rules[0]["enabled"]; explicit {
+			t.Fatalf("legacy rule gained enabled: %s", data)
+		}
+		meta := view.Rules[1]
+		if meta["enabled"] != false || meta["author"] != "测试: 作者" || meta["description"] != tc.description {
+			t.Fatalf("wrong projection: %s", data)
+		}
+		meta["enabled"] = true
+		patch, err := json.Marshal(map[string]any{"rules": view.Rules})
+		if err != nil {
+			t.Fatal(err)
+		}
+		updated, err := PatchMitmEditorConfig(source, source, patch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasSuffix(updated, suffix) || strings.Count(updated, "enabled:") != 1 || !strings.Contains(updated, "enabled: true") {
+			t.Fatalf("invalid patched YAML: %s", updated)
+		}
+		roundTrip, err := ReadMitmEditorConfig(updated)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var actual struct{ Rules []map[string]any }
+		if err := json.Unmarshal(roundTrip, &actual); err != nil || !reflect.DeepEqual(actual.Rules, view.Rules) {
+			t.Fatalf("round-trip projection: %s (%v)", roundTrip, err)
+		}
+	}
+}
+
+func TestMitmEditorProtectsInvalidRuleMetadata(t *testing.T) {
+	for _, field := range []string{"enabled: 'false'", "enabled: 0", "author: [one, two]", "description: true"} {
+		source := "mitm:\n  rules:\n    - url: example\n      " + field + "\n"
+		if _, err := PatchMitmEditorConfig(source, source, []byte(`{"rules":[]}`)); err == nil {
+			t.Fatalf("allowed a lossy edit of %s", field)
+		}
+	}
+}

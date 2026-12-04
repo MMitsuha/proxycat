@@ -60,8 +60,24 @@ struct MitmRewriteRuleRow: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .truncationMode(.middle)
+                if !rule.description.isEmpty {
+                    Text(verbatim: rule.description)
+                        .font(.subheadline)
+                        .lineLimit(2)
+                }
+                if !rule.author.isEmpty {
+                    Text("By \(rule.author)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
             Spacer()
+            if !rule.isEnabled {
+                Text("Disabled")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
@@ -105,6 +121,16 @@ struct MitmRewriteRuleEditor: View {
 
     var body: some View {
         Form {
+            Section {
+                Toggle("Enable Rule", isOn: $rule.isEnabled)
+                    .accessibilityIdentifier("mitm.rule.enabled")
+                TextField("Author", text: $rule.author)
+                    .accessibilityIdentifier("mitm.rule.author")
+                TextField("Description", text: $rule.description, axis: .vertical)
+                    .lineLimit(1...6)
+                    .accessibilityIdentifier("mitm.rule.description")
+            }
+
             Section("URL Regex") {
                 field("URL Regex", text: $rule.url, id: "url", error: urlError)
             }
@@ -169,7 +195,7 @@ struct MitmRewriteRuleEditor: View {
         .toolbar {
             FormSaveToolbar(
                 isWorking: false,
-                canSave: currentValidation != nil && urlError == nil
+                canSave: (!rule.isEnabled || currentValidation != nil) && urlError == nil
                     && currentValidation?.oldError == nil && currentValidation?.scriptError == nil
                     && replacementError == nil,
                 onCancel: { dismiss() },
@@ -182,7 +208,7 @@ struct MitmRewriteRuleEditor: View {
             )
         }
         .task(id: validationInputs) {
-            let inputs = validationInputs
+            guard let inputs = validationInputs else { return }
             do {
                 try await Task.sleep(for: .milliseconds(150))
             } catch { return }
@@ -214,9 +240,14 @@ struct MitmRewriteRuleEditor: View {
         }
     }
 
-    private var validationInputs: ValidationInputs {
-        ValidationInputs(
-            url: rule.url.trimmingCharacters(in: .whitespacesAndNewlines),
+    private var urlPattern: String {
+        rule.url.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var validationInputs: ValidationInputs? {
+        guard rule.isEnabled else { return nil }
+        return ValidationInputs(
+            url: urlPattern,
             old: rule.action.usesPatternReplacement ? rule.old : "",
             script: rule.action.usesScript ? rule.script : nil
         )
@@ -227,12 +258,12 @@ struct MitmRewriteRuleEditor: View {
     }
 
     private var urlError: String? {
-        if validationInputs.url.isEmpty { return String(localized: "URL pattern cannot be empty.") }
+        if urlPattern.isEmpty { return String(localized: "URL pattern cannot be empty.") }
         return currentValidation?.urlError
     }
 
     private var replacementError: String? {
-        guard rule.action.requiresNewValue,
+        guard rule.isEnabled, rule.action.requiresNewValue,
               rule.new.isEmpty else { return nil }
         return String(localized: "Replacement value cannot be empty.")
     }

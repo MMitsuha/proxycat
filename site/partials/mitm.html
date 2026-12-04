@@ -42,7 +42,7 @@
 <p>成功时，客户端应收到 <code>X-Demo: rewritten</code>，日志中会出现 <code>response matched response-header</code> 和测试主机名。日志表示 URL 匹配了规则，响应头的实际值可用来确认替换成功。</p>
 
 <h2 id="actions">选择改写动作</h2>
-<p>请求和响应分别匹配规则，每个阶段只执行第一条 URL 匹配的规则。可以在表单中进入排序模式调整优先级，把精确路径放在同阶段的通用规则之前。</p>
+<p>请求和响应分别匹配规则，每个阶段执行第一条已启用且 URL 匹配的规则。规则省略 <code>enabled</code> 时默认启用。点开规则可填写作者（<code>author</code>）和说明（<code>description</code>），也可关闭该规则（<code>enabled: false</code>）。保存后，停用的规则仍保留在列表原位。可以在表单中进入排序模式调整优先级，把精确路径放在同阶段的通用规则之前。</p>
 <ul>
   <li><strong>拒绝或重定向请求。</strong><code>reject</code> 返回 404。<code>302</code> 和 <code>307</code> 将请求重定向到 <code>new</code> 指定的 URL，在 YAML 中将动作值写成字符串。</li>
   <li><strong>替换头部或正文。</strong><code>request-header</code> 与 <code>response-header</code> 分别处理请求头和响应头。对应的 <code>request-body</code> 与 <code>response-body</code> 处理文本正文，用 <code>old</code> 表示待匹配的正则，<code>new</code> 表示替换文本。正文的传输数据和解码后文本各有 1 MiB 上限，超限时保留原文。</li>

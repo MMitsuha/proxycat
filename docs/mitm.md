@@ -13,6 +13,8 @@ UDP traffic, inner MITM upstream legs, traffic on unlisted ports, and traffic ou
 
 In Profiles, swipe right on a profile and tap **MITM**. The first section shows the profile switch and the local certificate trust status. Open **Domain Filter** to paste one domain expression per line, or **Ports** to paste a comma-, space-, or newline-separated list. Tap **Reorder** and drag a rule to change its priority within its request or response phase.
 
+Tap a rule to edit its author and description or switch it off. Save the rule, then save the MITM configuration. Disabled rules stay in the list at their original positions.
+
 The rule editor checks URL and replacement match patterns with mihomo. Save updates the edited fields in the latest profile and validates the complete configuration. If another editor changed the same field, reopen the profile to review the latest value. Profiles that use extra rule fields, shared YAML anchors, or other syntax the form cannot safely rewrite can be edited in the profile’s YAML editor.
 
 ## Certificate Setup
@@ -54,6 +56,9 @@ mitm:
   rules:
     - url: '^https?://ads\.example\.com/.*'
       action: reject
+      author: Example team
+      description: Block requests to the example ad server
+      enabled: true
 
     - url: '^https?://api\.example\.com/v1/(.*)'
       action: '302'
@@ -78,7 +83,7 @@ mitm:
 - `mitm`: still run MITM.
 - `reject`: close the connection.
 
-`url` is a regular expression matched against the request URL after MITM handling starts. Request rules and response rules are evaluated in profile order, and the first matching rule in each phase is used.
+`url` is a regular expression matched against the request URL after MITM handling starts. The first enabled rule matching the URL in each phase wins. Rules default to enabled when `enabled` is omitted. Set `enabled: false` to skip a rule. The optional `author` and `description` strings appear in the rule list and editor.
 
 ## Actions
 

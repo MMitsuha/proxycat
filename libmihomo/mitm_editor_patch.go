@@ -44,31 +44,62 @@ func openEditorSource(s string) (editorSource, error) {
 
 // Only spans consisting entirely of form-owned YAML can be replaced. go-yaml
 // gives start locations, so verify the resulting syntax tree after the splice.
-func editableNode(path string, n *yaml.Node, preserveComment bool, scriptEnds map[int]int) (int, error) {
+func (e editorSource) editableNode(path string, n *yaml.Node, preserveComment bool, blockEnds map[int]int) (int, error) {
 	if n.Kind == yaml.AliasNode || n.Anchor != "" || n.Style&(yaml.TaggedStyle|yaml.LiteralStyle|yaml.FoldedStyle) != 0 || (n.LineComment != "" && !preserveComment) {
 		return 0, editorError(path, n, "use the YAML editor to preserve comments, anchors or scalar syntax")
 	}
 	end := n.Line
 	for i, child := range n.Content {
-		// Literal scripts preserve internal line breaks. Count their source
-		// lines so a final script can be spliced without consuming adjacent YAML.
-		if scriptEnds != nil && n.Kind == yaml.MappingNode && i%2 == 1 && n.Content[i-1].Value == "script" &&
-			child.Style == yaml.LiteralStyle && child.Anchor == "" && child.LineComment == "" {
-			last := child.Line + strings.Count(child.Value, "\n")
-			if child.Value != "" && !strings.HasSuffix(child.Value, "\n") {
-				last++
+		if blockEnds != nil && n.Kind == yaml.MappingNode && i%2 == 1 && child.Anchor == "" && child.LineComment == "" {
+			key := n.Content[i-1]
+			if (key.Value == "script" && child.Style == yaml.LiteralStyle) ||
+				(key.Value == "description" && (child.Style == yaml.FoldedStyle || child.Style == yaml.LiteralStyle)) {
+				last := e.blockScalarEnd(key, child)
+				blockEnds[child.Line] = last
+				end = max(end, last)
+				continue
 			}
-			scriptEnds[child.Line] = last
-			end = max(end, last)
-			continue
 		}
-		last, err := editableNode(path, child, false, scriptEnds)
+		last, err := e.editableNode(path, child, false, blockEnds)
 		if err != nil {
 			return 0, err
 		}
 		end = max(end, last)
 	}
 	return end, nil
+}
+
+// Folded values have fewer decoded line breaks than source lines. Locate the
+// body by its YAML indentation, including lines of text that begin with '#'.
+func (e editorSource) blockScalarEnd(key, value *yaml.Node) int {
+	header := strings.TrimSpace(e.lines[value.Line-1])
+	indicators := header[strings.LastIndexAny(header, "|>")+1:]
+	indent := 0
+	for _, c := range indicators {
+		if c >= '1' && c <= '9' {
+			indent = key.Column - 1 + int(c-'0')
+		}
+	}
+	end := value.Line
+	for i := value.Line; i < len(e.lines); i++ {
+		line := strings.TrimRight(e.lines[i], "\r\n")
+		body := strings.TrimLeft(line, " ")
+		spaces := len(line) - len(body)
+		if body == "" {
+			if strings.Contains(indicators, "+") || (indent > 0 && spaces > indent) {
+				end = i + 1
+			}
+			continue
+		}
+		if indent == 0 {
+			indent = max(spaces, key.Column)
+		}
+		if spaces < indent {
+			break
+		}
+		end = i + 1
+	}
+	return end
 }
 
 type editorSpan struct {
@@ -87,15 +118,15 @@ func (e editorSource) fieldSpan(name string) (editorSpan, error) {
 	if err := cfg.readField(name, p.value, true); err != nil {
 		return editorSpan{}, err
 	}
-	if _, err := editableNode(path, p.key, false, nil); err != nil {
+	if _, err := e.editableNode(path, p.key, false, nil); err != nil {
 		return editorSpan{}, err
 	}
 	inlineScalar := p.value.Kind == yaml.ScalarNode && p.key.Line == p.value.Line
-	var scriptEnds map[int]int
+	var blockEnds map[int]int
 	if name == "rules" {
-		scriptEnds = make(map[int]int)
+		blockEnds = make(map[int]int)
 	}
-	end, err := editableNode(path, p.value, inlineScalar, scriptEnds)
+	end, err := e.editableNode(path, p.value, inlineScalar, blockEnds)
 	if err != nil {
 		return editorSpan{}, err
 	}
@@ -111,8 +142,8 @@ func (e editorSource) fieldSpan(name string) (editorSpan, error) {
 		if strings.HasPrefix(strings.TrimSpace(e.lines[line]), "#") {
 			return editorSpan{}, editorError(path, p.key, "use the YAML editor to preserve comments")
 		}
-		if last, ok := scriptEnds[line+1]; ok {
-			line = last - 1 // '#' inside a literal script is JavaScript source.
+		if last, ok := blockEnds[line+1]; ok {
+			line = last - 1 // '#' inside the block scalar belongs to the value.
 		}
 	}
 	raw := strings.Join(e.lines[start:end], "")

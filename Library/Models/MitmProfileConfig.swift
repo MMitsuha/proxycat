@@ -95,6 +95,14 @@ public struct MitmRewriteRule: Identifiable, Sendable {
     public var old: String
     public var new: String
     public var script: String
+    public var author: String
+    public var description: String
+    // Keep the YAML key optional so editing or moving legacy rules preserves its absence.
+    private(set) var explicitEnabled: Bool?
+    public var isEnabled: Bool {
+        get { explicitEnabled ?? true }
+        set { explicitEnabled = newValue }
+    }
 
     public init(
         id: UUID = UUID(),
@@ -102,7 +110,10 @@ public struct MitmRewriteRule: Identifiable, Sendable {
         action: Action = .reject,
         old: String = "",
         new: String = "",
-        script: String = ""
+        script: String = "",
+        author: String = "",
+        description: String = "",
+        isEnabled: Bool? = nil
     ) {
         self.id = id
         self.url = url
@@ -110,6 +121,9 @@ public struct MitmRewriteRule: Identifiable, Sendable {
         self.old = old
         self.new = new
         self.script = script
+        self.author = author
+        self.description = description
+        self.explicitEnabled = isEnabled
     }
 }
 
@@ -120,6 +134,9 @@ extension MitmRewriteRule: Equatable {
             && lhs.old == rhs.old
             && lhs.new == rhs.new
             && lhs.script == rhs.script
+            && lhs.author == rhs.author
+            && lhs.description == rhs.description
+            && lhs.isEnabled == rhs.isEnabled
     }
 }
 
