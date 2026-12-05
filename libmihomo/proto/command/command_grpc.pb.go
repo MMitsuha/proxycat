@@ -23,6 +23,8 @@ const (
 	Command_SubscribeLogs_FullMethodName     = "/proxycat.command.Command/SubscribeLogs"
 	Command_Reload_FullMethodName            = "/proxycat.command.Command/Reload"
 	Command_ControllerRequest_FullMethodName = "/proxycat.command.Command/ControllerRequest"
+	Command_ListScriptJobs_FullMethodName    = "/proxycat.command.Command/ListScriptJobs"
+	Command_RunScriptJob_FullMethodName      = "/proxycat.command.Command/RunScriptJob"
 	Command_RefreshLogLevel_FullMethodName   = "/proxycat.command.Command/RefreshLogLevel"
 )
 
@@ -60,6 +62,9 @@ type CommandClient interface {
 	// reusing mihomo's existing REST handlers for /proxies, /connections,
 	// /group/.../delay, etc.
 	ControllerRequest(ctx context.Context, in *ControllerRequestRequest, opts ...grpc.CallOption) (*ControllerRequestResponse, error)
+	// Lists enabled jobs in the running profile and runs one with manual input.
+	ListScriptJobs(ctx context.Context, in *ListScriptJobsRequest, opts ...grpc.CallOption) (*ListScriptJobsResponse, error)
+	RunScriptJob(ctx context.Context, in *RunScriptJobRequest, opts ...grpc.CallOption) (*RunScriptJobResponse, error)
 	// Applies the log level from runtime_settings.json to the live session.
 	RefreshLogLevel(ctx context.Context, in *RefreshLogLevelRequest, opts ...grpc.CallOption) (*RefreshLogLevelResponse, error)
 }
@@ -130,6 +135,26 @@ func (c *commandClient) ControllerRequest(ctx context.Context, in *ControllerReq
 	return out, nil
 }
 
+func (c *commandClient) ListScriptJobs(ctx context.Context, in *ListScriptJobsRequest, opts ...grpc.CallOption) (*ListScriptJobsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListScriptJobsResponse)
+	err := c.cc.Invoke(ctx, Command_ListScriptJobs_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *commandClient) RunScriptJob(ctx context.Context, in *RunScriptJobRequest, opts ...grpc.CallOption) (*RunScriptJobResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RunScriptJobResponse)
+	err := c.cc.Invoke(ctx, Command_RunScriptJob_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *commandClient) RefreshLogLevel(ctx context.Context, in *RefreshLogLevelRequest, opts ...grpc.CallOption) (*RefreshLogLevelResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(RefreshLogLevelResponse)
@@ -174,6 +199,9 @@ type CommandServer interface {
 	// reusing mihomo's existing REST handlers for /proxies, /connections,
 	// /group/.../delay, etc.
 	ControllerRequest(context.Context, *ControllerRequestRequest) (*ControllerRequestResponse, error)
+	// Lists enabled jobs in the running profile and runs one with manual input.
+	ListScriptJobs(context.Context, *ListScriptJobsRequest) (*ListScriptJobsResponse, error)
+	RunScriptJob(context.Context, *RunScriptJobRequest) (*RunScriptJobResponse, error)
 	// Applies the log level from runtime_settings.json to the live session.
 	RefreshLogLevel(context.Context, *RefreshLogLevelRequest) (*RefreshLogLevelResponse, error)
 	mustEmbedUnimplementedCommandServer()
@@ -197,6 +225,12 @@ func (UnimplementedCommandServer) Reload(context.Context, *ReloadRequest) (*Relo
 }
 func (UnimplementedCommandServer) ControllerRequest(context.Context, *ControllerRequestRequest) (*ControllerRequestResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ControllerRequest not implemented")
+}
+func (UnimplementedCommandServer) ListScriptJobs(context.Context, *ListScriptJobsRequest) (*ListScriptJobsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListScriptJobs not implemented")
+}
+func (UnimplementedCommandServer) RunScriptJob(context.Context, *RunScriptJobRequest) (*RunScriptJobResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RunScriptJob not implemented")
 }
 func (UnimplementedCommandServer) RefreshLogLevel(context.Context, *RefreshLogLevelRequest) (*RefreshLogLevelResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method RefreshLogLevel not implemented")
@@ -280,6 +314,42 @@ func _Command_ControllerRequest_Handler(srv interface{}, ctx context.Context, de
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Command_ListScriptJobs_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListScriptJobsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CommandServer).ListScriptJobs(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Command_ListScriptJobs_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CommandServer).ListScriptJobs(ctx, req.(*ListScriptJobsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Command_RunScriptJob_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RunScriptJobRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CommandServer).RunScriptJob(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Command_RunScriptJob_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CommandServer).RunScriptJob(ctx, req.(*RunScriptJobRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _Command_RefreshLogLevel_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(RefreshLogLevelRequest)
 	if err := dec(in); err != nil {
@@ -312,6 +382,14 @@ var Command_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ControllerRequest",
 			Handler:    _Command_ControllerRequest_Handler,
+		},
+		{
+			MethodName: "ListScriptJobs",
+			Handler:    _Command_ListScriptJobs_Handler,
+		},
+		{
+			MethodName: "RunScriptJob",
+			Handler:    _Command_RunScriptJob_Handler,
 		},
 		{
 			MethodName: "RefreshLogLevel",

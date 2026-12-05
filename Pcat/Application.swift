@@ -1,6 +1,7 @@
 import ApplicationLibrary
 import Library
 import SwiftUI
+import UserNotifications
 #if os(iOS)
 import AppIntents
 #endif
@@ -12,16 +13,19 @@ struct ProxyCatApp: App {
     #if os(macOS)
     static let mainWindowID = "main"
     @State private var environment = ExtensionEnvironment()
-    #elseif os(iOS)
+    #endif
+
     init() {
+        UNUserNotificationCenter.current().delegate = ForegroundNotificationDelegate.shared
+        #if os(iOS)
         if #available(iOS 18.0, *) {
             let action: SetVPNConnectionIntent.Action = { enabled in
                 try await ExtensionProfile.shared.setControlEnabled(enabled)
             }
             AppDependencyManager.shared.add(key: "setVPNConnection", dependency: action)
         }
+        #endif
     }
-    #endif
 
     var body: some Scene {
         mainWindow
@@ -60,5 +64,16 @@ struct ProxyCatApp: App {
             MainView()
         }
         #endif
+    }
+}
+
+private final class ForegroundNotificationDelegate: NSObject, UNUserNotificationCenterDelegate, Sendable {
+    static let shared = ForegroundNotificationDelegate()
+
+    func userNotificationCenter(
+        _: UNUserNotificationCenter,
+        willPresent _: UNNotification
+    ) async -> UNNotificationPresentationOptions {
+        [.banner, .list]
     }
 }

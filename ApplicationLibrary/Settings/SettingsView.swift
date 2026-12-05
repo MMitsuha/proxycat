@@ -138,6 +138,14 @@ public struct SettingsView: View {
                     MitmCertificateSettingsView()
                 }
                 ProxyCatNavigationRow(
+                    title: "Script Jobs",
+                    systemImage: "terminal",
+                    tint: .indigo,
+                    accessibilityID: "settings.scriptJobs"
+                ) {
+                    ScriptJobsView()
+                }
+                ProxyCatNavigationRow(
                     title: "Advanced",
                     systemImage: "wrench.and.screwdriver",
                     tint: .gray,

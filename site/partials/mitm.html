@@ -47,25 +47,48 @@
 <ul>
   <li><strong>拒绝或重定向请求。</strong><code>reject</code> 返回 404。<code>302</code> 和 <code>307</code> 将请求重定向到 <code>new</code> 指定的 URL，在 YAML 中将动作值写成字符串。</li>
   <li><strong>替换头部或正文。</strong><code>request-header</code> 与 <code>response-header</code> 分别处理请求头和响应头。对应的 <code>request-body</code> 与 <code>response-body</code> 处理文本正文，用 <code>old</code> 表示待匹配的正则，<code>new</code> 表示替换文本。正文的传输数据和解码后文本各有 1 MiB 上限，超限时保留原文。</li>
-  <li><strong>运行 JavaScript。</strong><code>request-js</code> 和 <code>response-js</code> 分别在向源站发送请求前、向客户端返回响应前调用脚本。处理 protobuf 或字节流响应时使用 <code>response-js-binary</code>。</li>
+  <li><strong>运行 JavaScript。</strong><code>request-js</code> 和 <code>response-js</code> 分别在向源站发送请求前、向客户端返回响应前调用脚本。处理 protobuf 或字节流时，请求用 <code>request-js-binary</code>，响应用 <code>response-js-binary</code>。</li>
 </ul>
 
 <h2 id="javascript">编写 JavaScript 规则</h2>
-<p>在「重写规则 → 添加规则」中填写「URL 正则表达式」，再将「操作」设为「用 JavaScript 修改请求」、「用 JavaScript 修改响应」或「用 JavaScript 修改二进制响应」。在「JavaScript」框内输入完整函数，保存规则，再保存 MITM 配置。可以先用以下函数验证规则是否命中。</p>
+<p>在「重写规则 → 添加规则」中填写「URL 正则表达式」，再将「操作」设为与请求或响应正文类型对应的 JavaScript 动作。在「JavaScript」框内输入完整函数，保存规则，再保存 MITM 配置。可以先用以下函数验证规则是否命中。</p>
 <pre><code class="language-javascript">function rewrite(message) {
   return message
 }</code></pre>
 <p>函数名固定为 <code>rewrite</code>，参数名可以自取。用 YAML 配置时，在规则里写 <code>url</code>、<code>action</code> 和 <code>script: |</code>，将函数整体缩进到 <code>script</code> 下方。保存时会检查源码语法。函数是否可调用、返回的字段是否合法，要在实际请求命中后才能验证。</p>
 <h3>读取和返回哪些字段</h3>
 <ul>
-  <li><strong>请求</strong>包含 <code>url</code>、<code>method</code>、<code>headers</code> 和 <code>body</code>。<code>url</code> 是绝对 URL，可以改路径或查询参数，需保留协议、主机及端口。<code>method</code> 支持 GET、HEAD、POST、PUT、PATCH、DELETE 和 OPTIONS，HEAD 请求须保留 HEAD，其他方法之间可以切换。</li>
-  <li><strong>响应</strong>包含 <code>url</code>、<code>status</code>、<code>headers</code> 和对应动作的正文字段。<code>url</code> 记录实际转发的请求 URL，只读。<code>status</code> 是数字，可设为 200 到 599 之间除 206 以外的整数。HEAD 响应及状态码为 204、205、304 的响应须返回空正文。</li>
+  <li><strong>请求</strong>包含 <code>url</code>、<code>method</code>、<code>headers</code>、<code>body</code> 和 <code>bodyBytes</code>。<code>url</code> 是绝对 URL，可以改路径或查询参数，需保留协议、主机及端口。<code>method</code> 支持 GET、HEAD、POST、PUT、PATCH、DELETE 和 OPTIONS，HEAD 请求须保留 HEAD，其他方法之间可以切换。</li>
+  <li><strong>响应</strong>包含 <code>url</code>、<code>status</code>、<code>headers</code> 、<code>body</code> 和 <code>bodyBytes</code>。<code>url</code> 记录实际转发的请求 URL，只读。<code>status</code> 是数字，可设为 200 到 599 之间除 206 以外的整数。HEAD 响应及状态码为 204、205、304 的响应须返回空正文。</li>
   <li><strong>头部</strong>的每个值都是字符串数组。用 <code>message.headers["X-Preview"] = ["dark"]</code> 设置单值，用 <code>delete message.headers["X-Preview"]</code> 删除普通头部。重复头部（如 <code>Set-Cookie</code>）在数组中每项一行。同一个头名请沿用输入中的大小写，添加大小写不同的同名键会使结果无效。</li>
   <li><strong>文本正文</strong>是 UTF-8 字符串。无正文时读到 <code>""</code>。处理 JSON 时用 <code>JSON.parse(message.body)</code> 取得对象，修改后用 <code>JSON.stringify</code> 写回字符串。正文长度由内核按字节重算，<code>Host</code>、<code>Content-Length</code>、<code>Content-Encoding</code> 等传输头应交给内核管理。</li>
-  <li><strong>二进制响应。</strong>对 protobuf 或 <code>application/octet-stream</code> 使用 <code>response-js-binary</code>。用解码器读取 <code>response.bodyBytes</code>，将编码结果以 <code>Uint8Array</code> 写回该字段。gzip 响应会先解压，字节有变化时按新长度发送，字节相同时保留原压缩数据。</li>
+  <li><strong>二进制正文。</strong>请求和响应均可读取或替换 <code>bodyBytes</code>，也可原地修改字节或写回子数组。文本与字节视图分别从输入初始化。同时修改两者时，结果必须对应同一串字节，否则整次改写回退。gzip 响应会先解压，字节有变化时按新长度发送，字节相同时保留原压缩数据。</li>
   <li><strong>请求上下文与缓存。</strong>响应脚本可用 <code>response.request.headers["User-Agent"]?.[0]</code> 读取已转发请求的客户端标识。相同源码的脚本可用 <code>storage.getItem(key)</code>、<code>storage.setItem(key, value)</code> 和 <code>storage.removeItem(key)</code> 持久保存字符串。修改源码后会使用新的缓存空间。</li>
 </ul>
-<p>直接修改参数，在每条执行路径同步返回完整的消息对象。只返回正文、遗漏 <code>return</code> 或使用 <code>async function</code> 返回 Promise 都会导致本次改写失败。每条消息使用独立的 JavaScript 环境，请求和响应之间不能用全局变量传值。脚本可使用标准 JavaScript 的字符串、数组和 JSON 方法，运行时不提供 <code>fetch</code> 或 <code>require</code>。</p>
+<p>在 <code>rewrite(message, done)</code> 中直接返回完整消息，或从回调调用一次 <code>done(message)</code>。每条消息使用独立的 JavaScript 环境，请求和响应之间不能用全局变量传值。脚本可使用标准 JavaScript 的字符串、数组和 JSON 方法，运行时不提供 <code>fetch</code> 或 <code>require</code>。</p>
+
+<h3>联网、定时任务与通知</h3>
+<p>在规则或任务的 <code>network-hosts</code> 列出允许访问的主机名，用 <code>proxycat.http({url, method, headers, body}, callback)</code> 发送 HTTP 请求。省略 <code>method</code> 时使用 GET。回调收到 <code>(error, response)</code>，成功时可读取 <code>response.status</code>、<code>response.headers</code> 和文本 <code>response.body</code>。在该回调中调用 <code>done</code> 提交结果。</p>
+<p>在配置的 <code>mitm.jobs</code> 列表内填写 <code>name</code> 和 <code>script</code>。VPN 运行且 MITM 已启用时，打开「设置 → 脚本任务」，可输入文本、运行任务并查看返回值。脚本也可调用 <code>notify(title, body)</code> 发送系统通知，首次使用请在任务页开启通知权限。下面的任务每天按设备时间 9 点运行，也可手动运行。省略 <code>cron</code> 即仅手动运行。</p>
+<pre><code class="language-yaml">mitm:
+  enable: true
+  jobs:
+    - name: 工作提醒
+      cron: "0 9 * * *"
+      script: |
+        function run(event) {
+          const text = event.input || "今天的计划"
+          notify("工作提醒", text)
+          return text
+        }</code></pre>
+
+<h2 id="javascript-examples">逐项运行 JavaScript 示例</h2>
+<p>下载<a href="examples/js-rewrite.yaml" download>四条改写规则</a>、<a href="examples/js-jobs.yaml" download>五个脚本任务</a>及<a href="examples/javascript.md" download>中文操作与预期结果</a>。在测试配置已有的 <code>mitm.rules</code> 或 <code>mitm.jobs</code> 下追加要试的条目，保存并重新加载配置。</p>
+<ul>
+  <li><strong>手动、存储、定时与通知。</strong>在「设置 → 脚本任务」选择「手动回显」，输入「你好」可看到「收到：你好」。「本地便签」可以写入、读取和清除字符串。「定时记录」在每个整分钟保存时间，手动运行可查看最近记录。「测试通知」用输入内容作为通知正文。</li>
+  <li><strong>联网与回调。</strong>启动<a href="examples/js-echo.py" download>本地回显服务</a>，把测试域名指向源站，再运行「联网回显」。任务向 <code>/echo</code> 发送 POST，在回调里调用 <code>done</code>，显示状态码和源站收到的文本。</li>
+  <li><strong>请求与响应。</strong>向 <code>/draft</code> 发送 JSON 可观察方法、路径、头部和上传正文的修改；访问 <code>/preview</code> 可看到脚本根据请求头生成的 JSON 和新的响应状态。向 <code>/bytes</code> 发送 <code>41 ff 00</code>，源站收到 <code>42 ff 00</code>，客户端收到「猫」的 UTF-8 字节 <code>e7 8c ab</code>。</li>
+</ul>
 
 <h2 id="javascript-binary">使用 YouTube 二进制响应示例</h2>
 <p>示例内联了 protobuf 解码和编码逻辑，覆盖播放页、信息流、搜索等 8 个 YouTube API 路径。下载 <a href="examples/youtube-response.yaml" download>YouTube 原生响应规则（YAML）</a>，或查看<a href="examples/youtube-response.LICENSE">示例许可证</a>。</p>
@@ -141,7 +164,7 @@
   <li><strong>调试级别。</strong><code>skipped: unsupported body type, encoding or size</code> 表示输入正文不符合条件。即使脚本只改头部，带正文的消息也要通过正文检查。<code>skipped: execution slot unavailable</code> 表示该次调用未取得执行名额，可稍后重新发起单个测试请求。</li>
 </ul>
 <p>文本脚本可处理文本、JSON、XML、Atom、XHTML 及 URL 编码表单。带正文的请求需要已知长度，并使用未压缩正文。响应可以没有预先声明的长度，也支持 gzip。脚本读到解压后的文本，修改过的正文以未压缩形式发送。事件流响应、分段响应（206 或带 <code>Content-Range</code>）、不支持的编码及非 UTF-8 正文会跳过脚本。文本和二进制动作的传输正文、解码后的正文和返回正文分别以 1 MiB 为限。</p>
-<p>每条规则的 UTF-8 源码上限为 256 KiB，JavaScript 执行限时 250 毫秒，堆上限为 16 MiB。等待脚本存储打开或取得事务锁也计入时限。达到时限后，内核放行当前 HTTP 消息，已经开始提交的存储写入可以在后台完成。内核最多同时为三条消息缓冲正文并运行脚本，等待执行名额超过 250 毫秒的消息会跳过改写。</p>
+<p>每条规则的 UTF-8 源码上限为 256 KiB，普通脚本限时 250 毫秒，声明联网主机的脚本限时 5 秒，堆上限为 16 MiB。等待脚本存储打开或取得事务锁也计入时限。达到时限后，内核放行当前 HTTP 消息，已经开始提交的存储写入可以在后台完成。内核最多同时为三条消息缓冲正文并运行脚本，等待执行名额超过 250 毫秒的消息会跳过改写。</p>
 
 <h2 id="troubleshooting">按现象排查</h2>
 <ul>

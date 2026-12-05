@@ -1,0 +1,67 @@
+# 将 echo.example.test 指向自己的 HTTP 测试源站，让请求经过 ProxyCat。
+# 合并到已有配置时，将域名、端口和规则分别添加到对应列表。每个阶段按顺序采用首条命中的规则。
+mitm:
+  enable: true
+  domain: [echo.example.test]
+  ports: [8080]
+  rules:
+    - url: '^http://echo\.example\.test:8080/draft$'
+      action: request-js
+      description: |-
+        POST /draft，以 application/json 发送 {"title":"hello"}。
+        源站收到 PUT /saved，带 X-Stage: saved，正文为 {"title":"hello","saved":true}。
+      script: |
+        function rewrite(request) {
+          if (request.method !== "POST") return request
+          const draft = JSON.parse(request.body)
+          draft.saved = true
+          request.method = "PUT"
+          request.url = request.url.replace(/\/draft$/, "/saved")
+          request.headers["X-Stage"] = ["saved"]
+          request.body = JSON.stringify(draft)
+          return request
+        }
+
+    - url: '^http://echo\.example\.test:8080/preview$'
+      action: response-js
+      description: |-
+        GET /preview，带 X-Theme: dark。源站以 200 和 application/json 返回 {"title":"hello"}。
+        客户端收到 201，带 X-Preview: ready，正文为 {"title":"hello","theme":"dark"}。
+      script: |
+        function rewrite(response) {
+          if (response.status !== 200) return response
+          const preview = JSON.parse(response.body)
+          preview.theme = response.request.headers["X-Theme"]?.[0] ?? "light"
+          response.status = 201
+          response.headers["X-Preview"] = ["ready"]
+          response.body = JSON.stringify(preview)
+          return response
+        }
+
+    - url: '^http://echo\.example\.test:8080/bytes$'
+      action: request-js-binary
+      description: |-
+        POST /bytes，请求和响应均使用 application/octet-stream。以下数值均为十六进制字节。
+        客户端发 41 FF 00。文本视图中 FF 显示为替换字符，字节视图中仍是 255。
+        把首字节从 A 改成 B，源站收到 42 FF 00。
+      script: |
+        function rewrite(request, done) {
+          if (request.method === "POST" && request.body === "A\uFFFD\0" &&
+              request.bodyBytes.length === 3 && request.bodyBytes[1] === 0xff) {
+            request.bodyBytes[0] = 0x42
+          }
+          done(request)
+        }
+
+    - url: '^http://echo\.example\.test:8080/bytes$'
+      action: response-js-binary
+      description: |-
+        源站以 200 原样回显 42 FF 00。用新的 Uint8Array 写回“猫”，客户端收到 UTF-8 字节 E7 8C AB。
+      script: |
+        function rewrite(response) {
+          if (response.status === 200 && response.body === "B\uFFFD\0" &&
+              response.bodyBytes.length === 3 && response.bodyBytes[1] === 0xff) {
+            response.bodyBytes = Uint8Array.of(0xe7, 0x8c, 0xab)
+          }
+          return response
+        }

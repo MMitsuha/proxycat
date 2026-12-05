@@ -98,7 +98,8 @@ Request-side actions:
 - `307`: return a `307` redirect to `new`.
 - `request-header`: rewrite request headers with `old` and `new`.
 - `request-body`: rewrite request body with `old` and `new`.
-- `request-js`: pass the request to an inline JavaScript function before forwarding.
+- `request-js`: pass a text request to an inline JavaScript function before forwarding.
+- `request-js-binary`: run the function on a protobuf or octet-stream upload.
 
 Response-side actions:
 
@@ -115,9 +116,11 @@ The rewrite buffer accepts up to 1 MiB of wire data and 1 MiB of decoded data pe
 
 ## JavaScript rules
 
+The Chinese example guide includes four rewrite rules, five script jobs, and a local HTTP origin. Each example gives the input and the expected result. [中文逐项示例](examples/javascript.md) · [Rewrite YAML](examples/js-rewrite.yaml) · [Jobs YAML](examples/js-jobs.yaml)
+
 ### Write your first function
 
-In the profile’s **MITM** editor, add a rewrite rule, enter a URL regular expression and choose **Request JavaScript**, **Response JavaScript** or **Binary Response JavaScript**. Paste the function into the **JavaScript** field, save the rule, then save the MITM configuration. In YAML, use `action: request-js`, `action: response-js` or `action: response-js-binary` and put the indented function under `script: |`. The YAML `|` preserves line breaks. The `url` field selects the message. Put any method, status or content checks inside the function.
+In the profile’s **MITM** editor, add a rewrite rule, enter a URL regular expression and choose the request or response JavaScript action for the payload’s media type. Paste the function into the **JavaScript** field, save the rule, then save the MITM configuration. In YAML, use `request-js`, `request-js-binary`, `response-js` or `response-js-binary` as the `action` and put the indented function under `script: |`. The YAML `|` preserves line breaks. The `url` field selects the message. Put any method, status or content checks inside the function.
 
 ```javascript
 function rewrite(message) {
@@ -125,7 +128,7 @@ function rewrite(message) {
 }
 ```
 
-This is a working rule that forwards the message as received. To make a change, edit fields on `message` and return it. For conditional edits, return `message` early when the input does not meet your condition. The editor checks the script’s syntax. When a matching message arrives, the engine looks up `rewrite`, calls it with one argument and validates the returned object.
+This is a working rule that forwards the message as received. To make a change, edit fields on `message` and return it. For conditional edits, return `message` early when the input does not meet your condition. The editor checks the script’s syntax. When a matching message arrives, the engine looks up `rewrite`, passes the message and a completion callback, then validates the result.
 
 ### What the function receives and returns
 
@@ -135,17 +138,51 @@ This is a working rule that forwards the message as received. To make a change, 
 | `method` | One of `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` or `OPTIONS`. A rewrite must preserve whether the method is `HEAD`. | Absent. |
 | `status` | Absent. | Integer from 200 to 599, excluding 206. A response to `HEAD` or one returned with status 204, 205 or 304 must have an empty body. |
 | `headers` | Object with one key per header and an array of strings per key. | Same format. A repeated header has one array entry per value. |
-| `body` | UTF-8 string. An absent body is `""`. | UTF-8 string for `response-js`. Eligible gzip responses are decoded before the call. |
-| `bodyBytes` | Absent. | For `response-js-binary`, a `Uint8Array` containing the decoded bytes. Edit it in place or assign another `Uint8Array`. |
+| `body` | UTF-8 text view of the input, or `""` for an empty body. Invalid UTF-8 is displayed with replacement characters. | Same text view, after any supported decompression. |
+| `bodyBytes` | Exact decoded bytes as a `Uint8Array`. Edit in place or assign a new array or subarray. | Same byte view, including on text rules. |
 | `request` | Absent. | Snapshot of the forwarded request’s `url`, `method` and `headers`. For example, `response.request.headers["User-Agent"]?.[0]` reads the client identifier. |
 
-Return the complete object for the current phase synchronously. Returning only `{body: "..."}`, returning a Promise (including from an `async` function), or omitting `return` discards the edits. Each call starts in a fresh JavaScript environment. Use built-ins such as `JSON.parse`, `JSON.stringify` and string methods. Globals do not carry over between requests or phases, and the environment provides neither `fetch` nor Node’s `require`.
+Return the complete message or pass it to `done(message)` once. For asynchronous work, complete the call from the HTTP callback. Both body fields start from the same input. Change one view, or make both edits represent exactly the same bytes. Conflicting edits discard the entire rewrite. Each call starts in a fresh JavaScript environment. Use built-ins such as `JSON.parse`, `JSON.stringify` and string methods. Globals do not carry over between requests or phases, and the environment provides neither `fetch` nor Node’s `require`.
 
 Header keys arrive in canonical spelling, such as `Content-Type`. Set a single value with `message.headers["X-Preview"] = ["dark"]`, remove an ordinary header with `delete message.headers["X-Preview"]`, or read its first value with `(message.headers["X-Preview"] || [])[0]`. Keep repeated fields as arrays. Returning two keys that differ only in case invalidates the result. Leave transport headers such as `Host`, `Connection`, `Content-Encoding` and `Content-Length` as received. The engine updates framing when the body changes.
 
 ### Store data between calls
 
 A script can persist strings with `storage.setItem(key, value)`, read them with `storage.getItem(key)` (which returns `null` for a missing key), and delete them with `storage.removeItem(key)`. Identical script source shares a storage namespace in the local mihomo cache. Scripts with identical source can retrieve the same values after a reload or restart. Editing the source selects a different namespace. Each key is 1 to 256 UTF-8 bytes. A namespace allows up to 64 keys and 256 KiB of key and value data combined. A script invocation allows 16 write or delete operations. Storage writes take effect immediately, including when the returned HTTP message later fails validation.
+
+### Call an HTTP endpoint
+
+List the exact destination hostnames or IP addresses in the rule’s `network-hosts` field, or enter them under **Allowed Network Hosts**. Use `proxycat.http(options, callback)` inside `rewrite` or `run`. The callback receives `(null, response)` on an HTTP response, including a non-2xx status, or `(errorString, null)` on failure. The response contains `status`, `headers` (arrays of strings) and text `body`. Supply request headers and a string body explicitly when needed. Connections use the core’s direct outbound dialer. Redirects are checked against the same host list.
+
+Calls run in queue order after the entry function returns. Complete the invocation from the callback and return from the entry function without a value. Calling `done` or returning a result completes the invocation and skips remaining queued work. One invocation may send up to eight requests, each with a maximum 1 MiB text payload in either direction.
+
+### Run a manual or scheduled task
+
+Add `jobs` to the profile’s existing `mitm` mapping. The example checks the status of an endpoint you control. Replace the two instances of `status.example.test` with its hostname, reload the profile and connect the VPN with MITM enabled.
+
+```yaml
+mitm:
+  enable: true
+  jobs:
+    - name: Endpoint status
+      cron: "0 9 * * *"
+      network-hosts: [status.example.test]
+      script: |
+        function run(event, done) {
+          proxycat.http({url: "https://status.example.test/health"}, (error, reply) => {
+            const status = error || ("HTTP " + reply.status)
+            const label = event.input || "Endpoint status"
+            notify(label, status)
+            done(status)
+          })
+        }
+```
+
+In **Settings → Script Jobs**, select the task, optionally enter a label, and run it to see its result. Enable system notifications on the same screen to receive alerts. The five cron fields represent minute, hour, day of month, month and day of week in device local time. Omit `cron` for a manual-only task. The active tunnel runs the schedule. A new connection starts from the next scheduled time. Set `enabled: false` to disable the job.
+
+`run(event, done)` receives `event.trigger` (`"manual"` or `"cron"`) and `event.input` (a string, empty for scheduled runs). Return text directly or call `done(text)`. Input and output are each limited to 64 KiB. A job name identifies one task in the current profile. The same task runs at most once concurrently.
+
+Both rewrites and jobs can call `notify(title, body)`. A true return value means the platform accepted the submission for scheduling. Delivery depends on system notification settings. The title accepts 1–256 UTF-8 bytes and the body up to 4096 bytes, with at most four accepted submissions per invocation. Notifications and completed HTTP calls take effect even if the script later fails.
 
 ### Rewrite a protobuf response
 
@@ -252,10 +289,10 @@ The client should see status `503`, `Retry-After: 5`, `Content-Type: application
 
 ### Body eligibility and execution limits
 
-- An empty body can still run a script and change headers. The binary action requires a recognized binary media type even for an empty body. For a message with a body, the engine checks eligibility **before** calling the function, even if the script only changes headers.
+- An empty body can still run a script and change headers. Each binary action requires a recognized binary media type even for an empty body. For a message with a body, the engine checks eligibility **before** calling the function, even if the script only changes headers.
 - Text-mode scripts support UTF-8 text, JSON, XML, Atom, XHTML and form-encoded data. A request body needs a known positive length and identity encoding (or no content encoding). A response body may have unknown length or use gzip. When the script changes gzip-decoded text, the engine sends the replacement uncompressed with its new byte length. Header-only changes preserve the encoded body.
-- The binary action accepts protobuf media types (`application/x-protobuf`, `application/protobuf`, `application/vnd.google.protobuf` and application subtypes ending in `+protobuf`) and `application/octet-stream`. It supports identity and gzip encoding. Unchanged bytes retain their original wire encoding. Changed bytes are sent uncompressed with the new length. Wire data, decoded data and the returned body each have a 1 MiB limit. Event streams, partial responses (206 or `Content-Range`) and unsupported encodings skip the script. A returned body change on a message with trailers is rejected.
-- Each script can contain up to 256 KiB of UTF-8 source. Each call has a 250 ms JavaScript deadline and a 16 MiB heap. Waiting to open script storage or acquire its transaction lock counts toward the deadline. When the deadline expires, the HTTP message passes through. A storage write that has already started committing can finish in the background. Up to three messages can reserve a slot for buffering and execution at once. A message that cannot obtain a slot within 250 ms passes through.
+- Each binary action accepts protobuf media types (`application/x-protobuf`, `application/protobuf`, `application/vnd.google.protobuf` and application subtypes ending in `+protobuf`) and `application/octet-stream`. It supports identity and gzip encoding. Unchanged bytes retain their original wire encoding. Changed bytes are sent uncompressed with the new length. Wire data, decoded data and the returned body each have a 1 MiB limit. Event streams, partial responses (206 or `Content-Range`) and unsupported encodings skip the script. A returned body change on a message with trailers is rejected.
+- Each script can contain up to 256 KiB of UTF-8 source. Each invocation has a 16 MiB heap and a wall-clock deadline of 250 ms, extended to 5 s for a script with declared network hosts. Waiting to open script storage or acquire its transaction lock counts toward the deadline. When the deadline expires, the HTTP message passes through. A storage write that has already started committing can finish in the background. Rewrite rules and script jobs share three execution slots. A message that cannot obtain a slot within 250 ms passes through.
 - An exception, timeout or invalid result discards all edits to that message, including earlier assignments in the same call. A successful request rewrite has already reached the origin by the time the response script runs.
 
 ## Viewing MITM logs

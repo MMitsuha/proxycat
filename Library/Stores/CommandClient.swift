@@ -6,6 +6,12 @@ import Observation
 // boundary.
 @preconcurrency import Libmihomo
 
+public struct ScriptJobInfo: Decodable, Identifiable, Sendable {
+    public let name: String
+    public let cron: String?
+    public var id: String { name }
+}
+
 public enum CommandConnectionState: Equatable, Sendable {
     case disconnected
     case connecting
@@ -168,6 +174,17 @@ public final class CommandClient: ControllerTransport {
             )
         }.value
         return ControllerHTTPResponse(status: response.status, body: response.body ?? Data())
+    }
+
+    public func listScriptJobs() async throws -> [ScriptJobInfo] {
+        guard let client = goClient else { throw ControllerIPCError.notConnected }
+        let data = try await Task.detached { try client.listScriptJobs() }.value
+        return try JSONDecoder().decode([ScriptJobInfo].self, from: data)
+    }
+
+    public func runScriptJob(name: String, input: String) async throws -> String {
+        guard let client = goClient else { throw ControllerIPCError.notConnected }
+        return try await Task.detached { try client.runScriptJob(name, input: input).output }.value
     }
 
     /// Turn on log buffering. Subsequent log frames from the extension

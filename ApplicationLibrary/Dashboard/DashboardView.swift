@@ -84,6 +84,7 @@ public struct DashboardView: View {
             .tint(profile.isConnected ? .red : .accentColor)
             .disabled(!AppConfiguration.supportsVPN || isInTransition || isStarting
                 || (!profile.isConnected && profileStore.active == nil))
+            .accessibilityLabel(Text(toggleButtonLabel))
             .accessibilityIdentifier("dashboard.connect")
 
             if !AppConfiguration.supportsVPN {
@@ -96,6 +97,7 @@ public struct DashboardView: View {
             proxiesRow
         }
         .proxyCatCard()
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("dashboard.status")
     }
 

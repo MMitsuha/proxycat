@@ -60,6 +60,7 @@ public struct MitmRewriteRule: Identifiable, Sendable {
         case requestHeader = "request-header"
         case requestBody = "request-body"
         case requestJS = "request-js"
+        case requestJSBinary = "request-js-binary"
         case responseHeader = "response-header"
         case responseBody = "response-body"
         case responseJS = "response-js"
@@ -68,14 +69,14 @@ public struct MitmRewriteRule: Identifiable, Sendable {
         public var id: String { rawValue }
 
         public var usesScript: Bool {
-            self == .requestJS || self == .responseJS || self == .responseJSBinary
+            self == .requestJS || self == .requestJSBinary || self == .responseJS || self == .responseJSBinary
         }
 
         public var usesPatternReplacement: Bool {
             switch self {
             case .requestHeader, .requestBody, .responseHeader, .responseBody:
                 return true
-            case .reject, .reject200, .rejectImg, .rejectDict, .rejectArray, .redirect302, .redirect307, .requestJS, .responseJS, .responseJSBinary:
+            case .reject, .reject200, .rejectImg, .rejectDict, .rejectArray, .redirect302, .redirect307, .requestJS, .requestJSBinary, .responseJS, .responseJSBinary:
                 return false
             }
         }
@@ -84,7 +85,7 @@ public struct MitmRewriteRule: Identifiable, Sendable {
             switch self {
             case .redirect302, .redirect307, .requestHeader, .requestBody, .responseHeader, .responseBody:
                 return true
-            case .reject, .reject200, .rejectImg, .rejectDict, .rejectArray, .requestJS, .responseJS, .responseJSBinary:
+            case .reject, .reject200, .rejectImg, .rejectDict, .rejectArray, .requestJS, .requestJSBinary, .responseJS, .responseJSBinary:
                 return false
             }
         }
@@ -96,6 +97,7 @@ public struct MitmRewriteRule: Identifiable, Sendable {
     public var old: String
     public var new: String
     public var script: String
+    public var networkHosts: [String]
     public var author: String
     public var description: String
     // Keep the YAML key optional so editing or moving legacy rules preserves its absence.
@@ -112,6 +114,7 @@ public struct MitmRewriteRule: Identifiable, Sendable {
         old: String = "",
         new: String = "",
         script: String = "",
+        networkHosts: [String] = [],
         author: String = "",
         description: String = "",
         isEnabled: Bool? = nil
@@ -122,6 +125,7 @@ public struct MitmRewriteRule: Identifiable, Sendable {
         self.old = old
         self.new = new
         self.script = script
+        self.networkHosts = networkHosts
         self.author = author
         self.description = description
         self.explicitEnabled = isEnabled
@@ -135,6 +139,7 @@ extension MitmRewriteRule: Equatable {
             && lhs.old == rhs.old
             && lhs.new == rhs.new
             && lhs.script == rhs.script
+            && lhs.networkHosts == rhs.networkHosts
             && lhs.author == rhs.author
             && lhs.description == rhs.description
             && lhs.isEnabled == rhs.isEnabled

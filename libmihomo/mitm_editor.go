@@ -16,14 +16,15 @@ import (
 var mitmEditorKeys = []string{"enable", "domain", "ports", "encrypted-sni-policy", "rules"}
 
 type editorRule struct {
-	Author      string `json:"author,omitempty" yaml:"author,omitempty"`
-	Enabled     *bool  `json:"enabled,omitempty" yaml:"enabled,omitempty"`
-	Description string `json:"description,omitempty" yaml:"description,omitempty"`
-	URL         string `json:"url" yaml:"url"`
-	Action      string `json:"action" yaml:"action"`
-	Old         string `json:"old,omitempty" yaml:"old,omitempty"`
-	New         string `json:"new,omitempty" yaml:"new,omitempty"`
-	Script      string `json:"script,omitempty" yaml:"script,omitempty"`
+	NetworkHosts []string `json:"network-hosts,omitempty" yaml:"network-hosts,omitempty"`
+	Author       string   `json:"author,omitempty" yaml:"author,omitempty"`
+	Enabled      *bool    `json:"enabled,omitempty" yaml:"enabled,omitempty"`
+	Description  string   `json:"description,omitempty" yaml:"description,omitempty"`
+	URL          string   `json:"url" yaml:"url"`
+	Action       string   `json:"action" yaml:"action"`
+	Old          string   `json:"old,omitempty" yaml:"old,omitempty"`
+	New          string   `json:"new,omitempty" yaml:"new,omitempty"`
+	Script       string   `json:"script,omitempty" yaml:"script,omitempty"`
 }
 
 type editorConfig struct {
@@ -199,6 +200,18 @@ func projectEditorRule(n *yaml.Node) (editorRule, error) {
 	}
 	rule.Action = "reject"
 	for name, p := range fields {
+		if name == "network-hosts" {
+			if p.value.Kind != yaml.SequenceNode {
+				return rule, editorError(path+"."+name, p.value, "expected a list of hosts")
+			}
+			for _, host := range p.value.Content {
+				if host.Kind != yaml.ScalarNode || host.ShortTag() != "!!str" {
+					return rule, editorError(path+"."+name, host, "expected a hostname string")
+				}
+				rule.NetworkHosts = append(rule.NetworkHosts, host.Value)
+			}
+			continue
+		}
 		if p.value.Kind != yaml.ScalarNode || p.value.ShortTag() == "!!null" {
 			return rule, editorError(path+"."+name, p.value, "expected a scalar rule value")
 		}
@@ -237,7 +250,10 @@ func projectEditorRule(n *yaml.Node) (editorRule, error) {
 	if !known || strings.TrimSpace(rule.URL) == "" {
 		return rule, editorError(path, n, "this URL or action needs the YAML editor")
 	}
-	scriptAction := action == C.MitmRequestJS || action == C.MitmResponseJS || action == C.MitmResponseJSBinary
+	scriptAction := action == C.MitmRequestJS || action == C.MitmRequestJSBinary || action == C.MitmResponseJS || action == C.MitmResponseJSBinary
+	if hosts := fields["network-hosts"]; hosts.key != nil && !scriptAction {
+		return rule, editorError(path+".network-hosts", hosts.key, "use YAML to preserve network hosts on this action")
+	}
 	if script := fields["script"]; script.key != nil && !scriptAction {
 		return rule, editorError(path+".script", script.key, "use YAML to preserve the script on this action")
 	}

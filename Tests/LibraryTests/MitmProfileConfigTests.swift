@@ -270,6 +270,10 @@ import Testing
         #expect(request.script.contains("\n  return message\n"))
         config.rules[0].script = request.script.replacingOccurrences(of: "  return", with: "  // request\n  return")
         config.rules.append(MitmRewriteRule(url: request.url, action: .responseJS, script: request.script))
+        config.rules.append(MitmRewriteRule(
+            url: "localhost/upload", action: .requestJSBinary, script: request.script,
+            networkHosts: ["api.example.test"]
+        ))
         let binaryAction = try #require(MitmRewriteRule.Action(rawValue: "response-js-binary"))
         config.rules.append(MitmRewriteRule(url: "localhost/binary", action: binaryAction, script: request.script))
         let saved = try MitmProfileConfigYAML.replacingConfig(in: yaml, with: config)

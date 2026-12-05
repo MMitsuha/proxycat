@@ -38,6 +38,10 @@ service Command {
   // /group/.../delay, etc.
   rpc ControllerRequest(ControllerRequestRequest) returns (ControllerRequestResponse);
 
+  // Lists enabled jobs in the running profile and runs one with manual input.
+  rpc ListScriptJobs(ListScriptJobsRequest) returns (ListScriptJobsResponse);
+  rpc RunScriptJob(RunScriptJobRequest) returns (RunScriptJobResponse);
+
   // Applies the log level from runtime_settings.json to the live session.
   rpc RefreshLogLevel(RefreshLogLevelRequest) returns (RefreshLogLevelResponse);
 }
@@ -97,3 +101,19 @@ message ControllerRequestResponse {
 message RefreshLogLevelRequest {}
 
 message RefreshLogLevelResponse {}
+
+message ListScriptJobsRequest {}
+
+message ListScriptJobsResponse {
+  // JSON descriptors (name and optional cron) for the gomobile client.
+  bytes jobs_json = 1;
+}
+
+message RunScriptJobRequest {
+  string name = 1;
+  string input = 2;
+}
+
+message RunScriptJobResponse {
+  string output = 1;
+}

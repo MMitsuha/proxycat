@@ -4,6 +4,75 @@
     "" : {
 
     },
+    "Allowed Network Hosts" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "許可するネットワークホスト"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Разрешённые сетевые узлы"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许联网的主机"
+          }
+        }
+      }
+    },
+    "Binary Request JavaScript" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "JavaScript でバイナリリクエストを変更"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Изменение двоичного запроса с помощью JavaScript"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 JavaScript 修改二进制请求"
+          }
+        }
+      }
+    },
+    "One host per line" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 行に 1 つのホスト"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Один узел на строку"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每行一个主机名"
+          }
+        }
+      }
+    },
     "[truncated — showing last %lld of %lld bytes]\n\n" : {
       "comment" : "Banner prepended to a saved log file's body when only the tail is shown. %1$lld is the number of bytes shown; %2$lld is the file's full size.",
       "extractionState" : "manual",
@@ -817,6 +886,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "所有域名"
+          }
+        }
+      }
+    },
+    "Allow Script Notifications" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スクリプトの通知を許可"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Разрешить уведомления скриптов"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许脚本通知"
           }
         }
       }
@@ -2266,6 +2358,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "连接隧道后开始统计每日流量。"
+          }
+        }
+      }
+    },
+    "Connect to the VPN to run script jobs." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スクリプトジョブを実行するには VPN に接続してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Для запуска скриптов подключитесь к VPN."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接 VPN 后即可运行脚本任务。"
           }
         }
       }
@@ -6158,6 +6273,29 @@
         }
       }
     },
+    "No enabled jobs in the active profile. Add jobs under mitm.jobs in the profile YAML." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用中のプロファイルに有効なジョブがありません。プロファイルの YAML の mitm.jobs にジョブを追加してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В активном профиле нет включённых заданий. Добавьте их в раздел mitm.jobs файла YAML профиля."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前配置没有已启用的脚本任务。可在配置的 YAML 中通过 mitm.jobs 添加任务。"
+          }
+        }
+      }
+    },
     "No headers" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8687,6 +8825,29 @@
         }
       }
     },
+    "Run Script" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スクリプトを実行"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запустить скрипт"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行脚本"
+          }
+        }
+      }
+    },
     "Running" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8866,6 +9027,121 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已保存日志"
+          }
+        }
+      }
+    },
+    "Script completed without output." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スクリプトが出力なしで完了しました。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скрипт завершился без вывода."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "脚本已完成，无输出。"
+          }
+        }
+      }
+    },
+    "Script input (optional)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スクリプトへの入力（任意）"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Входные данные скрипта (необязательно)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "脚本输入（可选）"
+          }
+        }
+      }
+    },
+    "Script Jobs" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スクリプトジョブ"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Задания скриптов"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "脚本任务"
+          }
+        }
+      }
+    },
+    "Script notifications are allowed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スクリプトの通知が許可されています。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Уведомления скриптов разрешены."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已允许脚本通知。"
+          }
+        }
+      }
+    },
+    "Script Output" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スクリプトの出力"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вывод скрипта"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "脚本输出"
           }
         }
       }
@@ -10234,6 +10510,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "TLS 服务器名称"
+          }
+        }
+      }
+    },
+    "To allow script notifications, enable notifications for ProxyCat in system settings." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スクリプトの通知を許可するには、システム設定で ProxyCat の通知を有効にしてください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чтобы разрешить уведомления скриптов, включите уведомления для ProxyCat в системных настройках."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要允许脚本通知，请在系统设置中开启 ProxyCat 的通知。"
           }
         }
       }

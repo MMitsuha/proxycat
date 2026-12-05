@@ -79,6 +79,7 @@ public struct ProfileListView: View {
                         activate(profile)
                     }
                     .accessibilityIdentifier("profile.row.\(profile.id.uuidString)")
+                    .accessibilityAddTraits(profileStore.activeProfileID == profile.id ? .isSelected : [])
                     .contextMenu {
                         profileActions(profile)
                         automaticUpdateToggle(profile)

@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/metacubex/mihomo/component/scriptjob"
 	"github.com/metacubex/mihomo/log"
 	"github.com/metacubex/mihomo/rewrite"
 )
@@ -45,7 +46,7 @@ func SetLogFileDir(path string) {
 	logFileDir.Store(path)
 }
 
-// SetLogTimeZone installs the device's zoneinfo rules for saved logs. Go's
+// SetLogTimeZone installs the device's zoneinfo rules for saved logs and cron jobs. Go's
 // time.Local is UTC on iOS. The offset covers fixed zones without TZif data.
 func SetLogTimeZone(name string, data []byte, offsetSeconds int) {
 	location, err := time.LoadLocationFromTZData(name, data)
@@ -53,6 +54,7 @@ func SetLogTimeZone(name string, data []byte, offsetSeconds int) {
 		location = time.FixedZone(name, offsetSeconds)
 	}
 	logTimeZone.Store(location)
+	scriptjob.Active.SetLocation(location)
 }
 
 func logTimeNow() time.Time {

@@ -130,6 +130,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         //    profile id + runtime preferences) and the active profile
         //    YAML from disk; this call returns the parser / apply
         //    error verbatim if either fails.
+        ScriptNotifier.install()
         try LibmihomoBridge.start()
 
         // 6. Watch the OS default network path. iOS surfaces Wi-Fi ↔
@@ -169,6 +170,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         // calls StopLogFile defensively, but doing it here is explicit.)
         LibmihomoBridge.stopLogFile()
         NotificationCenter.default.removeObserver(self, name: .NSSystemTimeZoneDidChange, object: nil)
+        ScriptNotifier.uninstall()
         LibmihomoBridge.stop()
         if let token = memoryObserverToken {
             MemoryMonitor.shared.remove(token)

@@ -531,6 +531,183 @@ func (*RefreshLogLevelResponse) Descriptor() ([]byte, []int) {
 	return file_libmihomo_proto_command_command_proto_rawDescGZIP(), []int{9}
 }
 
+type ListScriptJobsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListScriptJobsRequest) Reset() {
+	*x = ListScriptJobsRequest{}
+	mi := &file_libmihomo_proto_command_command_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListScriptJobsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListScriptJobsRequest) ProtoMessage() {}
+
+func (x *ListScriptJobsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_libmihomo_proto_command_command_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListScriptJobsRequest.ProtoReflect.Descriptor instead.
+func (*ListScriptJobsRequest) Descriptor() ([]byte, []int) {
+	return file_libmihomo_proto_command_command_proto_rawDescGZIP(), []int{10}
+}
+
+type ListScriptJobsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// JSON descriptors (name and optional cron) for the gomobile client.
+	JobsJson      []byte `protobuf:"bytes,1,opt,name=jobs_json,json=jobsJson,proto3" json:"jobs_json,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListScriptJobsResponse) Reset() {
+	*x = ListScriptJobsResponse{}
+	mi := &file_libmihomo_proto_command_command_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListScriptJobsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListScriptJobsResponse) ProtoMessage() {}
+
+func (x *ListScriptJobsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_libmihomo_proto_command_command_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListScriptJobsResponse.ProtoReflect.Descriptor instead.
+func (*ListScriptJobsResponse) Descriptor() ([]byte, []int) {
+	return file_libmihomo_proto_command_command_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *ListScriptJobsResponse) GetJobsJson() []byte {
+	if x != nil {
+		return x.JobsJson
+	}
+	return nil
+}
+
+type RunScriptJobRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Input         string                 `protobuf:"bytes,2,opt,name=input,proto3" json:"input,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunScriptJobRequest) Reset() {
+	*x = RunScriptJobRequest{}
+	mi := &file_libmihomo_proto_command_command_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunScriptJobRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunScriptJobRequest) ProtoMessage() {}
+
+func (x *RunScriptJobRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_libmihomo_proto_command_command_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunScriptJobRequest.ProtoReflect.Descriptor instead.
+func (*RunScriptJobRequest) Descriptor() ([]byte, []int) {
+	return file_libmihomo_proto_command_command_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *RunScriptJobRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *RunScriptJobRequest) GetInput() string {
+	if x != nil {
+		return x.Input
+	}
+	return ""
+}
+
+type RunScriptJobResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Output        string                 `protobuf:"bytes,1,opt,name=output,proto3" json:"output,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunScriptJobResponse) Reset() {
+	*x = RunScriptJobResponse{}
+	mi := &file_libmihomo_proto_command_command_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunScriptJobResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunScriptJobResponse) ProtoMessage() {}
+
+func (x *RunScriptJobResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_libmihomo_proto_command_command_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunScriptJobResponse.ProtoReflect.Descriptor instead.
+func (*RunScriptJobResponse) Descriptor() ([]byte, []int) {
+	return file_libmihomo_proto_command_command_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *RunScriptJobResponse) GetOutput() string {
+	if x != nil {
+		return x.Output
+	}
+	return ""
+}
+
 var File_libmihomo_proto_command_command_proto protoreflect.FileDescriptor
 
 const file_libmihomo_proto_command_command_proto_rawDesc = "" +
@@ -566,12 +743,22 @@ const file_libmihomo_proto_command_command_proto_rawDesc = "" +
 	"\x06status\x18\x01 \x01(\x05R\x06status\x12\x12\n" +
 	"\x04body\x18\x02 \x01(\fR\x04body\"\x18\n" +
 	"\x16RefreshLogLevelRequest\"\x19\n" +
-	"\x17RefreshLogLevelResponse2\xd2\x03\n" +
+	"\x17RefreshLogLevelResponse\"\x17\n" +
+	"\x15ListScriptJobsRequest\"5\n" +
+	"\x16ListScriptJobsResponse\x12\x1b\n" +
+	"\tjobs_json\x18\x01 \x01(\fR\bjobsJson\"?\n" +
+	"\x13RunScriptJobRequest\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05input\x18\x02 \x01(\tR\x05input\".\n" +
+	"\x14RunScriptJobResponse\x12\x16\n" +
+	"\x06output\x18\x01 \x01(\tR\x06output2\x96\x05\n" +
 	"\aCommand\x12U\n" +
 	"\x0fSubscribeStatus\x12\x1f.proxycat.command.StatusRequest\x1a\x1f.proxycat.command.StatusMessage0\x01\x12M\n" +
 	"\rSubscribeLogs\x12\x1c.proxycat.command.LogRequest\x1a\x1c.proxycat.command.LogMessage0\x01\x12K\n" +
 	"\x06Reload\x12\x1f.proxycat.command.ReloadRequest\x1a .proxycat.command.ReloadResponse\x12l\n" +
-	"\x11ControllerRequest\x12*.proxycat.command.ControllerRequestRequest\x1a+.proxycat.command.ControllerRequestResponse\x12f\n" +
+	"\x11ControllerRequest\x12*.proxycat.command.ControllerRequestRequest\x1a+.proxycat.command.ControllerRequestResponse\x12c\n" +
+	"\x0eListScriptJobs\x12'.proxycat.command.ListScriptJobsRequest\x1a(.proxycat.command.ListScriptJobsResponse\x12]\n" +
+	"\fRunScriptJob\x12%.proxycat.command.RunScriptJobRequest\x1a&.proxycat.command.RunScriptJobResponse\x12f\n" +
 	"\x0fRefreshLogLevel\x12(.proxycat.command.RefreshLogLevelRequest\x1a).proxycat.command.RefreshLogLevelResponseB5Z3github.com/proxycat/libmihomo/proto/command;commandb\x06proto3"
 
 var (
@@ -586,7 +773,7 @@ func file_libmihomo_proto_command_command_proto_rawDescGZIP() []byte {
 	return file_libmihomo_proto_command_command_proto_rawDescData
 }
 
-var file_libmihomo_proto_command_command_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_libmihomo_proto_command_command_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_libmihomo_proto_command_command_proto_goTypes = []any{
 	(*StatusRequest)(nil),             // 0: proxycat.command.StatusRequest
 	(*StatusMessage)(nil),             // 1: proxycat.command.StatusMessage
@@ -598,23 +785,31 @@ var file_libmihomo_proto_command_command_proto_goTypes = []any{
 	(*ControllerRequestResponse)(nil), // 7: proxycat.command.ControllerRequestResponse
 	(*RefreshLogLevelRequest)(nil),    // 8: proxycat.command.RefreshLogLevelRequest
 	(*RefreshLogLevelResponse)(nil),   // 9: proxycat.command.RefreshLogLevelResponse
+	(*ListScriptJobsRequest)(nil),     // 10: proxycat.command.ListScriptJobsRequest
+	(*ListScriptJobsResponse)(nil),    // 11: proxycat.command.ListScriptJobsResponse
+	(*RunScriptJobRequest)(nil),       // 12: proxycat.command.RunScriptJobRequest
+	(*RunScriptJobResponse)(nil),      // 13: proxycat.command.RunScriptJobResponse
 }
 var file_libmihomo_proto_command_command_proto_depIdxs = []int32{
-	0, // 0: proxycat.command.Command.SubscribeStatus:input_type -> proxycat.command.StatusRequest
-	2, // 1: proxycat.command.Command.SubscribeLogs:input_type -> proxycat.command.LogRequest
-	4, // 2: proxycat.command.Command.Reload:input_type -> proxycat.command.ReloadRequest
-	6, // 3: proxycat.command.Command.ControllerRequest:input_type -> proxycat.command.ControllerRequestRequest
-	8, // 4: proxycat.command.Command.RefreshLogLevel:input_type -> proxycat.command.RefreshLogLevelRequest
-	1, // 5: proxycat.command.Command.SubscribeStatus:output_type -> proxycat.command.StatusMessage
-	3, // 6: proxycat.command.Command.SubscribeLogs:output_type -> proxycat.command.LogMessage
-	5, // 7: proxycat.command.Command.Reload:output_type -> proxycat.command.ReloadResponse
-	7, // 8: proxycat.command.Command.ControllerRequest:output_type -> proxycat.command.ControllerRequestResponse
-	9, // 9: proxycat.command.Command.RefreshLogLevel:output_type -> proxycat.command.RefreshLogLevelResponse
-	5, // [5:10] is the sub-list for method output_type
-	0, // [0:5] is the sub-list for method input_type
-	0, // [0:0] is the sub-list for extension type_name
-	0, // [0:0] is the sub-list for extension extendee
-	0, // [0:0] is the sub-list for field type_name
+	0,  // 0: proxycat.command.Command.SubscribeStatus:input_type -> proxycat.command.StatusRequest
+	2,  // 1: proxycat.command.Command.SubscribeLogs:input_type -> proxycat.command.LogRequest
+	4,  // 2: proxycat.command.Command.Reload:input_type -> proxycat.command.ReloadRequest
+	6,  // 3: proxycat.command.Command.ControllerRequest:input_type -> proxycat.command.ControllerRequestRequest
+	10, // 4: proxycat.command.Command.ListScriptJobs:input_type -> proxycat.command.ListScriptJobsRequest
+	12, // 5: proxycat.command.Command.RunScriptJob:input_type -> proxycat.command.RunScriptJobRequest
+	8,  // 6: proxycat.command.Command.RefreshLogLevel:input_type -> proxycat.command.RefreshLogLevelRequest
+	1,  // 7: proxycat.command.Command.SubscribeStatus:output_type -> proxycat.command.StatusMessage
+	3,  // 8: proxycat.command.Command.SubscribeLogs:output_type -> proxycat.command.LogMessage
+	5,  // 9: proxycat.command.Command.Reload:output_type -> proxycat.command.ReloadResponse
+	7,  // 10: proxycat.command.Command.ControllerRequest:output_type -> proxycat.command.ControllerRequestResponse
+	11, // 11: proxycat.command.Command.ListScriptJobs:output_type -> proxycat.command.ListScriptJobsResponse
+	13, // 12: proxycat.command.Command.RunScriptJob:output_type -> proxycat.command.RunScriptJobResponse
+	9,  // 13: proxycat.command.Command.RefreshLogLevel:output_type -> proxycat.command.RefreshLogLevelResponse
+	7,  // [7:14] is the sub-list for method output_type
+	0,  // [0:7] is the sub-list for method input_type
+	0,  // [0:0] is the sub-list for extension type_name
+	0,  // [0:0] is the sub-list for extension extendee
+	0,  // [0:0] is the sub-list for field type_name
 }
 
 func init() { file_libmihomo_proto_command_command_proto_init() }
@@ -628,7 +823,7 @@ func file_libmihomo_proto_command_command_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_libmihomo_proto_command_command_proto_rawDesc), len(file_libmihomo_proto_command_command_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   10,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

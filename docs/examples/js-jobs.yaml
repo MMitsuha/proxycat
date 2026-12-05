@@ -1,0 +1,84 @@
+# 已有 mitm 段时，把下列任务追加到它的 jobs 列表。启用配置、连接 VPN 后，
+# 在「设置 → 脚本任务」选择任务，填写输入并运行，即可看到脚本返回的文本。
+mitm:
+  enable: true
+  domain: [echo.example.test]
+  ports: [8080]
+  jobs:
+    # 输入“你好”，运行结果为“收到：你好”。
+    - name: 手动回显
+      script: |
+        function run(event) {
+          return "收到：" + event.input
+        }
+
+    # 在自己的服务器上让 POST /echo 原样返回文本正文。将设备可达的服务器
+    # 主机名或 IP 同时填入 network-hosts 和 url，端口只写在 url 里。
+    # 输入“你好”，回显服务返回 200 时可看到“HTTP 200 · 你好”。
+    - name: 联网回显
+      network-hosts: [echo.example.test]
+      script: |
+        function run(event, done) {
+          proxycat.http({
+            url: "http://echo.example.test:8080/echo",
+            method: "POST",
+            headers: {"Content-Type": ["text/plain; charset=utf-8"]},
+            body: event.input
+          }, (error, response) => {
+            if (error) {
+              done("请求失败：" + error)
+              return
+            }
+            if (response.status < 200 || response.status >= 300) {
+              done("服务器返回 HTTP " + response.status)
+              return
+            }
+            done("HTTP " + response.status + " · " + response.body)
+          })
+        }
+
+    # 输入“写入 下午三点”保存便签，输入“读取”查看，再输入“清除”删除。
+    # 源码相同的任务共用存储空间，重连 VPN 后仍可读取。
+    - name: 本地便签
+      script: |
+        function run(event) {
+          const key = "note"
+          if (event.input.startsWith("写入 ")) {
+            const note = event.input.slice("写入 ".length)
+            storage.setItem(key, note)
+            return "已保存：" + note
+          }
+          if (event.input === "读取") {
+            return storage.getItem(key) ?? "尚无便签"
+          }
+          if (event.input === "清除") {
+            storage.removeItem(key)
+            return "已清除"
+          }
+          return "请输入“写入 文字”、“读取”或“清除”"
+        }
+
+    # 五字段依次是分、时、日、月、星期。VPN 运行时，每分钟整点记录一次。
+    # 连接后跨过一个整分钟，再手动运行本任务，即可查看最近一次的 UTC 时间。
+    - name: 定时记录
+      cron: "* * * * *"
+      script: |
+        function run(event) {
+          if (event.trigger === "cron") {
+            const now = new Date().toISOString()
+            storage.setItem("last-run", now)
+            return now
+          }
+          const last = storage.getItem("last-run")
+          return last === null ? "等待首次定时运行" : "上次定时运行（UTC）：" + last
+        }
+
+    # 在「脚本任务」中允许系统通知，再运行本任务。输入的短文本将出现在通知正文里。
+    # notify 返回 true 表示已进入本机通知队列。横幅是否展示取决于设备通知设置。
+    - name: 测试通知
+      script: |
+        function run(event) {
+          const title = "ProxyCat 测试通知"
+          const body = event.input || "这是一条来自脚本任务的通知"
+          return notify(title, body) ? "通知已入队" : "通知未入队"
+        }

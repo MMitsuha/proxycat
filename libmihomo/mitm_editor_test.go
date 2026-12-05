@@ -170,6 +170,19 @@ func TestMitmEditorLiteralScriptRoundTrip(t *testing.T) {
 	}
 }
 
+func TestMitmEditorBinaryRequestNetworkHosts(t *testing.T) {
+	const patch = `{"rules":[{"url":"example","action":"request-js-binary","script":"function rewrite(m) { return m }","network-hosts":["api.example.test"]}]}`
+	updated, err := PatchMitmEditorConfig("mitm:\n", "mitm:\n", []byte(patch))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := ReadMitmEditorConfig(updated)
+	if err != nil || !strings.Contains(string(data), `"network-hosts":["api.example.test"]`) ||
+		!strings.Contains(string(data), `"action":"request-js-binary"`) {
+		t.Fatalf("read back edited rule: %s, %v", data, err)
+	}
+}
+
 func TestMitmEditorConflictOnlyForFieldContent(t *testing.T) {
 	const source = "mitm:\n  ports: [80]"
 	latest := source + "\nmode: rule"

@@ -35,16 +35,25 @@ public enum MitmProfileConfigYAML {
         var old: String?
         var new: String?
         var script: String?
+        var networkHosts: [String]?
         var author: String?
         var description: String?
         var enabled: Bool?
+
+        enum CodingKeys: String, CodingKey {
+            case url, action, old, new, script, author, description, enabled
+            case networkHosts = "network-hosts"
+        }
 
         init(_ rule: MitmRewriteRule) {
             url = rule.url
             action = rule.action
             if action.usesPatternReplacement && !rule.old.isEmpty { old = rule.old }
             if action.requiresNewValue { new = rule.new }
-            if action.usesScript { script = rule.script }
+            if action.usesScript {
+                script = rule.script
+                if !rule.networkHosts.isEmpty { networkHosts = rule.networkHosts }
+            }
             if !rule.author.isEmpty { author = rule.author }
             if !rule.description.isEmpty { description = rule.description }
             enabled = rule.explicitEnabled
@@ -53,7 +62,7 @@ public enum MitmProfileConfigYAML {
         var rule: MitmRewriteRule {
             MitmRewriteRule(
                 url: url, action: action, old: old ?? "", new: new ?? "", script: script ?? "",
-                author: author ?? "", description: description ?? "", isEnabled: enabled
+                networkHosts: networkHosts ?? [], author: author ?? "", description: description ?? "", isEnabled: enabled
             )
         }
     }

@@ -24,6 +24,7 @@ extension MitmRewriteRule.Action {
         case .requestHeader: return "Request Header"
         case .requestBody: return "Request Body"
         case .requestJS: return "Request JavaScript"
+        case .requestJSBinary: return "Binary Request JavaScript"
         case .responseHeader: return "Response Header"
         case .responseBody: return "Response Body"
         case .responseJS: return "Response JavaScript"
@@ -39,7 +40,7 @@ extension MitmRewriteRule.Action {
             return "New Header"
         case .requestBody, .responseBody:
             return "Replacement"
-        case .reject, .reject200, .rejectImg, .rejectDict, .rejectArray, .requestJS, .responseJS, .responseJSBinary:
+        case .reject, .reject200, .rejectImg, .rejectDict, .rejectArray, .requestJS, .requestJSBinary, .responseJS, .responseJSBinary:
             return "New"
         }
     }
@@ -112,11 +113,13 @@ struct MitmRewriteRuleEditor: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var rule: MitmRewriteRule
+    @State private var networkHostsText: String
     @State private var validation: Validation?
     let onSave: (MitmRewriteRule) -> Void
 
     init(rule: MitmRewriteRule, onSave: @escaping (MitmRewriteRule) -> Void) {
         _rule = State(initialValue: rule)
+        _networkHostsText = State(initialValue: rule.networkHosts.joined(separator: "\n"))
         self.onSave = onSave
     }
 
@@ -164,6 +167,9 @@ struct MitmRewriteRuleEditor: View {
                 } header: {
                     Text("JavaScript")
                 }
+                Section("Allowed Network Hosts") {
+                    field("One host per line", text: $networkHostsText, id: "networkHosts", error: nil)
+                }
             }
 
             if rule.action.usesPatternReplacement {
@@ -202,7 +208,12 @@ struct MitmRewriteRuleEditor: View {
                 onCancel: { dismiss() },
                 onSave: {
                     var saved = rule
-                    if !saved.action.usesScript { saved.script = "" }
+                    if saved.action.usesScript {
+                        saved.networkHosts = networkHostsText.split { $0.isWhitespace || $0 == "," }.map(String.init)
+                    } else {
+                        saved.script = ""
+                        saved.networkHosts = []
+                    }
                     onSave(saved)
                     dismiss()
                 }
