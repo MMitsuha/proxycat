@@ -11,7 +11,7 @@ import (
 )
 
 func TestMitmExamplesCanBeEdited(t *testing.T) {
-	for _, path := range []string{"../docs/examples/youtube-response.yaml", "../docs/examples/zhihu-response.yaml", "../youtube-ads-qx.yaml"} {
+	for _, path := range []string{"../docs/examples/youtube-response.yaml", "../docs/examples/zhihu-response.yaml", "../youtube-ads-qx.yaml", "../youtube-ads-direct.yaml"} {
 		t.Run(path, func(t *testing.T) {
 			data, err := os.ReadFile(path)
 			if err != nil {

@@ -21,6 +21,7 @@ ProxyCat 的所有重要变更都记录在本文件。格式参考 [Keep a Chang
 
 ### 变更
 
+- 新增 YouTube 去广告示例的直连版 `youtube-ads-direct.yaml`：把 Quantumult X 原配置的主机过滤、302 跳转、`reject-200`、响应脚本与 `udp_drop_list=443` 分别换成 `mitm.domain`、302、`reject-200`、`response-js-binary` 和一条 AND 规则，出站全部 DIRECT。redirector 主机照旧不进 MITM，示例可在原生 MITM 编辑器中修改。
 - 深色模式下，应用图标采用白色猫脸搭配原有黑底，小尺寸下也更容易辨认。
 - 「日志」页所选的级别同时控制实时日志和会话文件，默认只记录警告与错误。启动 VPN 或重新加载配置时，应用会用该级别覆盖 YAML 中的 `log-level`。
 - VPN 扩展在大量轻载 UDP 会话并存时占用更少内存。加载大型域名规则集、解析提供者内嵌的节点列表，以及持续更新 DNS 映射缓存时，内核也减少了临时内存分配。
