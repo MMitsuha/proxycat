@@ -1,5 +1,8 @@
 import Foundation
 import Observation
+#if os(iOS)
+import WidgetKit
+#endif
 // NetworkExtension predates Swift concurrency annotations; types like
 // NETunnelProviderSession aren't formally Sendable but are fine to pass
 // across actors for the call patterns we use. @preconcurrency demotes
@@ -20,7 +23,8 @@ import Observation
 public final class ExtensionProfile {
     public static let shared = ExtensionProfile()
 
-    public private(set) var status: NEVPNStatus = .invalid
+    private var observedStatus: NEVPNStatus?
+    public var status: NEVPNStatus { observedStatus ?? .invalid }
     public private(set) var manager: NETunnelProviderManager?
 
     @ObservationIgnored private var configurationObservationTask: Task<Void, Never>?
@@ -31,6 +35,7 @@ public final class ExtensionProfile {
     @ObservationIgnored private var pendingUpdate: Task<Void, Error>?
     private let loadManagers: @MainActor () async throws -> [NETunnelProviderManager]
     private let persist: @MainActor (NETunnelProviderManager) async throws -> Void
+    private let reloadControl: @MainActor () -> Void
 
     public convenience init() {
         self.init(
@@ -38,16 +43,25 @@ public final class ExtensionProfile {
             persist: { manager in
                 try await manager.saveToPreferences()
                 try await manager.loadFromPreferences()
+            },
+            reloadControl: {
+                #if os(iOS)
+                if #available(iOS 18.0, *) {
+                    ControlCenter.shared.reloadControls(ofKind: TunnelActivity.controlKind)
+                }
+                #endif
             }
         )
     }
 
     init(
         loadManagers: @escaping @MainActor () async throws -> [NETunnelProviderManager],
-        persist: @escaping @MainActor (NETunnelProviderManager) async throws -> Void
+        persist: @escaping @MainActor (NETunnelProviderManager) async throws -> Void,
+        reloadControl: @escaping @MainActor () -> Void = {}
     ) {
         self.loadManagers = loadManagers
         self.persist = persist
+        self.reloadControl = reloadControl
     }
 
     public var isConnected: Bool {
@@ -231,16 +245,29 @@ public final class ExtensionProfile {
         statusObservationTask?.cancel()
         self.manager = manager
         guard let connection = manager?.connection else {
-            status = .invalid
+            updateStatus(.invalid)
             return
         }
         let changes = NotificationCenter.default.notifications(named: .NEVPNStatusDidChange, object: connection)
-        status = connection.status
+        updateStatus(connection.status)
         statusObservationTask = Task { @MainActor [weak self] in
             for await _ in changes {
                 guard !Task.isCancelled else { return }
-                self?.status = connection.status
+                self?.updateStatus(connection.status)
             }
+        }
+    }
+
+    private func updateStatus(_ newStatus: NEVPNStatus) {
+        guard observedStatus != newStatus else { return }
+        observedStatus = newStatus
+        // A terminated provider cannot ask WidgetKit to reread its activity lock.
+        // Reconcile on the first system snapshot and when a transition settles.
+        switch newStatus {
+        case .connected, .reasserting, .disconnected, .invalid:
+            reloadControl()
+        default:
+            break
         }
     }
 

@@ -177,7 +177,8 @@ import Testing
 @Suite struct VPNLifecycleTests {
     private final class Connected: NEVPNConnection {
         var startCalls = 0
-        override var status: NEVPNStatus { .connected }
+        var systemStatus: NEVPNStatus = .connected
+        override var status: NEVPNStatus { systemStatus }
 
         override func startVPNTunnel(options: [String: NSObject]? = nil) throws {
             startCalls += 1
@@ -187,6 +188,33 @@ import Testing
     private final class Installed: NETunnelProviderManager {
         let connected = Connected()
         override var connection: NEVPNConnection { connected }
+    }
+
+    @Test func controlRefreshesOnFirstLoadAndOnSystemStatusChanges() async throws {
+        let manager = Installed()
+        var installed: [NETunnelProviderManager] = []
+        var refreshes = 0
+        let profile = ExtensionProfile(loadManagers: { installed }, persist: { _ in },
+                                       reloadControl: { refreshes += 1 })
+
+        // A previous session may have left the control showing "on".
+        try await profile.load()
+        #expect(refreshes == 1)
+        installed = [manager]
+        try await profile.load()
+        #expect(refreshes == 2)
+        try await profile.load()
+        #expect(refreshes == 2)
+
+        // Simulate a disconnect without a stopTunnel callback from the provider.
+        manager.connected.systemStatus = .disconnected
+        NotificationCenter.default.post(name: .NEVPNStatusDidChange, object: manager.connected)
+        let deadline = ContinuousClock.now + .seconds(1)
+        while profile.status != .disconnected, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(profile.status == .disconnected)
+        #expect(refreshes == 3)
     }
 
     @Test func statusChangeDuringObserverStartupConnectsCommandClient() async throws {
