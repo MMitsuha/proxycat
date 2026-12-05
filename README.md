@@ -17,6 +17,7 @@
   - [安装](#安装)
   - [添加配置](#添加配置)
   - [连接](#连接)
+  - [App 会覆盖哪些配置项](#app-会覆盖哪些配置项)
   - [日常功能](#日常功能)
   - [HTTPS 改写](#https-改写)
   - [网页编辑配置](#网页编辑配置)
@@ -76,6 +77,44 @@ ProxyCat 直接使用 mihomo 的配置格式，常见的订阅链接、规则集
 - iOS 18+ 使用控制中心里的「ProxyCat VPN」控件；
 - macOS 使用菜单栏图标。
 
+### App 会覆盖哪些配置项
+
+iOS 和 macOS 启动 VPN 或由 App 重载当前配置时，会在内存中覆盖下列字段。编辑器和导出的 YAML 仍保留原值。通过 mihomo Web 控制器直接重载配置是独立的入口。
+
+| 日志、DNS 与配置状态 | App 使用的值 |
+|---|---|
+| `log-level` | 取「日志」页选择的 `debug`、`info`、`warning`、`error` 或 `silent`。默认 `warning`，即使订阅写了 `debug`，实时日志和会话文件也只记录警告与错误。连接期间调整会立即生效。 |
+| `dns.enable`、`dns.enhanced-mode` | 分别固定为 `true` 和 `redir-host`。即使 YAML 写了 `fake-ip`，查询也返回真实 IP。上游仍由 `dns.nameserver` 等字段指定。 |
+| `profile.store-selected`、`profile.store-fake-ip` | 均为 `true`。重载后可恢复手选节点。运行时使用 `redir-host`，不会创建 fake-IP 地址池。 |
+| `geodata-loader` | 仅将 `standard` 替换为 `memconservative`，按需读取 GeoIP / GeoSite 数据。 |
+
+**Web 控制器。** 「设置 → 隐私 → 停用 Web 控制器」默认开启。连接期间切换开关会触发重载。
+
+| 字段 | 停用 Web 控制器（默认） | 允许 Web 控制器 |
+|---|---|---|
+| `external-controller-unix` | App Group 共享目录下的 `controller.sock`，供原生界面使用 | 同左 |
+| `secret` | 空字符串 | 空字符串 |
+| `external-controller` | 空字符串 | `127.0.0.1:9090` |
+| `external-ui` | 空字符串 | `ui` |
+| `external-controller-tls`、`external-controller-pipe` | 空字符串 | 保留 YAML 解析值 |
+| `external-controller-cors.allow-origins` | 保留 YAML 解析值 | 仅 `http://127.0.0.1:*`、`http://[::1]:*`、`http://localhost:*` |
+| `external-controller-cors.allow-private-network` | 保留 YAML 解析值 | `false` |
+
+**系统隧道与路由。** 扩展取得系统分配的 utun 文件描述符后，使用以下值接管隧道。系统安装 IPv4 和 IPv6 默认路由，并使用隧道内的 DNS 地址 `198.18.0.2` 和 `fd00:7f::2`。进入隧道后，`tun.dns-hijack` 仍按 YAML 匹配 DNS 请求，`rules` 仍决定连接的出口。
+
+| 字段 | App 使用的值 |
+|---|---|
+| `tun.enable`、`tun.file-descriptor`、`tun.device` | 分别为 `true`、本次 VPN 会话的文件描述符、空字符串。 |
+| `tun.stack`、`tun.mtu` | 分别为 `gvisor`、`1500` 字节。 |
+| `tun.recvmsgx`、`tun.processors-per-channel` | 分别为 `false`、`1`。 |
+| `tun.inet4-address`、`tun.inet6-address` | 分别为 `198.18.0.1/16`、`fd00:7f::1/64`。IPv4 地址是内核运行时字段，当前 YAML 只接受 IPv6 隧道地址输入。 |
+| `tun.auto-route`、`tun.auto-detect-interface`、`tun.auto-redirect`、`tun.strict-route` | 均为 `false`。 |
+| 顶层 `interface-name`、`routing-mark` | 分别为空字符串、`0`。 |
+| `tun.route-address`、`tun.route-address-set`、`tun.route-exclude-address`、`tun.route-exclude-address-set` | 全部清空。 |
+| `tun.inet4-route-address`、`tun.inet6-route-address`、`tun.inet4-route-exclude-address`、`tun.inet6-route-exclude-address` | 全部清空。 |
+
+**导入和保存时的校验。** App 同样将 `geodata-loader: standard` 改作 `memconservative` 解析。校验期间临时使用 `profile.store-fake-ip: false`，让 fake-IP 地址池只占用内存。若 YAML 选择了 `fake-ip`，其参数仍须通过校验，连接时才切换到 `redir-host`。
+
 ### 日常功能
 
 - **延迟**：仪表盘底部的延迟测试会定期测量 Bilibili、抖音、Google 与 Cloudflare，并用圆点保留最近 12 次结果；点卡片右上角的按钮可立即重测。
@@ -110,7 +149,6 @@ YouTube 示例只处理 `youtubei.googleapis.com` 的 HTTPS 响应。活动配�
 
 ### 注意事项
 
-- 配置中保留 `tun.enable: true`，但不要自己写 `tun.file-descriptor`：文件描述符在连接时由系统扩展注入，其余 TUN 字段会按 iOS 的要求自动覆盖。
 - MITM 根证书私钥仅保存在本机，请勿导出或提交到仓库。
 - 网页配置为局域网明文 HTTP，建议只在可信网络下开启。
 

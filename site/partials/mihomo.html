@@ -53,22 +53,48 @@ proxy-groups:
 
 <h2 id="dns">设置 DNS 上游</h2>
 <p><code>dns.nameserver</code> 是普通域名查询使用的上游。示例通过 HTTPS 向 <code>1.1.1.1</code> 查询，请根据当前网络选择可达的解析服务。如果上游 URL 自身使用域名，可以用 <code>default-nameserver</code> 指定解析这个域名的服务器地址。节点服务器本身的域名则可单独交给 <code>proxy-server-nameserver</code> 解析。</p>
-<p>每次启动或重新加载 VPN 时，ProxyCat 的扩展都会开启 DNS 并使用 <code>redir-host</code>。即使导入的配置写了 <code>fake-ip</code>，运行中的扩展也会用真实 IP 回答查询。参见<a href="https://wiki.metacubex.one/config/dns/">mihomo DNS 配置</a>。</p>
+<p>配置中的上游与 VPN 提供给系统的 DNS 地址可以不同。参见<a href="#runtime-overrides">App 会覆盖哪些配置项</a>和<a href="https://wiki.metacubex.one/config/dns/">mihomo DNS 配置</a>。</p>
 
 <p>修改 HTTP 响应时，将相应动作写入 <code>mitm.rules</code>。<a href="mitm.html#javascript-binary">合并 YouTube 二进制响应示例</a>。</p>
-
-<h2 id="log-level">设置日志级别</h2>
-<p>每次启动 VPN 或重新加载配置时，ProxyCat 都会用 App「日志」页所选的级别覆盖运行时配置中的 <code>log-level</code>。例如，订阅里即使写了 <code>log-level: debug</code>，只要 App 使用默认的「警告」（<code>warning</code>），实时日志和会话文件就只记录警告与错误。原始 YAML 保留订阅中的值。</p>
 
 <h2 id="rules">按顺序编排路由规则</h2>
 <p>将需要例外处理的目标放在前面。<code>DOMAIN</code> 匹配完整域名，<code>DOMAIN-SUFFIX,example.com,DIRECT</code> 同时匹配 <code>example.com</code> 和 <code>www.example.com</code>。<code>MATCH,出口</code> 匹配所有到达该行的连接，应放在末尾。</p>
 <p>若要让特定内网地址直连，可在 <code>MATCH</code> 前插入 <code>- IP-CIDR,192.168.0.0/16,DIRECT,no-resolve</code>。末尾的 <code>no-resolve</code> 让内核只在已有目标 IP 时尝试这条规则，避免仅为了匹配网段而发起 DNS 查询。完整写法见<a href="https://wiki.metacubex.one/config/rules/">mihomo 路由规则</a>。</p>
 
-<h2 id="tun">理解系统 VPN 的 TUN 设置</h2>
-<p>保留 <code>tun.enable: true</code>。连接时，系统 Packet Tunnel 扩展取得设备对应的文件描述符，再交给 mihomo。配置文件中请省略 <code>file-descriptor</code>。示例中的 <code>dns-hijack</code> 将进入隧道且匹配 <code>any:53</code> 的 DNS 请求交给内核解析。</p>
-<p>ProxyCat 会设置隧道地址、MTU 和 <code>gvisor</code> 协议栈，并由系统扩展配置路由。从桌面独立内核迁移配置时，YAML 中的 <code>auto-route</code> 和 <code>auto-detect-interface</code> 会在接入系统隧道时关闭。字段说明见<a href="https://wiki.metacubex.one/config/inbound/tun/">mihomo TUN 配置</a>。</p>
+<h2 id="runtime-overrides">App 会覆盖哪些配置项</h2>
+<p>在 iOS 和 macOS 上，启动 VPN 或由 App 重新加载当前配置时，ProxyCat 会读取原始 YAML，再将以下值应用到内核。覆盖只发生在内存中，配置编辑器和导出的文件仍显示保存的 YAML。通过 mihomo Web 控制器直接重载属于独立入口，以下清单适用于 App 加载当前配置的流程。</p>
+
+<h3 id="log-level">日志、DNS 与配置状态</h3>
+<ul>
+  <li><code>log-level</code> 取「日志」页选择的级别，可选 <code>debug</code>、<code>info</code>、<code>warning</code>、<code>error</code> 或 <code>silent</code>。例如订阅写了 <code>debug</code>，App 使用默认的 <code>warning</code> 时，实时日志和会话文件只记录警告与错误。连接期间更改级别会直接更新记录门槛，无需重载配置。</li>
+  <li><code>dns.enable</code> 固定为 <code>true</code>，<code>dns.enhanced-mode</code> 固定为 <code>redir-host</code>。即使 YAML 选择 <code>fake-ip</code>，扩展也用真实 IP 回答查询。上游仍由 <code>dns.nameserver</code> 等配置项指定。</li>
+  <li><code>profile.store-selected</code> 固定为 <code>true</code>，重载后可恢复手选的代理节点。<code>profile.store-fake-ip</code> 在运行配置中也固定为 <code>true</code>，但 <code>redir-host</code> 模式不会创建 fake-IP 地址池。</li>
+  <li><code>geodata-loader</code> 仅在值为 <code>standard</code> 时改为 <code>memconservative</code>，按需读取 GeoIP / GeoSite 数据以节省内存。</li>
+</ul>
+
+<h3>Web 控制器与面板</h3>
+<p>「设置 → 隐私 → 停用 Web 控制器」默认开启。连接期间切换此项，App 会重新加载配置。</p>
+<ul>
+  <li><strong>两种状态下</strong>，<code>external-controller-unix</code> 都指向 App Group 共享目录中的 <code>controller.sock</code>，供原生界面使用。<code>secret</code> 均设为空字符串。</li>
+  <li><strong>停用 Web 控制器时</strong>，<code>external-controller</code>、<code>external-controller-tls</code>、<code>external-controller-pipe</code> 和 <code>external-ui</code> 均设为空字符串。</li>
+  <li><strong>允许 Web 控制器时</strong>，<code>external-controller</code> 固定为 <code>127.0.0.1:9090</code>，<code>external-ui</code> 固定为 <code>ui</code>。此时 App 保留 YAML 解析出的 TLS 和命名管道设置。</li>
+  <li><strong>仅在允许时</strong>，<code>external-controller-cors.allow-origins</code> 替换为 <code>http://127.0.0.1:*</code>、<code>http://[::1]:*</code> 和 <code>http://localhost:*</code>，<code>external-controller-cors.allow-private-network</code> 设为 <code>false</code>。</li>
+</ul>
+
+<h3 id="tun">系统隧道与路由</h3>
+<p>两端的 VPN 扩展取得系统分配的 utun 文件描述符后，启动和重载都使用这条隧道。系统负责安装 IPv4 和 IPv6 默认路由，并向系统解析器提供隧道内的 DNS 地址 <code>198.18.0.2</code> 和 <code>fd00:7f::2</code>。</p>
+<ul>
+  <li><code>tun.enable</code> 固定为 <code>true</code>，<code>tun.file-descriptor</code> 取本次 VPN 会话的描述符，<code>tun.device</code> 设为空字符串。</li>
+  <li><code>tun.stack</code> 固定为 <code>gvisor</code>，<code>tun.mtu</code> 为 <code>1500</code> 字节，<code>tun.recvmsgx</code> 为 <code>false</code>，<code>tun.processors-per-channel</code> 为 <code>1</code>。</li>
+  <li>内核运行时的 <code>tun.inet4-address</code> 固定为 <code>198.18.0.1/16</code>，<code>tun.inet6-address</code> 固定为 <code>fd00:7f::1/64</code>。当前内核的 IPv4 地址由解析器派生，YAML 只提供 IPv6 地址输入项。</li>
+  <li><code>tun.auto-route</code>、<code>tun.auto-detect-interface</code>、<code>tun.auto-redirect</code> 和 <code>tun.strict-route</code> 均为 <code>false</code>。顶层的 <code>interface-name</code> 设为空字符串，<code>routing-mark</code> 设为 <code>0</code>。</li>
+  <li>通用路由列表 <code>tun.route-address</code>、<code>tun.route-address-set</code>、<code>tun.route-exclude-address</code>、<code>tun.route-exclude-address-set</code> 全部清空。</li>
+  <li>按 IP 版本指定的 <code>tun.inet4-route-address</code>、<code>tun.inet6-route-address</code>、<code>tun.inet4-route-exclude-address</code>、<code>tun.inet6-route-exclude-address</code> 也全部清空。</li>
+</ul>
+<p>进入隧道后，示例中的 <code>tun.dns-hijack</code> 仍按 YAML 匹配 DNS 请求，<code>rules</code> 仍决定连接使用哪个出口。参见<a href="https://wiki.metacubex.one/config/inbound/tun/">mihomo TUN 配置</a>。</p>
 
 <h2 id="validation">验证配置与排查问题</h2>
+<p>导入或保存时，App 单独校验原始 YAML。同样会将 <code>geodata-loader: standard</code> 改作 <code>memconservative</code> 解析。校验期间临时使用 <code>profile.store-fake-ip: false</code>，让 fake-IP 地址池只占用内存。因此 YAML 中的 fake-IP 参数仍须通过校验，连接时才会切换到 <code>redir-host</code>。</p>
 <ul>
   <li><strong>保存失败。</strong> 内置编辑器在写入前调用 mihomo 校验。先查看报错中提及的行或字段，再检查缩进、漏写的列表标记，以及规则和代理组引用的名称。</li>
   <li><strong>可以保存，节点却超时。</strong> 校验检查配置能否解析。连接后可在「代理」页对该节点测速，再到「日志」页查看同一时间的解析或连接错误，并核对节点地址、端口与凭据。</li>

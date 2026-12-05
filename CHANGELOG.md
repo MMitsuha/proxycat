@@ -29,7 +29,7 @@ ProxyCat 的所有重要变更都记录在本文件。格式参考 [Keep a Chang
 - 撤回为 OOM 后自动重连准备的 VPN 会话标记，扩展恢复原有的启动与停止流程。
 - MITM 的 JavaScript 规则最多允许三个脚本同时执行（此前为一个），并发请求下的响应改写更少被跳过；单个脚本的内存与执行时间上限不变。
 - README 与 MITM 文档补充 macOS 根证书信任步骤。MITM 网页和 Markdown 指南详解 JavaScript 函数写法、消息字段与日志排查，并提供可验证的请求路径改写、JSON 主题预览和 503 重试测试示例。README 和文档站提供可在原生编辑器中修改的单条 YouTube 二进制响应规则，说明已有域名范围的保留方式。完整 QX 示例在 TLS 拦截前排除 redirector 主机。
-- 在配置示例和文档中注明，iOS 与 macOS 的 VPN 扩展在启动或重载时都会将 `dns.enhanced-mode` 固定为 `redir-host`，即使 YAML 中填写了 `fake-ip`。
+- README 与文档站「mihomo 配置」列出 iOS 与 macOS 在启动或重载 VPN 配置时覆盖的字段、实际取值与生效条件，涵盖日志、DNS、配置状态、Geo 数据加载、Web 控制器、TUN 和路由，并说明导入校验与运行配置的差异。配置示例注明扩展使用 `redir-host`。
 - macOS 顶部菜单栏使用 ProxyCat 猫脸图标，VPN 连接后图标线条加粗。
 - Xcode 中使用同一个 `Pcat` scheme 构建 iOS 和 macOS 应用，使用 `Library` 运行两端的单元测试。`python3 build.py all` 会在重建内核后重新创建 Xcode 工程，清理旧的共享 scheme。
 - 添加节点页拆成「节点」与「连接参数」两段：节点名与加入分组在上，协议与选项在下，链接导入改为区块内的粘贴按钮。
