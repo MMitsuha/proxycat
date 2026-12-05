@@ -28,6 +28,16 @@ import Testing
         #expect(e.level == .info)
     }
 
+    @Test(arguments: ["", #","logLevel":99"#, #","logLevel":null"#])
+    func missingOrInvalidRecordingLevelDefaultsToWarning(_ levelField: String) throws {
+        let id = UUID()
+        let json = #"{"activeProfileID":"\#(id)","disableExternalController":false\#(levelField)}"#
+        let snapshot = try JSONDecoder().decode(RuntimeSettings.Snapshot.self, from: Data(json.utf8))
+        #expect(snapshot.logLevel == .warning)
+        #expect(snapshot.activeProfileID == id)
+        #expect(!snapshot.disableExternalController)
+    }
+
     @Test func rawLevelInitMapsKnownLevels() {
         #expect(LogEntry(rawLevel: 0, message: "x", timestampNs: 0).level == .debug)
         #expect(LogEntry(rawLevel: 1, message: "x", timestampNs: 0).level == .info)

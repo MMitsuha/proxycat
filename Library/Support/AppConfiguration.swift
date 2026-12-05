@@ -100,12 +100,7 @@ public enum AppConfiguration {
     /// path (gRPC Reload RPC).
     public static let runtimeSettingsDidChange = Notification.Name("io.proxycat.RuntimeSettings.didChange")
 
-    /// Posted by RuntimeSettings when only the log level changed.
-    /// Currently only feeds iCloud sync: log level is a host-side
-    /// display filter, so there is no IPC consumer — the running
-    /// extension never needs to be told. Kept distinct from
-    /// `runtimeSettingsDidChange` so the change does not falsely
-    /// trigger the heavyweight tunnel Reload path.
+    /// Posted after a recording-level change is persisted, so iCloud can sync it.
     public static let runtimeLogLevelDidChange = Notification.Name("io.proxycat.RuntimeSettings.logLevelDidChange")
 
     /// Posted by HostSettingsStore whenever the user changes a

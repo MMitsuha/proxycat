@@ -8,7 +8,8 @@
 # editor starts from a known-good configuration.
 
 mode: rule
-log-level: info
+# ProxyCat overrides this value with the level selected in Logs (default: warning).
+log-level: warning
 ipv6: true
 allow-lan: false
 mixed-port: 7890

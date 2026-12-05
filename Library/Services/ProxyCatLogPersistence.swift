@@ -1,13 +1,16 @@
 import Foundation
 
 public final class ProxyCatLogPersistence: @unchecked Sendable {
-    public static let shared = ProxyCatLogPersistence()
+    public static let shared = ProxyCatLogPersistence(minimumLevel: { LibmihomoBridge.recordingLogLevel })
 
     private let lock = NSLock()
+    private let minimumLevel: @Sendable () -> LogLevel
     private var current: PersistentLogFile?
     private var markerURL: URL?
 
-    private init() {}
+    init(minimumLevel: @escaping @Sendable () -> LogLevel) {
+        self.minimumLevel = minimumLevel
+    }
 
     @discardableResult
     public func start(directory: URL = FilePath.logsDirectory) throws -> String {
@@ -49,11 +52,20 @@ public final class ProxyCatLogPersistence: @unchecked Sendable {
         return file.url.path
     }
 
-    public func append(level: String, category: String, message: String) {
+    public func append(level: LogLevel, category: String, message: String) {
         lock.lock()
         let file = current
         lock.unlock()
-        file?.append(level: level, category: category, message: message)
+        guard let file, level.rawValue >= minimumLevel().rawValue else { return }
+        let label: String
+        switch level {
+        case .debug: label = "DEBUG"
+        case .info: label = "INFO"
+        case .warning: label = "WARN"
+        case .error: label = "ERROR"
+        case .silent: return
+        }
+        file.append(level: label, category: category, message: message)
     }
 
     public func stop() {

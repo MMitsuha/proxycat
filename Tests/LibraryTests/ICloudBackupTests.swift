@@ -56,7 +56,7 @@ import Testing
         let runtime = RuntimeSettings.Snapshot(
             activeProfileID: id,
             disableExternalController: true,
-            logLevel: 0
+            logLevel: .debug
         )
         let host = HostSettings(
             autoConnect: AutoConnectConfig(

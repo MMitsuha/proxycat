@@ -3,6 +3,9 @@ package libmihomo
 import (
 	"encoding/json"
 	"os"
+	"sync"
+
+	"github.com/metacubex/mihomo/log"
 )
 
 // RuntimeSettings mirrors the on-disk shape of the host app's
@@ -11,13 +14,8 @@ import (
 // Start / Reload, so changes propagate without anyone shuttling values
 // through the extension's IPC.
 //
-// Field tags must match Library/RuntimeSettings.swift's `Snapshot`. Add
+// Field tags must match Library/Stores/RuntimeSettings.swift's `Snapshot`. Add
 // fields here AND in the Swift type — the JSON is the contract.
-//
-// Note: the Swift Snapshot also carries a `logLevel` field, but it is a
-// host-side UI filter only. Go has no level filter for observable
-// subscribers, so the field is intentionally absent here; json.Unmarshal
-// ignores it.
 type RuntimeSettings struct {
 	// UUID string of the currently selected profile. Empty on a fresh
 	// install (no profile picked yet); Start returns a "no profile
@@ -28,15 +26,39 @@ type RuntimeSettings struct {
 	// missing / unreadable runtime_settings.json — starts with no
 	// browser-facing listener. Mirrors the Swift Snapshot default.
 	DisableExternalController bool `json:"disableExternalController"`
+	// Minimum severity for recorded events, using the App’s integer encoding.
+	LogLevel int `json:"logLevel"`
 }
 
 func defaultSettings() RuntimeSettings {
 	return RuntimeSettings{
 		DisableExternalController: true,
+		LogLevel:                  int(log.WARNING),
 	}
 }
 
 var settingsPath atomicString
+var refreshSettingsMu sync.Mutex
+
+func init() {
+	log.SetRecordingLevel(log.WARNING)
+}
+
+// GetRecordingLogLevel returns the app-selected minimum severity for Swift
+// and Go log writers in this process.
+func GetRecordingLogLevel() int {
+	return int(log.Level())
+}
+
+// Serialize reads and writes so a slower read of an older snapshot cannot
+// replace a newer threshold when a reload races a log-level refresh.
+func refreshRecordingLogLevel() RuntimeSettings {
+	refreshSettingsMu.Lock()
+	defer refreshSettingsMu.Unlock()
+	settings := loadSettings()
+	log.SetRecordingLevel(log.LogLevel(settings.LogLevel))
+	return settings
+}
 
 // SetRuntimeSettingsPath tells the Go core where the host app's
 // runtime_settings.json lives. Pass the App Group container path. Calling
@@ -44,6 +66,7 @@ var settingsPath atomicString
 // defaultSettings() and an empty active profile (Start fails fast).
 func SetRuntimeSettingsPath(path string) {
 	settingsPath.Store(path)
+	refreshRecordingLogLevel()
 }
 
 // loadSettings reads runtime_settings.json. A missing file or parse error
@@ -63,5 +86,8 @@ func loadSettings() RuntimeSettings {
 		return s
 	}
 	_ = json.Unmarshal(data, &s)
+	if s.LogLevel < int(log.DEBUG) || s.LogLevel > int(log.SILENT) {
+		s.LogLevel = int(log.WARNING)
+	}
 	return s
 }

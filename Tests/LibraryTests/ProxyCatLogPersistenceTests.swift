@@ -16,6 +16,29 @@ import Testing
         try? FileManager.default.removeItem(at: tempDir)
     }
 
+    @Test(arguments: [
+        (LogLevel.debug, ["DEBUG", "INFO", "WARN", "ERROR"]),
+        (.info, ["INFO", "WARN", "ERROR"]),
+        (.warning, ["WARN", "ERROR"]),
+        (.error, ["ERROR"]),
+        (.silent, [])
+    ])
+    func savesDiagnosticsAtOrAboveSelectedLevel(minimum: LogLevel, expected: [String]) throws {
+        let persistence = ProxyCatLogPersistence(minimumLevel: { minimum })
+        let path = try persistence.start(directory: tempDir)
+        for level in [LogLevel.debug, .info, .warning, .error] {
+            persistence.append(level: level, category: "PTP", message: "message")
+        }
+        persistence.stop()
+
+        let contents = try String(contentsOfFile: path, encoding: .utf8)
+        let lines = contents.split(separator: "\n").filter { $0.contains("[PTP]") }
+        #expect(lines.count == expected.count)
+        for (line, label) in zip(lines, expected) {
+            #expect(line.hasSuffix("[\(label)] [PTP] message"))
+        }
+    }
+
     @Test func writesProxyCatPrefixedUTF8SessionLog() throws {
         let date = Date(timeIntervalSince1970: 1_778_484_600)
         let file = try PersistentLogFile(

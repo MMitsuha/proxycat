@@ -68,7 +68,7 @@ struct ProfileTip: Sendable {
             message: "Use the pause button in Logs to freeze the live list while you read. Press it again to return to live updates."
         ),
         ProfileTip(
-            message: "To copy matching log lines, search or filter by level in Logs, then choose Copy All from the … menu."
+            message: "To copy matching log lines, search in Logs, then choose Copy All from the … menu."
         ),
         ProfileTip(
             message: "Open Statistics to compare daily uploads and downloads over the last 7, 14, or 30 days."

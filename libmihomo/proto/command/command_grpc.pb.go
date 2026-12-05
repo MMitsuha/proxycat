@@ -23,6 +23,7 @@ const (
 	Command_SubscribeLogs_FullMethodName     = "/proxycat.command.Command/SubscribeLogs"
 	Command_Reload_FullMethodName            = "/proxycat.command.Command/Reload"
 	Command_ControllerRequest_FullMethodName = "/proxycat.command.Command/ControllerRequest"
+	Command_RefreshLogLevel_FullMethodName   = "/proxycat.command.Command/RefreshLogLevel"
 )
 
 // CommandClient is the client API for Command service.
@@ -36,16 +37,10 @@ const (
 // Host-facing control traffic stays on this gRPC channel; when the
 // native UI needs mihomo's REST handlers, the extension proxies the
 // request internally to mihomo's private Unix-domain controller socket.
-//
-// Logs are unfiltered: mihomo's observable broadcasts every event
-// regardless of the runtime log filter (which only gates stdout in
-// mihomo's logrus shim — useless on iOS where stdout goes nowhere).
-// Filtering is therefore a pure host concern; the Logs tab applies
-// `selectedLevel` locally and there is no SetLogLevel RPC.
 type CommandClient interface {
 	// Streams a Status message every IntervalMs (default 1000).
 	SubscribeStatus(ctx context.Context, in *StatusRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[StatusMessage], error)
-	// Streams every log event produced by mihomo from subscription onward.
+	// Streams mihomo events at or above the app's recording level.
 	// The host is expected to keep this stream open ONLY while the Logs
 	// tab is visible and the app is active — see command_server.go for
 	// the bounded-buffer drain that protects mihomo's global logger from
@@ -65,6 +60,8 @@ type CommandClient interface {
 	// reusing mihomo's existing REST handlers for /proxies, /connections,
 	// /group/.../delay, etc.
 	ControllerRequest(ctx context.Context, in *ControllerRequestRequest, opts ...grpc.CallOption) (*ControllerRequestResponse, error)
+	// Applies the log level from runtime_settings.json to the live session.
+	RefreshLogLevel(ctx context.Context, in *RefreshLogLevelRequest, opts ...grpc.CallOption) (*RefreshLogLevelResponse, error)
 }
 
 type commandClient struct {
@@ -133,6 +130,16 @@ func (c *commandClient) ControllerRequest(ctx context.Context, in *ControllerReq
 	return out, nil
 }
 
+func (c *commandClient) RefreshLogLevel(ctx context.Context, in *RefreshLogLevelRequest, opts ...grpc.CallOption) (*RefreshLogLevelResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RefreshLogLevelResponse)
+	err := c.cc.Invoke(ctx, Command_RefreshLogLevel_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // CommandServer is the server API for Command service.
 // All implementations must embed UnimplementedCommandServer
 // for forward compatibility.
@@ -144,16 +151,10 @@ func (c *commandClient) ControllerRequest(ctx context.Context, in *ControllerReq
 // Host-facing control traffic stays on this gRPC channel; when the
 // native UI needs mihomo's REST handlers, the extension proxies the
 // request internally to mihomo's private Unix-domain controller socket.
-//
-// Logs are unfiltered: mihomo's observable broadcasts every event
-// regardless of the runtime log filter (which only gates stdout in
-// mihomo's logrus shim — useless on iOS where stdout goes nowhere).
-// Filtering is therefore a pure host concern; the Logs tab applies
-// `selectedLevel` locally and there is no SetLogLevel RPC.
 type CommandServer interface {
 	// Streams a Status message every IntervalMs (default 1000).
 	SubscribeStatus(*StatusRequest, grpc.ServerStreamingServer[StatusMessage]) error
-	// Streams every log event produced by mihomo from subscription onward.
+	// Streams mihomo events at or above the app's recording level.
 	// The host is expected to keep this stream open ONLY while the Logs
 	// tab is visible and the app is active — see command_server.go for
 	// the bounded-buffer drain that protects mihomo's global logger from
@@ -173,6 +174,8 @@ type CommandServer interface {
 	// reusing mihomo's existing REST handlers for /proxies, /connections,
 	// /group/.../delay, etc.
 	ControllerRequest(context.Context, *ControllerRequestRequest) (*ControllerRequestResponse, error)
+	// Applies the log level from runtime_settings.json to the live session.
+	RefreshLogLevel(context.Context, *RefreshLogLevelRequest) (*RefreshLogLevelResponse, error)
 	mustEmbedUnimplementedCommandServer()
 }
 
@@ -194,6 +197,9 @@ func (UnimplementedCommandServer) Reload(context.Context, *ReloadRequest) (*Relo
 }
 func (UnimplementedCommandServer) ControllerRequest(context.Context, *ControllerRequestRequest) (*ControllerRequestResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ControllerRequest not implemented")
+}
+func (UnimplementedCommandServer) RefreshLogLevel(context.Context, *RefreshLogLevelRequest) (*RefreshLogLevelResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RefreshLogLevel not implemented")
 }
 func (UnimplementedCommandServer) mustEmbedUnimplementedCommandServer() {}
 func (UnimplementedCommandServer) testEmbeddedByValue()                 {}
@@ -274,6 +280,24 @@ func _Command_ControllerRequest_Handler(srv interface{}, ctx context.Context, de
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Command_RefreshLogLevel_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RefreshLogLevelRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CommandServer).RefreshLogLevel(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Command_RefreshLogLevel_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CommandServer).RefreshLogLevel(ctx, req.(*RefreshLogLevelRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Command_ServiceDesc is the grpc.ServiceDesc for Command service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -288,6 +312,10 @@ var Command_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ControllerRequest",
 			Handler:    _Command_ControllerRequest_Handler,
+		},
+		{
+			MethodName: "RefreshLogLevel",
+			Handler:    _Command_RefreshLogLevel_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

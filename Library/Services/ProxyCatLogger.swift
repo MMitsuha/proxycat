@@ -12,21 +12,21 @@ public final class ProxyCatLogger: @unchecked Sendable {
 
     public func debug(_ message: String) {
         logger.debug("\(message, privacy: .public)")
-        ProxyCatLogPersistence.shared.append(level: "DEBUG", category: category, message: message)
+        ProxyCatLogPersistence.shared.append(level: .debug, category: category, message: message)
     }
 
     public func info(_ message: String) {
         logger.info("\(message, privacy: .public)")
-        ProxyCatLogPersistence.shared.append(level: "INFO", category: category, message: message)
+        ProxyCatLogPersistence.shared.append(level: .info, category: category, message: message)
     }
 
     public func warning(_ message: String) {
         logger.warning("\(message, privacy: .public)")
-        ProxyCatLogPersistence.shared.append(level: "WARN", category: category, message: message)
+        ProxyCatLogPersistence.shared.append(level: .warning, category: category, message: message)
     }
 
     public func error(_ message: String) {
         logger.error("\(message, privacy: .public)")
-        ProxyCatLogPersistence.shared.append(level: "ERROR", category: category, message: message)
+        ProxyCatLogPersistence.shared.append(level: .error, category: category, message: message)
     }
 }

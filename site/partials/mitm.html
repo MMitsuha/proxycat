@@ -72,7 +72,7 @@
 <ol>
   <li>打开活动配置的 YAML 编辑器。若尚无 <code>mitm</code>，可复制示例的整个 <code>mitm</code> 段。若已有该段，将 <code>enable</code> 设为 <code>true</code>，在原有端口中保留或加入 <code>443</code>。仅当 <code>mitm.domain</code> 已限定域名时才需补入 <code>youtubei.googleapis.com</code>。空列表或省略该字段已覆盖所有域名。</li>
   <li>合并到已有规则列表时，将示例中唯一的 <code>response-js-binary</code> 规则连同缩进的脚本复制到 <code>mitm.rules</code>，放在可能匹配同一 URL 的通用响应规则之前。保存配置并确认设备已信任本地根证书。</li>
-  <li>发起使用 TCP 的匹配请求，在「日志 → MITM 日志」中搜索 API 域名。也可将实时日志级别设为「信息」，搜索 <code>response-js-binary</code>。<code>applied changes</code> 表示当前 HTTP 消息已被修改，<code>completed without changes</code> 表示脚本执行后保留了原消息。</li>
+  <li>如需记录脚本执行消息，先在「日志」页将级别设为「信息」，再发起使用 TCP 的匹配请求。搜索 <code>response-js-binary</code> 可查看结果。<code>applied changes</code> 表示当前 HTTP 消息已被修改，<code>completed without changes</code> 表示脚本执行后保留了原消息。在「日志 → MITM 日志」中搜索 API 域名可查看本次改写的详情。</li>
 </ol>
 <p>脚本从 <code>response.request.headers</code> 读取客户端信息，并通过 <code>storage</code> 保存广告识别缓存。键和值都使用字符串，每个源码作用域最多 64 个键、合计 256 KiB。单次调用最多写入或删除 16 次。脚本正文、存储配额和 HTTP 正文各自计量。</p>
 

@@ -15,6 +15,7 @@
 # rule-set:youtube-mitm-hosts。空列表匹配所有域名；其他匹配 redirector 的
 # 域名项也会使它进入 MITM。
 mode: rule
+# ProxyCat 使用「日志」页所选的级别（默认 warning）覆盖此项。
 log-level: info
 ipv6: true
 allow-lan: false

@@ -11,17 +11,11 @@ option go_package = "github.com/proxycat/libmihomo/proto/command;command";
 // Host-facing control traffic stays on this gRPC channel; when the
 // native UI needs mihomo's REST handlers, the extension proxies the
 // request internally to mihomo's private Unix-domain controller socket.
-//
-// Logs are unfiltered: mihomo's observable broadcasts every event
-// regardless of the runtime log filter (which only gates stdout in
-// mihomo's logrus shim — useless on iOS where stdout goes nowhere).
-// Filtering is therefore a pure host concern; the Logs tab applies
-// `selectedLevel` locally and there is no SetLogLevel RPC.
 service Command {
   // Streams a Status message every IntervalMs (default 1000).
   rpc SubscribeStatus(StatusRequest) returns (stream StatusMessage);
 
-  // Streams every log event produced by mihomo from subscription onward.
+  // Streams mihomo events at or above the app's recording level.
   // The host is expected to keep this stream open ONLY while the Logs
   // tab is visible and the app is active — see command_server.go for
   // the bounded-buffer drain that protects mihomo's global logger from
@@ -43,6 +37,9 @@ service Command {
   // reusing mihomo's existing REST handlers for /proxies, /connections,
   // /group/.../delay, etc.
   rpc ControllerRequest(ControllerRequestRequest) returns (ControllerRequestResponse);
+
+  // Applies the log level from runtime_settings.json to the live session.
+  rpc RefreshLogLevel(RefreshLogLevelRequest) returns (RefreshLogLevelResponse);
 }
 
 message StatusRequest {
@@ -68,8 +65,7 @@ message StatusMessage {
 message LogRequest {}
 
 message LogMessage {
-  // Mihomo log level: 0=DEBUG 1=INFO 2=WARNING 3=ERROR. SILENT (=4) is
-  // a host-side display filter and never appears on the wire.
+  // Mihomo event severity: 0=DEBUG 1=INFO 2=WARNING 3=ERROR.
   int32 level = 1;
   string payload = 2;
   // Unix nanoseconds captured the moment mihomo emitted the event.
@@ -97,3 +93,7 @@ message ControllerRequestResponse {
   int32 status = 1;
   bytes body = 2;
 }
+
+message RefreshLogLevelRequest {}
+
+message RefreshLogLevelResponse {}

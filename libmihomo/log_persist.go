@@ -15,7 +15,7 @@ import (
 
 // Log persistence: every time the tunnel comes up the host app calls
 // StartLogFile, which subscribes to mihomo's log observable and copies
-// every event to a fresh timestamped file in the configured directory.
+// events at or above the recording level to a fresh file in the configured directory.
 // The host app then lists / displays / deletes these files from its UI.
 //
 // Subscribing here is independent of the gRPC SubscribeLogs in
@@ -64,7 +64,7 @@ func logTimeNow() time.Time {
 }
 
 // StartLogFile opens a new timestamped log file in the configured
-// directory and begins copying every mihomo log event into it. Returns
+// directory and begins copying mihomo events at the selected level or higher. Returns
 // the absolute path of the file. Idempotent: a second call while a
 // session is already active returns the existing path without rotating.
 //

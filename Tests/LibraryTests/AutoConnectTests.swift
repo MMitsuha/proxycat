@@ -311,11 +311,37 @@ import Testing
         var reloads = 0
     }
 
+    @Test func recordingLevelRefreshesOnConnectAndEditWithoutReloadingProfile() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let settings = RuntimeSettings(path: file.path)
+        let session = Session()
+        var received: [LogLevel] = []
+        let coordinator = SettingsChangeCoordinator(
+            center: NotificationCenter(), availability: { session.availability }, settings: settings,
+            refreshLogLevel: { received.append(RuntimeSettings(path: file.path).logLevel) },
+            reload: { session.reloads += 1 }
+        )
+        coordinator.start()
+        settings.logLevel = .debug
+        session.availability = .ready
+        for level in [LogLevel.debug, .silent] {
+            settings.logLevel = level
+            let deadline = ContinuousClock.now + .seconds(2)
+            while received.last != level, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            #expect(received.last == level)
+        }
+        #expect(session.reloads == 0)
+        withExtendedLifetime(coordinator) {}
+    }
+
     @Test func memoryRefusalDuringReconnectIsReportedWithoutRetry() async throws {
         let session = Session()
         session.availability = .ready
         let center = NotificationCenter()
-        let coordinator = SettingsChangeCoordinator(center: center, availability: { session.availability }) {
+        let coordinator = SettingsChangeCoordinator(center: center, availability: { session.availability }, refreshLogLevel: {}) {
             session.reloads += 1
             session.availability = .waitingForClient
             throw ReloadMemoryError()
@@ -339,7 +365,7 @@ import Testing
         let session = Session()
         let center = NotificationCenter()
         let coordinator = SettingsChangeCoordinator(center: center, availability: { session.availability },
-                                                   reload: { session.reloads += 1 })
+                                                   refreshLogLevel: {}, reload: { session.reloads += 1 })
         coordinator.start()
         center.post(name: ProfileStore.activeContentDidChange, object: nil)
         center.post(name: AppConfiguration.runtimeSettingsDidChange, object: nil)

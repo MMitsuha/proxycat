@@ -20,18 +20,13 @@ final class LogStreamData {
 @MainActor @Observable
 final class LogViewModel {
     var searchText: String = ""
-    /// Host-side display filter for the Logs tab. The mihomo extension
-    /// always streams every event; this picker decides what the user
-    /// sees. Mirrors `RuntimeSettings.shared.logLevel` so the choice
-    /// persists across launches (and rides iCloud sync), but no IPC
-    /// nudge is sent — the recompute pipeline applies the cutoff
-    /// locally before publishing to `stream.visible`.
+
+    /// The recording threshold also filters entries already in the live buffer.
     var selectedLevel: LogLevel {
-        didSet {
-            guard loaded, selectedLevel != oldValue else { return }
-            settings.logLevel = selectedLevel.rawValue
-        }
+        get { settings.logLevel }
+        set { settings.logLevel = newValue }
     }
+
     var isPaused: Bool {
         get { pausedSnapshot != nil }
         set { pausedSnapshot = newValue ? commandClient?.logs ?? [] : nil }
@@ -49,12 +44,6 @@ final class LogViewModel {
     @ObservationIgnored private let settings = RuntimeSettings.shared
     @ObservationIgnored private var pipelineTasks: [Task<Void, Never>] = []
     private var pausedSnapshot: [LogEntry]?
-    @ObservationIgnored private var loaded = false
-
-    init() {
-        self.selectedLevel = LogLevel(rawValue: RuntimeSettings.shared.logLevel) ?? .warning
-        self.loaded = true
-    }
 
     func bind(to environment: ExtensionEnvironment) {
         // onAppear can fire again when the user swipes back to the Logs
@@ -70,10 +59,6 @@ final class LogViewModel {
         // discards the buffer so a backgrounded host never holds a
         // gRPC log subscription against a suspended reader (which
         // would backpressure mihomo's global logger).
-        //
-        // For historical browsing the user goes to Saved Logs; the
-        // mihomo-*.log file already captures every event at every
-        // level, written by the Go side independently of this stream.
         client.enableLogBuffering()
 
         // While paused, only the snapshot and filters are observed. New log
@@ -99,30 +84,12 @@ final class LogViewModel {
                 self?.isConnected = connected
             }
         })
-
-        // RuntimeSettings → picker. If something else mutates the
-        // shared store (e.g. a future macOS companion app, or an
-        // import/export action), reflect it back into the UI. dropFirst
-        // skips the initial replay we already loaded in init().
-        let settings = self.settings
-        pipelineTasks.append(Task { @MainActor [weak self] in
-            for await raw in Observed.values({ settings.logLevel }).dropFirst() {
-                guard let self,
-                      let level = LogLevel(rawValue: raw),
-                      level != self.selectedLevel
-                else { continue }
-                self.selectedLevel = level
-            }
-        })
     }
 
     /// Called from `onDisappear`. Persists the search term, tears down
     /// the observation pipes, and asks CommandClient to drop the log
     /// gRPC subscription + clear its in-memory buffer. Each re-entry
-    /// to the Logs tab is therefore a fresh subscription — matching
-    /// "open connection to receive everything while page is visible"
-    /// and guaranteeing the extension never streams logs to a host
-    /// that has navigated away or backgrounded the app.
+    /// to the Logs tab starts a fresh subscription.
     ///
     /// Pause is reset on the way out too: the underlying `logs` buffer
     /// is cleared on disable, so a stale paused snapshot would show

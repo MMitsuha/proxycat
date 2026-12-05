@@ -2,20 +2,9 @@ import Foundation
 
 // MARK: - Settings change
 
-/// Observes the two notifications that should trigger a tunnel reload:
-/// active profile content changed, runtime settings changed. Errors
-/// from the reload bubble up via `onError`.
-///
-/// Dispatches to the extension's mihomo via the gRPC `CommandClient`
-/// rather than `NETunnelProviderSession.sendProviderMessage` — one
-/// channel for both streaming events and unary commands. The extension
-/// has no opinion of its own; runtime_settings.json is the source of
-/// truth, and the gRPC RPC is just a nudge to re-read it.
-///
-/// Log level is intentionally NOT handled here: it is a host-side
-/// display filter (the extension always emits every event), so a
-/// change to `RuntimeSettings.logLevel` reaches the Logs tab via the
-/// shared @Observable and never needs to cross IPC.
+/// Applies persisted settings to the running tunnel over its command socket.
+/// Profile or controller changes reload the configuration. Log level changes
+/// only refresh the recording threshold.
 @MainActor
 public final class SettingsChangeCoordinator {
     public var onError: ((String) -> Void)?
@@ -23,6 +12,8 @@ public final class SettingsChangeCoordinator {
     enum Availability { case stopped, waitingForClient, ready }
 
     private let availability: @MainActor @Sendable () -> Availability
+    private let settings: RuntimeSettings
+    private let refreshLogLevel: @MainActor () async throws -> Void
     private let reload: @MainActor () async throws -> Void
     private let center: NotificationCenter
     private var needsReload = false
@@ -44,11 +35,15 @@ public final class SettingsChangeCoordinator {
             case .connecting: return .waitingForClient
             case .connected: return .ready
             }
-        }, reload: { try await commandClient.reload() })
+        }, refreshLogLevel: { try await commandClient.refreshLogLevel() }, reload: { try await commandClient.reload() })
     }
 
     init(center: NotificationCenter, availability: @MainActor @Sendable @escaping () -> Availability,
+         settings: RuntimeSettings = .shared,
+         refreshLogLevel: @MainActor @escaping () async throws -> Void,
          reload: @MainActor @escaping () async throws -> Void) {
+        self.settings = settings
+        self.refreshLogLevel = refreshLogLevel
         self.center = center
         self.availability = availability
         self.reload = reload
@@ -72,6 +67,20 @@ public final class SettingsChangeCoordinator {
             for await _ in Observed.values(availability) {
                 guard !Task.isCancelled else { return }
                 await self?.applyPendingReload()
+            }
+        })
+        // Reading the saved level again on every connection also picks up changes
+        // made while the host or the command socket was unavailable.
+        tasks.append(Task { @MainActor [weak self, availability, settings, refreshLogLevel] in
+            let levels = Observed.values { availability() == .ready ? settings.logLevel : nil }
+            for await level in levels {
+                guard !Task.isCancelled else { return }
+                guard level != nil, availability() == .ready else { continue }
+                do {
+                    try await refreshLogLevel()
+                } catch {
+                    if availability() == .ready { self?.onError?(error.localizedDescription) }
+                }
             }
         })
     }

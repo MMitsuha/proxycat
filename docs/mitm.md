@@ -172,7 +172,7 @@ The YouTube example contains the native binary response rule for `browse`, `next
 1. Open the active profile’s YAML. If it has no `mitm` section, copy the example’s entire `mitm` block.
 2. If the section exists, enable it and include TCP port 443 alongside the current ports. Add `youtubei.googleapis.com` to an existing restricted domain list. An empty or omitted domain list already covers the host.
 3. When merging into an existing section, copy the example’s single `response-js-binary` rule, including the indented `script: |` contents, into `mitm.rules`. Place it before any broader response rule that matches those paths. Save the profile and check the local CA trust status.
-4. Open YouTube through the VPN and search **Logs → MITM Logs** for the API hostname. To see execution messages in the live log, choose the **Info** level and search for `response-js-binary`. The rule sees HTTPS over TCP. A client connection using QUIC over UDP bypasses MITM.
+4. To record execution messages, choose **Info** in **Logs** before opening YouTube through the VPN, then search for `response-js-binary`. In **Logs → MITM Logs**, search for the API hostname to inspect the matched rewrite. The rule sees HTTPS over TCP. A client connection using QUIC over UDP bypasses MITM.
 
 An optional Zhihu example contains 11 text-response rules for feeds, recommendations and client settings. Its `mitm.domain` lists the five Zhihu hosts used by those rules. [Zhihu rules](examples/zhihu-response.yaml)
 
@@ -264,7 +264,7 @@ Open **Logs → MITM Logs** to view the 100 most recent matched rewrites on this
 
 Each side shows up to 16 KiB of decoded text or 256 bytes in hexadecimal for binary bodies. Header-only and streaming messages can show an unread body because the logger uses bytes already read by the rewrite. Common credential headers and sensitive URL query parameters are masked. Body previews retain application data. During bursts, the writer keeps newer records if its queue fills.
 
-In **Logs**, search for `[MITM]` to see connection and rule events, or search for the action name, such as `response-js-binary`, to follow a script. The same events appear in the session’s saved `mihomo-*.log`. Script diagnostics identify the host and use fixed error descriptions.
+In **Logs**, select the minimum level you want to record before sending the request. ProxyCat uses this level for the live log and the session’s saved `mihomo-*.log`, overriding the profile’s `log-level` at runtime. The default is **Warning**. Search for `[MITM]` to see connection and rule events, or search for the action name, such as `response-js-binary`, to follow a script. Script diagnostics identify the host and use fixed error descriptions.
 
 | Level | Example text | What to check |
 |---|---|---|

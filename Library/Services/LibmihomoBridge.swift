@@ -180,13 +180,17 @@ public enum LibmihomoBridge {
         LibmihomoSetLogFileDir(path)
     }
 
+    static var recordingLogLevel: LogLevel {
+        LogLevel(rawValue: LibmihomoGetRecordingLogLevel()) ?? .warning
+    }
+
     public static func updateLogTimeZone() {
         let zone = TimeZone.current as NSTimeZone
         LibmihomoSetLogTimeZone(zone.name, zone.data, zone.secondsFromGMT)
     }
 
-    /// Open a fresh timestamped log file and start streaming every
-    /// mihomo log event into it. Returns the absolute path of the
+    /// Open a fresh timestamped log file and record mihomo events
+    /// at or above the selected level. Returns the absolute path of the
     /// resulting file. Idempotent — a second call returns the active
     /// session's path without rotating.
     @discardableResult

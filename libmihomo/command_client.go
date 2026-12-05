@@ -338,6 +338,20 @@ func (c *CommandClient) Reload() error {
 	return nil
 }
 
+// RefreshLogLevel applies the latest stored log level in the tunnel process.
+func (c *CommandClient) RefreshLogLevel() error {
+	cli := c.grpcClient()
+	if cli == nil {
+		return errors.New("command IPC is not connected")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := cli.RefreshLogLevel(ctx, &pb.RefreshLogLevelRequest{}); err != nil {
+		return errors.New(grpcMessage(err))
+	}
+	return nil
+}
+
 // IsReloadMemoryError identifies a reload refused by the running core.
 // gomobile preserves the Go error identity across the NSError bridge.
 func IsReloadMemoryError(err error) bool {

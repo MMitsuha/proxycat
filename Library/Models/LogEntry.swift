@@ -1,10 +1,8 @@
 import Foundation
 
-/// Log level enum used as both the on-wire identifier (Go's
-/// `mihomo/log.LogLevel`, 0=DEBUG…3=ERROR) and the host-side display
-/// filter cutoff (`silent` shows nothing). `silent` is a UI-only state;
-/// the extension never produces an event at that level.
-public enum LogLevel: Int, CaseIterable, Identifiable, Sendable {
+/// Shared wire values for mihomo events and the app's minimum recording
+/// level. A silent threshold suppresses every event.
+public enum LogLevel: Int, Codable, CaseIterable, Identifiable, Sendable {
     case debug = 0
     case info = 1
     case warning = 2

@@ -9,13 +9,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/metacubex/mihomo/log"
 	"github.com/metacubex/mihomo/tunnel"
 )
 
 // Runs in the isolated, live session in TestReloadRefusesBeforeApplyingCandidate.
 func checkWebReload(t *testing.T, available *int64, dir string) {
 	t.Helper()
-	const candidate = `{"payload":"rules: [\"MATCH,REJECT\"]\n"}`
+	const candidate = `{"payload":"log-level: debug\nrules: [\"MATCH,REJECT\"]\n"}`
 	check := func(body string, length int64, wantStatus int, wantMemoryErr bool) {
 		t.Helper()
 		status, err := reloadFromController(strings.NewReader(body), length, false)
@@ -42,6 +43,9 @@ func checkWebReload(t *testing.T, available *int64, dir string) {
 		t.Fatal("refused web reload displaced live rules")
 	}
 	check(candidate, int64(len(candidate)), http.StatusNoContent, false)
+	if got := log.Level(); got != log.WARNING {
+		t.Errorf("controller reload with debug config applied %s, want app default warning", got)
+	}
 	if rules := tunnel.Rules(); len(rules) != 1 || rules[0].Adapter() != "REJECT" {
 		t.Fatal("web reload did not apply the candidate after headroom recovered")
 	}

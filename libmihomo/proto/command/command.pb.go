@@ -201,8 +201,7 @@ func (*LogRequest) Descriptor() ([]byte, []int) {
 
 type LogMessage struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Mihomo log level: 0=DEBUG 1=INFO 2=WARNING 3=ERROR. SILENT (=4) is
-	// a host-side display filter and never appears on the wire.
+	// Mihomo event severity: 0=DEBUG 1=INFO 2=WARNING 3=ERROR.
 	Level   int32  `protobuf:"varint,1,opt,name=level,proto3" json:"level,omitempty"`
 	Payload string `protobuf:"bytes,2,opt,name=payload,proto3" json:"payload,omitempty"`
 	// Unix nanoseconds captured the moment mihomo emitted the event.
@@ -460,6 +459,78 @@ func (x *ControllerRequestResponse) GetBody() []byte {
 	return nil
 }
 
+type RefreshLogLevelRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RefreshLogLevelRequest) Reset() {
+	*x = RefreshLogLevelRequest{}
+	mi := &file_libmihomo_proto_command_command_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RefreshLogLevelRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RefreshLogLevelRequest) ProtoMessage() {}
+
+func (x *RefreshLogLevelRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_libmihomo_proto_command_command_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RefreshLogLevelRequest.ProtoReflect.Descriptor instead.
+func (*RefreshLogLevelRequest) Descriptor() ([]byte, []int) {
+	return file_libmihomo_proto_command_command_proto_rawDescGZIP(), []int{8}
+}
+
+type RefreshLogLevelResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RefreshLogLevelResponse) Reset() {
+	*x = RefreshLogLevelResponse{}
+	mi := &file_libmihomo_proto_command_command_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RefreshLogLevelResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RefreshLogLevelResponse) ProtoMessage() {}
+
+func (x *RefreshLogLevelResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_libmihomo_proto_command_command_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RefreshLogLevelResponse.ProtoReflect.Descriptor instead.
+func (*RefreshLogLevelResponse) Descriptor() ([]byte, []int) {
+	return file_libmihomo_proto_command_command_proto_rawDescGZIP(), []int{9}
+}
+
 var File_libmihomo_proto_command_command_proto protoreflect.FileDescriptor
 
 const file_libmihomo_proto_command_command_proto_rawDesc = "" +
@@ -493,12 +564,15 @@ const file_libmihomo_proto_command_command_proto_rawDesc = "" +
 	"\x04body\x18\x04 \x01(\fR\x04body\"G\n" +
 	"\x19ControllerRequestResponse\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\x05R\x06status\x12\x12\n" +
-	"\x04body\x18\x02 \x01(\fR\x04body2\xea\x02\n" +
+	"\x04body\x18\x02 \x01(\fR\x04body\"\x18\n" +
+	"\x16RefreshLogLevelRequest\"\x19\n" +
+	"\x17RefreshLogLevelResponse2\xd2\x03\n" +
 	"\aCommand\x12U\n" +
 	"\x0fSubscribeStatus\x12\x1f.proxycat.command.StatusRequest\x1a\x1f.proxycat.command.StatusMessage0\x01\x12M\n" +
 	"\rSubscribeLogs\x12\x1c.proxycat.command.LogRequest\x1a\x1c.proxycat.command.LogMessage0\x01\x12K\n" +
 	"\x06Reload\x12\x1f.proxycat.command.ReloadRequest\x1a .proxycat.command.ReloadResponse\x12l\n" +
-	"\x11ControllerRequest\x12*.proxycat.command.ControllerRequestRequest\x1a+.proxycat.command.ControllerRequestResponseB5Z3github.com/proxycat/libmihomo/proto/command;commandb\x06proto3"
+	"\x11ControllerRequest\x12*.proxycat.command.ControllerRequestRequest\x1a+.proxycat.command.ControllerRequestResponse\x12f\n" +
+	"\x0fRefreshLogLevel\x12(.proxycat.command.RefreshLogLevelRequest\x1a).proxycat.command.RefreshLogLevelResponseB5Z3github.com/proxycat/libmihomo/proto/command;commandb\x06proto3"
 
 var (
 	file_libmihomo_proto_command_command_proto_rawDescOnce sync.Once
@@ -512,7 +586,7 @@ func file_libmihomo_proto_command_command_proto_rawDescGZIP() []byte {
 	return file_libmihomo_proto_command_command_proto_rawDescData
 }
 
-var file_libmihomo_proto_command_command_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_libmihomo_proto_command_command_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_libmihomo_proto_command_command_proto_goTypes = []any{
 	(*StatusRequest)(nil),             // 0: proxycat.command.StatusRequest
 	(*StatusMessage)(nil),             // 1: proxycat.command.StatusMessage
@@ -522,18 +596,22 @@ var file_libmihomo_proto_command_command_proto_goTypes = []any{
 	(*ReloadResponse)(nil),            // 5: proxycat.command.ReloadResponse
 	(*ControllerRequestRequest)(nil),  // 6: proxycat.command.ControllerRequestRequest
 	(*ControllerRequestResponse)(nil), // 7: proxycat.command.ControllerRequestResponse
+	(*RefreshLogLevelRequest)(nil),    // 8: proxycat.command.RefreshLogLevelRequest
+	(*RefreshLogLevelResponse)(nil),   // 9: proxycat.command.RefreshLogLevelResponse
 }
 var file_libmihomo_proto_command_command_proto_depIdxs = []int32{
 	0, // 0: proxycat.command.Command.SubscribeStatus:input_type -> proxycat.command.StatusRequest
 	2, // 1: proxycat.command.Command.SubscribeLogs:input_type -> proxycat.command.LogRequest
 	4, // 2: proxycat.command.Command.Reload:input_type -> proxycat.command.ReloadRequest
 	6, // 3: proxycat.command.Command.ControllerRequest:input_type -> proxycat.command.ControllerRequestRequest
-	1, // 4: proxycat.command.Command.SubscribeStatus:output_type -> proxycat.command.StatusMessage
-	3, // 5: proxycat.command.Command.SubscribeLogs:output_type -> proxycat.command.LogMessage
-	5, // 6: proxycat.command.Command.Reload:output_type -> proxycat.command.ReloadResponse
-	7, // 7: proxycat.command.Command.ControllerRequest:output_type -> proxycat.command.ControllerRequestResponse
-	4, // [4:8] is the sub-list for method output_type
-	0, // [0:4] is the sub-list for method input_type
+	8, // 4: proxycat.command.Command.RefreshLogLevel:input_type -> proxycat.command.RefreshLogLevelRequest
+	1, // 5: proxycat.command.Command.SubscribeStatus:output_type -> proxycat.command.StatusMessage
+	3, // 6: proxycat.command.Command.SubscribeLogs:output_type -> proxycat.command.LogMessage
+	5, // 7: proxycat.command.Command.Reload:output_type -> proxycat.command.ReloadResponse
+	7, // 8: proxycat.command.Command.ControllerRequest:output_type -> proxycat.command.ControllerRequestResponse
+	9, // 9: proxycat.command.Command.RefreshLogLevel:output_type -> proxycat.command.RefreshLogLevelResponse
+	5, // [5:10] is the sub-list for method output_type
+	0, // [0:5] is the sub-list for method input_type
 	0, // [0:0] is the sub-list for extension type_name
 	0, // [0:0] is the sub-list for extension extendee
 	0, // [0:0] is the sub-list for field type_name
@@ -550,7 +628,7 @@ func file_libmihomo_proto_command_command_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_libmihomo_proto_command_command_proto_rawDesc), len(file_libmihomo_proto_command_command_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   8,
+			NumMessages:   10,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

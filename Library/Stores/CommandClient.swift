@@ -24,8 +24,7 @@ struct ReloadMemoryError: LocalizedError {
 /// `Log` stream — over a Unix-domain socket in the App Group container.
 /// Exposes the unary `reload` RPC the host calls when the user changes
 /// the active profile, edits the active YAML, or toggles a runtime
-/// setting. There is no `setLogLevel` RPC: mihomo's observable emits
-/// every event regardless of level, and the Logs tab filters locally.
+/// setting. Log level changes use a lightweight refresh command.
 ///
 /// The actual gRPC speaking is done in Go (`Libmihomo.CommandClient`),
 /// matching sing-box's libbox approach. Swift only implements a delegate
@@ -140,6 +139,11 @@ public final class CommandClient: ControllerTransport {
         } catch where LibmihomoIsReloadMemoryError(error as NSError) {
             throw ReloadMemoryError()
         }
+    }
+
+    func refreshLogLevel() async throws {
+        guard let client = goClient else { return }
+        try await Task.detached { try client.refreshLogLevel() }.value
     }
 
     /// Sends a native-controller REST request through the command IPC

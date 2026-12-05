@@ -182,10 +182,7 @@ func (s *commandServiceImpl) SubscribeStatus(req *pb.StatusRequest, stream pb.Co
 // If stream.Send blocked while also owning the observable subscription, a
 // full subscriber buffer would eventually block mihomo's global logger.
 //
-// Every event is forwarded — there is no server-side level filter.
-// mihomo's observable broadcasts every Debug/Info/Warning/Error
-// regardless of the runtime log level, and the host (LogView) applies
-// `selectedLevel` locally before display.
+// The embedded core emits events at or above the app’s recording level.
 func (s *commandServiceImpl) SubscribeLogs(_ *pb.LogRequest, stream pb.Command_SubscribeLogsServer) error {
 	sub := log.Subscribe()
 	defer log.UnSubscribe(sub)
@@ -290,6 +287,11 @@ func (s *commandServiceImpl) Reload(ctx context.Context, _ *pb.ReloadRequest) (*
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 	return &pb.ReloadResponse{}, nil
+}
+
+func (s *commandServiceImpl) RefreshLogLevel(_ context.Context, _ *pb.RefreshLogLevelRequest) (*pb.RefreshLogLevelResponse, error) {
+	refreshRecordingLogLevel()
+	return &pb.RefreshLogLevelResponse{}, nil
 }
 
 // ControllerRequest executes a mihomo REST-controller request on behalf

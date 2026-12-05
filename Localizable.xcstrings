@@ -1671,25 +1671,25 @@
         }
       }
     },
-    "Choose a log level to show messages." : {
+    "Choose a log level to start recording messages." : {
       "extractionState" : "manual",
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ログレベルを選択するとメッセージが表示されます。"
+            "value" : "ログレベルを選択すると記録が始まります。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Выберите уровень журнала для отображения сообщений."
+            "value" : "Выберите уровень журнала, чтобы начать запись сообщений."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "选择日志级别以显示消息。"
+            "value" : "选择日志级别以开始记录消息。"
           }
         }
       }
@@ -4104,29 +4104,6 @@
         }
       }
     },
-    "Filter Level" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "フィルターレベル"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Уровень фильтра"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "筛选级别"
-          }
-        }
-      }
-    },
     "Filter nodes by name" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -5328,29 +5305,6 @@
         }
       }
     },
-    "Log Level" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ログレベル"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Уровень журнала"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "日志级别"
-          }
-        }
-      }
-    },
     "Logs" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5762,6 +5716,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "MITM 端口 %@ 无效。"
+          }
+        }
+      }
+    },
+    "Minimum Recording Level" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "記録する最低ログレベル"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Минимальный уровень записи"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最低记录级别"
           }
         }
       }
@@ -10283,24 +10260,24 @@
         }
       }
     },
-    "To copy matching log lines, search or filter by level in Logs, then choose Copy All from the … menu." : {
+    "To copy matching log lines, search in Logs, then choose Copy All from the … menu." : {
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "該当するログ行をコピーするには、「ログ」で検索またはレベルで絞り込み、「…」メニューから「すべてコピー」を選びます。"
+            "value" : "該当するログ行をコピーするには、「ログ」で検索し、「…」メニューから「すべてコピー」を選びます。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Чтобы скопировать нужные строки, воспользуйтесь поиском или фильтром по уровню в разделе «Журналы», а затем выберите «Копировать все» в меню «…»."
+            "value" : "Чтобы скопировать нужные строки, воспользуйтесь поиском в разделе «Журналы», а затем выберите «Копировать все» в меню «…»."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "想复制符合条件的日志？在「日志」中搜索或按级别筛选，再从「…」菜单选择「全部复制」。"
+            "value" : "想复制符合条件的日志？在「日志」中搜索，再从「…」菜单选择「全部复制」。"
           }
         }
       }

@@ -51,3 +51,35 @@ func TestLoadSettingsHonorsExplicitlyEnabledWebController(t *testing.T) {
 		t.Fatalf("active profile id = %q", settings.ActiveProfileID)
 	}
 }
+
+func TestProfileLogLevelUsesRuntimeSetting(t *testing.T) {
+	resetSettingsPath(t)
+	path := filepath.Join(t.TempDir(), "settings.json")
+	for _, tt := range []struct {
+		snapshot string
+		want     int
+	}{
+		{`{}`, 2},
+		{`{"logLevel":0}`, 0},
+		{`{"logLevel":1}`, 1},
+		{`{"logLevel":2}`, 2},
+		{`{"logLevel":3}`, 3},
+		{`{"logLevel":4}`, 4},
+		{`{"logLevel":100}`, 2},
+		{`{"logLevel":-1}`, 2},
+	} {
+		t.Run(tt.snapshot, func(t *testing.T) {
+			if err := os.WriteFile(path, []byte(tt.snapshot), 0600); err != nil {
+				t.Fatal(err)
+			}
+			SetRuntimeSettingsPath(path)
+			cfg, err := prepareConfig([]byte("log-level: silent\n"), loadSettings())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := int(cfg.General.LogLevel); got != tt.want {
+				t.Errorf("effective profile level = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}

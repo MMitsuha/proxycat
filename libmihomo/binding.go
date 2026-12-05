@@ -284,7 +284,7 @@ func applyActiveConfig() error {
 	if coreReloadGuard != nil {
 		before = MemoryUsage()
 	}
-	settings := loadSettings()
+	settings := refreshRecordingLogLevel()
 	yaml, err := loadActiveYAML(settings)
 	if err != nil {
 		return err
@@ -332,18 +332,11 @@ func prepareConfig(yamlConfig []byte, settings RuntimeSettings) (*config.Config,
 	// The extension uses mapping mode. Selecting it here avoids constructing
 	// fake-IP pools and domain filters that would never serve a query.
 	raw.DNS.EnhancedMode = C.DNSMapping
+	raw.LogLevel = log.LogLevel(settings.LogLevel)
 	cfg, err := parseReloadCandidate(raw, len(yamlConfig))
 	if err != nil {
 		return nil, err
 	}
-
-	// Force the mihomo log filter to DEBUG so the observable broadcasts
-	// every event; the host's Logs tab is the one place a user-facing
-	// filter is applied (LogView.selectedLevel). YAML profile `log-level`
-	// is intentionally discarded so a profile import cannot silently
-	// suppress debug logs the user might be looking at.
-	log.SetLevel(log.DEBUG)
-	cfg.General.LogLevel = log.DEBUG
 
 	applyControllerPolicy(cfg, settings.DisableExternalController)
 	applyIOSDefaults(cfg)

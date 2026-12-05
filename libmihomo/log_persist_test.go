@@ -68,14 +68,14 @@ func TestSessionLogRecordsTimeZone(t *testing.T) {
 		t.Fatalf("filename should record the opening (+0545) offset: %s, %v", name, err)
 	}
 	SetLogTimeZone("Newfoundland Standard Time", nil, -(3*60*60 + 30*60))
-	log.Infoln("time zone change")
+	log.Warnln("time zone change")
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(data), " [INFO] time zone change") {
+		if strings.Contains(string(data), " [WARNING] time zone change") {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -95,7 +95,7 @@ func TestSessionLogRecordsTimeZone(t *testing.T) {
 	if want := "=== mihomo session started " + startedAt.Format(time.RFC3339) + " ==="; lines[0] != want {
 		t.Errorf("opening header = %q, want %q", lines[0], want)
 	}
-	stamp, _, _ := strings.Cut(lines[1], " [INFO] time zone change")
+	stamp, _, _ := strings.Cut(lines[1], " [WARNING] time zone change")
 	if _, err := time.Parse(time.RFC3339Nano, stamp); err != nil || !strings.HasSuffix(stamp, "-03:30") {
 		t.Errorf("event should record the updated (-03:30) offset: %q", stamp)
 	}

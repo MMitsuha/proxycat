@@ -98,7 +98,7 @@ private struct LogLevelMenu: View {
 
     var body: some View {
         Menu {
-            Picker("Filter Level", selection: $selectedLevel) {
+            Picker("Minimum Recording Level", selection: $selectedLevel) {
                 ForEach(LogLevel.allCases) { lvl in
                     Label(lvl.displayName, systemImage: lvl.symbolName)
                         .tag(lvl)
@@ -106,7 +106,7 @@ private struct LogLevelMenu: View {
             }
         } label: {
             Image(systemName: "line.3.horizontal.decrease.circle")
-                .accessibilityLabel("Log Level")
+                .accessibilityLabel("Minimum Recording Level")
                 .accessibilityValue(selectedLevel.displayName)
                 .accessibilityIdentifier("logs.level")
         }
@@ -183,7 +183,7 @@ private struct LogStreamList: View {
             ContentUnavailableView(
                 localizedTitle: "Silent",
                 systemImage: selectedLevel.symbolName,
-                localizedDescription: "Choose a log level to show messages."
+                localizedDescription: "Choose a log level to start recording messages."
             )
         } else if !query.isEmpty {
             ContentUnavailableView(

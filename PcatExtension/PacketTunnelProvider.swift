@@ -12,12 +12,8 @@ import WidgetKit
 /// core owns all runtime state (YAML, settings, controller config),
 /// and we only configure paths once and trigger lifecycle events. A
 /// setting toggled in the host UI propagates by writing
-/// runtime_settings.json (which Go re-reads) and a gRPC `Reload` RPC
-/// handled inside the embedded command server. Log level is the
-/// exception: it is a host-side display filter for the Logs tab, so
-/// no IPC ever carries it — mihomo here always emits every event,
-/// the host filters before display. This type owns no business logic
-/// of its own.
+/// runtime_settings.json and asking the command server to refresh the
+/// recording level or reload the active profile.
 final class PacketTunnelProvider: NEPacketTunnelProvider {
     private static let logger = ProxyCatLogger(subsystem: "io.proxycat.Pcat.PcatExtension", category: "PTP")
 
@@ -30,6 +26,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     // MARK: - Lifecycle
 
     override func startTunnel(options _: [String: NSObject]?) async throws {
+        LibmihomoBridge.setRuntimeSettingsPath(FilePath.runtimeSettingsFilePath)
         startProxyCatLogFile()
         do {
             try await startTunnelImpl()
@@ -230,11 +227,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         // toggleable loopback HTTP listener.
         LibmihomoBridge.setControllerSocketPath(FilePath.controllerSocketPath)
 
-        // Wire the on-disk shared state Go reads on every Reload:
-        // runtime_settings.json (active profile id, controller toggle,
-        // log level), the profiles directory, and the profile catalog
-        // JSON inside it.
-        LibmihomoBridge.setRuntimeSettingsPath(FilePath.runtimeSettingsFilePath)
+        // The runtime settings path is already in place for early startup logging.
         LibmihomoBridge.setProfilesDir(FilePath.profilesDirectory.path)
         LibmihomoBridge.setProfileIndexPath(FilePath.profileIndexFilePath)
 

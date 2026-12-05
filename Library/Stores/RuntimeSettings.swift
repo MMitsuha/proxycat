@@ -18,13 +18,8 @@ import Observation
 ///     path (gRPC Reload RPC) that re-reads runtime_settings.json and
 ///     rebuilds the config. Defaults to `true`: a fresh install binds
 ///     neither mihomo's loopback HTTP controller nor the bundled Web UI.
-///   * `logLevel` — host-side UI display filter for the Logs tab.
-///     Persisted so it survives launches and so iCloud sync can carry
-///     the user's choice between devices. mihomo's observable emits
-///     every event regardless, and the host filters locally; the Go
-///     core ignores this field on parse. Toggling posts
-///     `runtimeLogLevelDidChange` so iCloud sync can debounce-upload
-///     without falsely triggering a tunnel Reload.
+///   * `logLevel` — minimum severity for live and saved logs. The extension
+///     reads this setting at startup and refreshes it while connected.
 @MainActor @Observable
 public final class RuntimeSettings {
     public static let shared = RuntimeSettings()
@@ -61,14 +56,9 @@ public final class RuntimeSettings {
         }
     }
 
-    public var logLevel: Int {
+    public var logLevel: LogLevel {
         didSet {
             guard loaded, !isReplacing, logLevel != oldValue else { return }
-            // logLevel is a host-side display filter; the extension's
-            // mihomo always emits every event over the gRPC log stream
-            // and the Logs tab filters locally. There is no IPC nudge
-            // — the notification only feeds iCloud sync so the choice
-            // round-trips to other devices.
             guard persist() else {
                 isReplacing = true
                 logLevel = oldValue
@@ -78,7 +68,7 @@ public final class RuntimeSettings {
             NotificationCenter.default.post(
                 name: AppConfiguration.runtimeLogLevelDidChange,
                 object: nil,
-                userInfo: ["level": logLevel]
+                userInfo: ["level": logLevel.rawValue]
             )
         }
     }
@@ -155,7 +145,7 @@ public final class RuntimeSettings {
             NotificationCenter.default.post(
                 name: AppConfiguration.runtimeLogLevelDidChange,
                 object: nil,
-                userInfo: ["level": logLevel]
+                userInfo: ["level": logLevel.rawValue]
             )
         }
     }
@@ -163,7 +153,7 @@ public final class RuntimeSettings {
     public struct Snapshot: Codable, Equatable, Sendable {
         public var activeProfileID: UUID?
         public var disableExternalController: Bool
-        public var logLevel: Int
+        public var logLevel: LogLevel
 
         public static let defaults = Snapshot(
             activeProfileID: nil,
@@ -171,7 +161,16 @@ public final class RuntimeSettings {
             // on, mihomo binds neither 127.0.0.1:9090 nor the bundled
             // metacubexd Web UI. Mirrored by libmihomo/settings.go.
             disableExternalController: true,
-            logLevel: 2
+            logLevel: .warning
         )
+    }
+}
+
+extension RuntimeSettings.Snapshot {
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        activeProfileID = try values.decodeIfPresent(UUID.self, forKey: .activeProfileID)
+        disableExternalController = try values.decode(Bool.self, forKey: .disableExternalController)
+        logLevel = (try? values.decode(LogLevel.self, forKey: .logLevel)) ?? .warning
     }
 }

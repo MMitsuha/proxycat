@@ -1,10 +1,15 @@
 package libmihomo
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/metacubex/mihomo/log"
 )
 
 // Called with a running core whose pending profile exceeds the reload budget.
@@ -124,6 +129,96 @@ func TestCommandClientRejectsEmptySocketPath(t *testing.T) {
 	client := NewCommandClient(nil, nil)
 	if err := client.Connect(""); err == nil {
 		t.Fatal("Connect empty socket path succeeded")
+	}
+}
+
+func TestCommandClientRefreshesLogLevelWithoutReloadingProfile(t *testing.T) {
+	dir, err := os.MkdirTemp("/tmp", "pcmd-level-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	socket := filepath.Join(dir, "command.sock")
+	if err := StartCommandServer(socket); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(StopCommandServer)
+	client := NewCommandClient(nil, nil)
+	if err := client.Connect(socket); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(client.Close)
+
+	resetSettingsPath(t)
+	path := filepath.Join(dir, "settings.json")
+	SetRuntimeSettingsPath(path)
+	SetLogFileDir(dir)
+	t.Cleanup(func() {
+		StopLogFile()
+		SetLogFileDir("")
+	})
+	logPath, err := StartLogFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := make(chan stampedLogEvent, logStreamBuffer)
+	sub := log.Subscribe()
+	defer log.UnSubscribe(sub)
+	go drainLogSubscription(context.Background(), sub, events)
+
+	change := func(snapshot string, want log.LogLevel) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(snapshot), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := client.RefreshLogLevel(); err != nil {
+			t.Fatal(err)
+		}
+		if got := log.Level(); got != want {
+			t.Fatalf("core log level after RPC = %s, want %s", got, want)
+		}
+	}
+	log.Infoln("threshold-test hidden info")
+	log.Warnln("threshold-test visible warning")
+	change(`{"logLevel":4}`, log.SILENT)
+	log.Errorln("threshold-test hidden error")
+	change(`{"logLevel":0}`, log.DEBUG)
+	log.Debugln("threshold-test visible debug")
+
+	var seen []string
+	want := []string{"threshold-test visible warning", "threshold-test visible debug"}
+	timeout := time.After(2 * time.Second)
+	for !slices.Contains(seen, want[1]) {
+		select {
+		case event := <-events:
+			if strings.HasPrefix(event.event.Payload, "threshold-test") {
+				seen = append(seen, event.event.Payload)
+			}
+		case <-timeout:
+			t.Fatalf("timed out reading log stream: %v", seen)
+		}
+	}
+	if !slices.Equal(seen, want) {
+		t.Errorf("stream messages = %v, want %v", seen, want)
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		data, err := os.ReadFile(logPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		contents := string(data)
+		if strings.Contains(contents, want[1]) {
+			if !strings.Contains(contents, want[0]) || strings.Contains(contents, "threshold-test hidden") {
+				t.Errorf("unexpected recorded messages: %s", contents)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for session file: %s", contents)
+		}
+		time.Sleep(time.Millisecond)
 	}
 }
 

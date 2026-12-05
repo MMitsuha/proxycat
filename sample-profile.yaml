@@ -3,7 +3,8 @@
 # file-descriptor is filled in at runtime by the Network Extension.
 
 mode: rule
-log-level: info
+# ProxyCat overrides this value with the level selected in Logs (default: warning).
+log-level: warning
 ipv6: true
 allow-lan: false
 mixed-port: 7890
