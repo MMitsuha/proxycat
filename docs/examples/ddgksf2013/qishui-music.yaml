@@ -1,0 +1,143 @@
+# 汽水音乐净化 · ProxyCat MITM 改写（ddgksf2013 移植，JQ 表达式已按行为改写为 JS）
+#
+# 原配置：ddgksf2013/Rewrite · AdBlock/QiShuiMusicAds.conf（固定提交 dc3ea2c，V1.0.6，2025-09-26）
+# 作者：@ddgksf2013
+#
+# 映射说明：
+#   - hostname beta-luna.douyin.com、api.qishui.com → mitm.domain；
+#     tnc*-*.zijieapi.com 是 QX 通配写法，改用内联规则集里的 DOMAIN-REGEX。
+#     合并进已有配置时需要同时复制顶部的 rule-providers 块。
+#   - 多条规则的主机段是「任意主机 + /luna/… 路径」，实际只对进入 mitm.domain
+#     的主机生效（QX 同样由 hostname 决定拦截范围）。
+#   - url reject-200 → action: reject-200。
+#   - jsonjq-response-body → response-js：del(…) → delete、map(select(…)) → filter，
+#     加了存在性守卫：目标字段缺失时跳过改写、放行原响应。
+#
+# 用法：安装并完全信任 MITM 证书后合并本文件（rule-providers 与 mitm 两块）。
+# 上游提示：使用前请卸载汽水音乐，挂载脚本后重新安装使用。
+rule-providers:
+  qishui-mitm-hosts:
+    type: inline
+    behavior: classical
+    payload:
+      # QX hostname tnc*-*.zijieapi.com（放宽为 tnc 前缀的任意zijieapi子域）。
+      - 'DOMAIN-REGEX,^tnc[A-Za-z0-9.-]*\.zijieapi\.com$'
+
+mitm:
+  enable: true
+  domain:
+    - beta-luna.douyin.com
+    - api.qishui.com
+    - rule-set:qishui-mitm-hosts
+  ports: [443]
+  encrypted-sni-policy: skip
+  rules:
+    - url: '^https:\/\/[a-zA-Z0-9_-]+(\.[a-zA-Z0-9_-]+){1,3}\/luna\/media_ads'
+      action: reject-200
+      author: ddgksf2013
+      description: 汽水音乐_视频广告
+
+    - url: '^https:\/\/[a-zA-Z0-9_-]+(\.[a-zA-Z0-9_-]+){1,3}\/luna\/ads'
+      action: reject-200
+      author: ddgksf2013
+      description: 汽水音乐_通用广告
+
+    - url: '^https:\/\/[a-zA-Z0-9_-]+(\.[a-zA-Z0-9_-]+){1,3}\/location\/info'
+      action: reject-200
+      author: ddgksf2013
+      description: 汽水音乐_位置隐私
+
+    - url: '^https:\/\/[a-zA-Z0-9_-]+(\.[a-zA-Z0-9_-]+){1,3}\/luna\/commerce'
+      action: reject-200
+      author: ddgksf2013
+      description: 汽水音乐_广告弹窗
+
+    - url: '^https:\/\/[a-zA-Z0-9_-]+(\.[a-zA-Z0-9_-]+){1,3}\/luna\/hashtag\/recommend'
+      action: reject-200
+      author: ddgksf2013
+      description: 汽水音乐_TAGS推荐
+
+    - url: '^https:\/\/[a-zA-Z0-9_-]+(\.[a-zA-Z0-9_-]+){1,3}\/luna\/me\?'
+      action: response-js
+      author: ddgksf2013
+      description: 汽水音乐_我的页面推广（删除 reward_ad_banner）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (obj && "reward_ad_banner" in obj) {
+            delete obj.reward_ad_banner
+            response.body = JSON.stringify(obj)
+          }
+          return response
+        }
+
+    - url: '^https:\/\/[a-zA-Z0-9_-]+(\.[a-zA-Z0-9_-]+){1,3}\/luna\/card'
+      action: response-js
+      author: ddgksf2013
+      description: 汽水音乐_会员免费听整月VIEW（删除 preview_guide）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (obj && "preview_guide" in obj) {
+            delete obj.preview_guide
+            response.body = JSON.stringify(obj)
+          }
+          return response
+        }
+
+    - url: '^https:\/\/[a-zA-Z0-9_-]+(\.[a-zA-Z0-9_-]+){1,3}\/luna\/search-block'
+      action: response-js
+      author: ddgksf2013
+      description: 汽水音乐_热门搜索（删除 search_chart_block）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (obj && "search_chart_block" in obj) {
+            delete obj.search_chart_block
+            response.body = JSON.stringify(obj)
+          }
+          return response
+        }
+
+    - url: '^https:\/\/tnc.*zijieapi\.com\/get_domains'
+      action: reject-200
+      author: ddgksf2013
+      description: 汽水音乐_DNS处理（tnc get_domains）
+
+    - url: '^https:\/\/[a-zA-Z0-9_-]+(\.[a-zA-Z0-9_-]+){1,3}\/luna\/activities'
+      action: response-js
+      author: ddgksf2013
+      description: 汽水音乐_搜索界面活动（删除 activity_map）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (obj && "activity_map" in obj) {
+            delete obj.activity_map
+            response.body = JSON.stringify(obj)
+          }
+          return response
+        }
+
+    - url: '^https:\/\/[a-zA-Z0-9_-]+(\.[a-zA-Z0-9_-]+){1,3}\/luna\/feed\/song-tab'
+      action: response-js
+      author: ddgksf2013
+      description: 汽水音乐_音乐流推广（items 只保留 track）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (obj && Array.isArray(obj.items)) {
+            obj.items = obj.items.filter(function (x) { return x && x.type === "track" })
+            response.body = JSON.stringify(obj)
+          }
+          return response
+        }

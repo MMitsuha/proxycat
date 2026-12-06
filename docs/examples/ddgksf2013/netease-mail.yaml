@@ -1,0 +1,87 @@
+# 网易邮箱大师净化 · ProxyCat MITM 改写（ddgksf2013 移植，JQ 表达式已按行为改写为 JS）
+#
+# 原配置：ddgksf2013/Rewrite · AdBlock/NeteaseMailAds.conf（固定提交 dc3ea2c，V1.0.2，2025-05-25）
+# 作者：@ddgksf2013
+#
+# 映射说明：
+#   - hostname dashi.163.com、appconf.mail.163.com、mail.163.com → mitm.domain。
+#   - url reject-dict → action: reject-dict（返回空 JSON 对象 {}）；
+#     url reject-200 → action: reject-200（空的 200 响应）。
+#   - 两条 jsonjq-response-body → response-js：`del(.a, .b, …)` 按行为改写为
+#     逐个 delete，加了存在性守卫（目标字段缺失时跳过改写、放行原响应）。
+#     上游要求 QX Build ≥ 848（JQ 支持），ProxyCat 无此限制。
+#
+# 用法：安装并完全信任 MITM 证书后合并 mitm 块。
+mitm:
+  enable: true
+  domain:
+    - dashi.163.com
+    - appconf.mail.163.com
+    - mail.163.com
+  ports: [443]
+  encrypted-sni-policy: skip
+  rules:
+    - url: '^https?:\/\/dashi\.163\.com\/task-center-api\/fapi\/task'
+      action: reject-dict
+      author: ddgksf2013
+      description: 网易邮箱大师_任务推广
+
+    - url: '^https?:\/\/appconf\.mail\.163\.com\/mailmaster\/api\/page\/.*conf\.do'
+      action: response-js
+      author: ddgksf2013
+      description: 网易邮箱大师_我的页面简化（删除登录引导/运营位等六个键）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          const d = obj && obj.data
+          if (d && typeof d === "object") {
+            delete d.masterLoginGuideList
+            delete d.masterOperatorList
+            delete d.functionOperatorInfoList
+            delete d.memberOperator
+            delete d.activityTabInfoList
+            delete d.extList
+            response.body = JSON.stringify(obj)
+          }
+          return response
+        }
+
+    - url: '^https?:\/\/appconf\.mail\.163\.com\/mmad\/master\/get\.do'
+      action: reject-200
+      author: ddgksf2013
+      description: 网易邮箱大师_通用广告请求
+
+    - url: '^https?:\/\/appconf\.mail\.163\.com\/mailoperating\/mailmaster\/api\/operator\/get'
+      action: reject-dict
+      author: ddgksf2013
+      description: 网易邮箱大师_状态判断
+
+    - url: '^https?:\/\/appconf\.mail\.163\.com\/mailmaster\/getRegConfig\.do'
+      action: reject-dict
+      author: ddgksf2013
+      description: 网易邮箱大师_免费邮箱提醒
+
+    - url: '^https?:\/\/appconf\.mail\.163\.com\/mailmaster\/api\/config\/function\.do'
+      action: reject-dict
+      author: ddgksf2013
+      description: 网易邮箱大师_浮ICON推广
+
+    - url: '^https?:\/\/mail\.163\.com\/fgw\/mailsrv-webrobot\/.*user\/info'
+      action: response-js
+      author: ddgksf2013
+      description: 网易邮箱大师_Userinfo（删除助手与配额信息）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          const r = obj && obj.result
+          if (r && typeof r === "object") {
+            delete r.assistantInfo
+            delete r.quotaData
+            response.body = JSON.stringify(obj)
+          }
+          return response
+        }

@@ -1,0 +1,253 @@
+# 闲鱼（小黄鱼）净化 · ProxyCat MITM 改写（ddgksf2013 移植，JQ 表达式已按行为改写为 JS）
+#
+# 原配置：ddgksf2013/Rewrite · AdBlock/GoofishAds.conf（固定提交 dc3ea2c，V1.0.11，2025-09-06）
+# 原脚本：ddgksf2013/Scripts · amdc.js（SHA-256 前缀 8217f2150f8d12ae）
+# 作者：@ddgksf2013
+#
+# 映射说明：
+#   - hostname acs.m.goofish.com、g-acs.m.goofish.com → mitm.domain。
+#   - url reject-200 → action: reject-200。
+#   - jsonjq-response-body → response-js：JQ 表达式按其行为逐条改写为等价的
+#     JS（map(select(…)) → filter、del(…) → delete、赋值 → 赋值），并加了存在性
+#     守卫：目标字段缺失时跳过改写、放行原响应（上游 JQ 在 null 上报错时行为
+#     同样是放行）。
+#   - amdc 规则的 URL 匹配任意 HTTP 主机的 /amdc/mobileDispatch 路径，实际只对
+#     进入 mitm.domain 的主机生效；上游 hostname 未列出 amdc 主机（QX 主配置
+#     通常已覆盖），这里显式加入 amdc.m.taobao.com，故 ports 含 80。
+#   - 原配置里还有一行连接级规则 `host-suffix,iyes.youku.com,reject`：它不属于
+#     重写，请在配置的 rules 段添加 `HOST-SUFFIX,iyes.youku.com,REJECT`。
+#   - 规则顺序与上游一致：search.shade、item.search.activate、search.discover 等
+#     专属规则排在通用的 idlemtopsearch.search 之前，每阶段首条命中即生效。
+#
+# 用法：安装并完全信任 MITM 证书后合并 mitm 块。上游提示：使用前请卸载闲鱼，
+# 挂载脚本后重新安装使用。
+mitm:
+  enable: true
+  domain:
+    - acs.m.goofish.com
+    - g-acs.m.goofish.com
+    - amdc.m.taobao.com
+  ports: [80, 443]
+  encrypted-sni-policy: skip
+  rules:
+    - url: '^https?:\/\/(g-)?acs\.m\.goofish\.com\/gw\/mtop.*splash\.ads'
+      action: reject-200
+      author: ddgksf2013
+      description: 闲鱼_开屏广告
+
+    - url: '^https?:\/\/(g-)?acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idle\.user\.strategy\.list'
+      action: response-js
+      author: ddgksf2013
+      description: 闲鱼_首页右下角悬浮球（策略列表置空）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (obj && obj.data) {
+            obj.data.strategies = [{}]
+            response.body = JSON.stringify(obj)
+          }
+          return response
+        }
+
+    - url: '^https?:\/\/(g-)?acs\.m\.goofish\.com\/gw\/mtop\.idle\.ad\.expose'
+      action: reject-200
+      author: ddgksf2013
+      description: 闲鱼_开屏通用广告
+
+    - url: '^https?:\/\/(g-)?acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idlehome\.home\.circle\.list'
+      action: response-js
+      author: ddgksf2013
+      description: 闲鱼_首页顶部Tab（去掉「帮卖」入口）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          const d = obj && obj.data
+          if (d && Array.isArray(d.circleList)) {
+            d.circleList = d.circleList.filter(function (x) {
+              return !x || x.bizCode !== "saveMoney"
+            })
+            response.body = JSON.stringify(obj)
+          }
+          return response
+        }
+
+    - url: '^https?:\/\/(g-)?acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idlehome\.home\.nextfresh'
+      action: response-js
+      author: ddgksf2013
+      description: 闲鱼_首页信息流（只保留商品卡）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          const d = obj && obj.data
+          if (!d) return response
+          if (Array.isArray(d.homeTopList) && d.homeTopList.length > 0) d.homeTopList = [d.homeTopList[0]]
+          if (Array.isArray(d.sections)) {
+            d.sections = d.sections.filter(function (x) {
+              return x?.data?.bizType === "item"
+            })
+          }
+          response.body = JSON.stringify(obj)
+          return response
+        }
+
+    - url: '^https?:\/\/(g-)?acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idlemtopsearch\.search\.shade'
+      action: response-js
+      author: ddgksf2013
+      description: 闲鱼_搜索填词（置空）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (obj && obj.data) {
+            obj.data.singleShadeWords = [{}]
+            response.body = JSON.stringify(obj)
+          }
+          return response
+        }
+
+    - url: '^https?:\/\/(g-)?acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idlemtopsearch\.item\.search\.activate'
+      action: response-js
+      author: ddgksf2013
+      description: 闲鱼_猜你可能找（置空）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (obj && obj.data) {
+            obj.data.cardList = [{}]
+            response.body = JSON.stringify(obj)
+          }
+          return response
+        }
+
+    - url: '^https?:\/\/(g-)?acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idlemtopsearch\.search\.discover'
+      action: response-js
+      author: ddgksf2013
+      description: 闲鱼_搜索发现（删除 resultList）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (obj && obj.data) {
+            delete obj.data.resultList
+            response.body = JSON.stringify(obj)
+          }
+          return response
+        }
+
+    - url: '^https?:\/\/(g-)?acs\.m\.goofish\.com\/gw\/mtop\.idle\.user\.page\.my\.adapter'
+      action: response-js
+      author: ddgksf2013
+      description: 闲鱼_我的页面（只保留 head/user/trade 区块）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          const d = obj && obj.data
+          if (!d) return response
+          d.ability = []
+          const container = d.container
+          if (container && Array.isArray(container.sections)) {
+            container.sections = container.sections.filter(function (x) {
+              return x && typeof x.sectionBizCode === "string" && /head|user|trade/.test(x.sectionBizCode)
+            })
+          }
+          response.body = JSON.stringify(obj)
+          return response
+        }
+
+    - url: '^https?:\/\/(g-)?acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idle\.item\.buy\.feeds'
+      action: response-js
+      author: ddgksf2013
+      description: 闲鱼_我的页面信息流（删除 sections）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (obj && obj.data) {
+            delete obj.data.sections
+            response.body = JSON.stringify(obj)
+          }
+          return response
+        }
+
+    - url: '^https?:\/\/(g-)?acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idle\.local\.home'
+      action: response-js
+      author: ddgksf2013
+      description: 闲鱼_本地信息流（只保留商品卡）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          const d = obj && obj.data
+          if (d && Array.isArray(d.sections)) {
+            d.sections = d.sections.filter(function (x) {
+              return x?.data?.bizType === "item"
+            })
+            response.body = JSON.stringify(obj)
+          }
+          return response
+        }
+
+    - url: '^https?:\/\/(g-)?acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idlemtopsearch\.search'
+      action: response-js
+      author: ddgksf2013
+      description: 闲鱼_搜索结果信息流（只保留商品卡）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          const d = obj && obj.data
+          if (d && Array.isArray(d.resultList)) {
+            d.resultList = d.resultList.filter(function (x) {
+              return x?.data?.item?.main?.clickParam?.args?.biz_type === "item"
+            })
+            response.body = JSON.stringify(obj)
+          }
+          return response
+        }
+
+    - url: '^https?:\/\/(g-)?acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idle\.item\.recommend'
+      action: response-js
+      author: ddgksf2013
+      description: 闲鱼_商品底部推荐（去掉阿里妈妈广告卡）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          const d = obj && obj.data
+          if (d && Array.isArray(d.cardList)) {
+            d.cardList = d.cardList.filter(function (x) {
+              return !(x?.cardData?.bizType === "mamaAD")
+            })
+            response.body = JSON.stringify(obj)
+          }
+          return response
+        }
+
+    - url: '^http:\/\/[a-zA-Z0-9_-]+(\.[a-zA-Z0-9_-]+){1,4}(:\d+)?\/amdc\/mobileDispatch'
+      action: response-js
+      author: ddgksf2013
+      description: 闲鱼_amdc处理（amdc.js 原样移植）
+      script: |
+        function rewrite(response) {
+          const ua = ((response.request && response.request.headers["User-Agent"]) || [""])[0]
+          if (/(AMap|Cainiao|%E9%97%B2%E9%B1%BC|%E9%A3%9E%E7%8C%AA%E6%97%85%E8%A1%8C|%E5%96%B5%E8%A1%97|%E5%A4%A9%E7%8C%AB|Alibaba|MovieApp|Hema4iPhone|Moon|DMPortal)/.test(ua)) {
+            response.body = "ddgksf2013"
+          }
+          return response
+        }

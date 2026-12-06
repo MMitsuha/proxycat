@@ -1,0 +1,96 @@
+# 微信阅读精简 · ProxyCat MITM 改写（Maasea/sgmodule 模块，ddgksf2013 索引收录）
+#
+# 原配置：Maasea/sgmodule · WeRead.sgmodule（master，2026-12-06 取得）
+# 原脚本：Maasea/sgmodule · Script/WeRead/weread.js（SHA-256 前缀 6431690b99d30635）
+# 作者：Maasea
+#
+# 映射说明：
+#   - [Script] 的 http-response pattern → mitm 规则的 url 正则（加 ^ 锚定）；
+#     [MITM] hostname i.weread.qq.com → mitm.domain。
+#   - script-path → response-js + 内联脚本；脚本按 response.url 分支，与上游一致。
+#   - 上游脚本中 discoverfeed/new、discoverfeed/get 两个分支不在模块 pattern 覆盖
+#     范围内（不可达），未移植；其余七个分支逐条对应。
+#   - 解析失败时放行原响应（上游抛错时 QX 同样放行）。
+#
+# 用法：安装并完全信任 MITM 证书后合并 mitm 块。上游测试环境：关闭微信阅读通知、
+# 禁止微信阅读获取微信好友权限。功能：去除底部小红点、阅读页小圈子提示、
+# 评论/分享等数字。
+mitm:
+  enable: true
+  domain:
+    - i.weread.qq.com
+  ports: [443]
+  encrypted-sni-policy: skip
+  rules:
+    - url: '^https:\/\/i\.weread\.qq\.com\/(book\/(reading[sS]tat|chapterReview)|user\/profile|groups\/readerEntrance|review\/list|mobileSync)'
+      action: response-js
+      author: Maasea
+      description: 微信阅读精简（weread.js 分支移植）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          const url = response.url || ""
+          let resp = null
+          if (url.indexOf("book/readingstat") !== -1) {
+            resp = {
+              friendFinishReadingCount: 0,
+              markedStatus: 1,
+              friendReadingCount: 0,
+              friendNotFollowingCount: 0,
+              readingUsers: [],
+              recommendUsers: [],
+              isReading: 0,
+              readingCount: 0,
+              finishReadingCount: 0,
+              todayReadingCount: 0
+            }
+          } else if (url.indexOf("book/readingStat") !== -1) {
+            resp = {
+              friendFinishReadingCount: 0,
+              mixReadingUsers: [],
+              friendReadingCount: 0,
+              friendNotFollowingCount: 0,
+              recommendUsers: [],
+              isReading: 0,
+              readingCount: 0,
+              finishReadingCount: 0,
+              todayReadingCount: 0
+            }
+          } else if (url.indexOf("book/chapterReview") !== -1) {
+            resp = { synckey: 0, shareCount: 0 }
+          } else if (url.indexOf("groups/readerEntrance") !== -1) {
+            resp = { synckey: parseInt(new Date().getTime() / 1000), hasGroup: 0 }
+          } else if (url.indexOf("review/list") !== -1) {
+            resp = {
+              refUsers: [],
+              hasMore: 0,
+              totalCount: 0,
+              removed: [],
+              columns: [],
+              atUsers: [],
+              reviews: []
+            }
+          } else if (url.indexOf("user/profile") !== -1) {
+            try { resp = JSON.parse(response.body) } catch (e) { return response }
+            if (resp) {
+              resp.showMedal = 0
+              resp.showReview = 0
+              resp.canExchangeDay = 0
+              resp.exchangeMsg = ""
+            }
+          } else if (url.indexOf("mobileSync") !== -1) {
+            try { resp = JSON.parse(response.body) } catch (e) { return response }
+            if (resp) {
+              resp.discover = false
+              resp.discoverFeed = 0
+              resp.browseUpdate = 0
+              resp.notifCount = 0
+              resp.storyfeed = 0
+              resp.storyfeedUpdated = 0
+              resp.readingExchange = 0
+              resp.friendReviewUpdate = 0
+            }
+          }
+          if (resp) response.body = JSON.stringify(resp)
+          return response
+        }

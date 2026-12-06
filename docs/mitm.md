@@ -213,6 +213,8 @@ The YouTube example contains the native binary response rule for `browse`, `next
 
 An optional Zhihu example contains 11 text-response rules for feeds, recommendations and client settings. Its `mitm.domain` lists the five Zhihu hosts used by those rules. [Zhihu rules](examples/zhihu-response.yaml)
 
+Ported examples for 24 Quantumult X ad-blocking and enhancement configs from the ddgksf2013 collection (WeChat applets, Ximalaya, Keep, Cainiao, Qidian, Pipixia, SMZDM, WeRead, Goofish, TaoPiaoPiao, Bing, Caiyun Weather, and more, plus Google pagination, Bilibili subtitle conversion, VVebo, Safari search shortcuts and YouTube subtitle translation) live under [examples/ddgksf2013](examples/ddgksf2013/). Each file is a merge-ready `mitm` block whose header cites the pinned upstream source and explains the rule mapping; see [the portability notes](ddgksf2013-portability.md) for the full entry-by-entry assessment.
+
 ### Example 1 · Preview a JSON setting across both phases
 
 Use a test host you control in place of `probe.example.test`. Its `GET /settings` endpoint should return status 200, `Content-Type: application/json` and the body `{"theme":"light","language":"zh"}`. Use the certificate setup above and merge this block into the active test profile. Replace the hostname in the domain filter, both URL patterns and the test command. In the patterns, escape each dot in the hostname with a backslash.

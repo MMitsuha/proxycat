@@ -1,0 +1,72 @@
+# 皮皮虾净化及去水印 · ProxyCat MITM 改写（ddgksf2013 移植）
+#
+# 原配置/脚本：gist ddgksf2013 · pipixia.adblock.js（SHA-256 前缀 299d72d3c7c7ff7f，2023-05-25）
+# 作者：@Liquor030、@ddgksf2013
+#
+# 映射说明：
+#   - hostname *.pipix.com → +.pipix.com。
+#   - script-response-body → response-js + 内联脚本。上游先把 15 位以上的 id 加引号
+#     并加 "str" 标记（避免 JSON.parse 的数字精度丢失），改写完成后再还原为数字，
+#     这一手法按原样保留；随后的字符串替换（can_download、tplv-ppx-logo 水印）
+#     与上游逐条一致。
+#   - 广告项移除沿用上游在 forEach 遍历中 splice 的写法（含其跳位行为）。
+#   - 加了存在性守卫：目标字段缺失时放行原响应，而不是让整次改写失败
+#     （上游脚本抛错时 QX 同样放行原响应）。
+#   - 上游注释里另有一条 `app_name=super&…aid=\d+ url 307 app_name=super_pro&$1aid=1412`，
+#     依赖 QX 按应用名匹配重写；ProxyCat 的 MITM 规则只按 URL 匹配，无法移植。
+#     如需去开屏广告，可抓包后自行补充对应 URL 的 reject 规则。
+#
+# 用法：安装并完全信任 MITM 证书后合并 mitm 块。上游提示：使用前请卸载皮皮虾，
+# 挂载脚本后重新安装使用。
+mitm:
+  enable: true
+  domain:
+    - +.pipix.com
+  ports: [443]
+  encrypted-sni-policy: skip
+  rules:
+    - url: '^https?:\/\/.*\.pipix\.com\/bds\/(feed\/stream|comment\/cell_reply|cell\/cell_comment|cell\/detail|ward\/list|user\/favorite|user\/cell_coment|user\/cell_userfeed|user\/publish_list)'
+      action: response-js
+      author: Liquor030 / ddgksf2013
+      description: 皮皮虾去广告、视频去水印、允许下载（pipixia.adblock.js 移植）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let body = response.body.replace(/id":([0-9]{15,})/g, 'id":"$1str"')
+          let parsed
+          try { parsed = JSON.parse(body) } catch (e) { return response }
+          if (!parsed || typeof parsed !== "object") return response
+          const d = parsed.data
+          const target = (d && d.data) || (d && d.replies) || (d && d.cell_comments)
+          const swap = function (o) {
+            if (!o || typeof o !== "object") return
+            if (o.item && o.item.video && o.item.video.video_download && o.item.origin_video_download) {
+              o.item.video.video_download.url_list = o.item.origin_video_download.url_list
+            }
+            if (o.item && Array.isArray(o.item.comments)) {
+              o.item.comments.forEach(function (c) {
+                if (c && c.video && c.video_download) c.video_download.url_list = c.video.url_list
+              })
+            }
+            if (o.comment_info && o.comment_info.video && o.comment_info.video_download) {
+              o.comment_info.video_download.url_list = o.comment_info.video.url_list
+            }
+          }
+          if (Array.isArray(target)) {
+            target.forEach(function (o, i) {
+              if (o && o.ad_info != null) { target.splice(i, 1); return }
+              swap(o)
+            })
+          } else if (target && typeof target === "object") {
+            swap(target)
+          } else {
+            return response
+          }
+          body = JSON.stringify(parsed)
+          body = body.replace(/id\":\"([0-9]{15,})str\"/g, 'id":$1')
+          body = body.replace(/\"can_download\":false/g, '"can_download":true')
+          body = body.replace(/tplv-ppx-logo\.image/g, "0x0.gif")
+          body = body.replace(/tplv-ppx-logo/g, "0x0")
+          response.body = body
+          return response
+        }

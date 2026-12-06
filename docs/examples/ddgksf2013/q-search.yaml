@@ -1,0 +1,523 @@
+# Safari 超级搜索 V2.0 · ProxyCat MITM 改写（ddgksf2013 移植）
+#
+# 原配置：ddgksf2013/Rewrite · Html/Q-Search.conf（固定提交 dc3ea2c，2025-02-05）
+# 作者：ddgksf2013（墨鱼手记）
+#
+# 映射说明：
+#   - hostname duckduckgo.com → mitm.domain；全部规则为 url 302 → action: '302'，
+#     目标里的 $1 引用 URL 正则的捕获组，ProxyCat 同样支持。
+#   - 正则按上游原样保留（QX 与 ProxyCat 同为 .NET 风格正则，回溯行为一致）。
+#   - 指令规则在前、「无指令默认 Google」兜底在后：每个阶段按顺序采用首条命中
+#     的规则，顺序与上游文件一致。上游按功能分组（翻译、社区、购物、视频、
+#     苹果商店切换、搜索），本文件保持同一顺序，分组说明见各条 description。
+#   - 京东/淘宝指令跳转到自定义 scheme（openapp.jdmobile://、taobao://），
+#     302 的 Location 原样下发，由系统交给对应 App。
+#   - 原生 MITM 编辑器不接受 rules 列表内的注释行，故分组信息并入 description。
+#
+# 用法：先把 Safari 的默认搜索引擎设为 DuckDuckGo（上游说明），安装并完全信任
+# MITM 证书后合并 mitm 块。在地址栏输入「指令+空格+关键词」或「关键词+空格+指令」搜索。
+mitm:
+  enable: true
+  domain:
+    - duckduckgo.com
+  ports: [443]
+  encrypted-sni-policy: skip
+  rules:
+    - url: '^https:\/\/duckduckgo.com\/\?q=yd\+([^&]+).+'
+      action: '302'
+      new: 'http://dict.youdao.com/search?q=$1'
+      description: '翻译·yd (有道词典)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^+]+)\+yd.+'
+      action: '302'
+      new: 'http://dict.youdao.com/search?q=$1'
+      description: '翻译·yd (有道词典)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=trc\+([^&]+).+'
+      action: '302'
+      new: 'https://translate.google.com/#view=home&op=translate&sl=auto&tl=zh-CN&text=$1'
+      description: '翻译·trc (Google 译至中)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^+]+)\+trc.+'
+      action: '302'
+      new: 'https://translate.google.com/#view=home&op=translate&sl=auto&tl=zh-CN&text=$1'
+      description: '翻译·trc (Google 译至中)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=tre\+([^&]+).+'
+      action: '302'
+      new: 'https://translate.google.com/#view=home&op=translate&sl=auto&tl=en&text=$1'
+      description: '翻译·tre (Google 译至英)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^+]+)\+tre.+'
+      action: '302'
+      new: 'https://translate.google.com/#view=home&op=translate&sl=auto&tl=en&text=$1'
+      description: '翻译·tre (Google 译至英)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=trj\+([^&]+).+'
+      action: '302'
+      new: 'https://translate.google.com/#view=home&op=translate&sl=auto&tl=ja&text=$1'
+      description: '翻译·trj (Google 译至日)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^+]+)\+trj.+'
+      action: '302'
+      new: 'https://translate.google.com/#view=home&op=translate&sl=auto&tl=ja&text=$1'
+      description: '翻译·trj (Google 译至日)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=tt\+([^&]+).+'
+      action: '302'
+      new: 'https://so.toutiao.com/search?keyword=$1'
+      description: '社区·tt (头条)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^+]+)\+tt.+'
+      action: '302'
+      new: 'https://so.toutiao.com/search?keyword=$1'
+      description: '社区·tt (头条)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=db\+([^&]+).+'
+      action: '302'
+      new: 'https://m.douban.com/search?query=$1'
+      description: '社区·db (豆瓣)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^+]+)\+db.+'
+      action: '302'
+      new: 'https://m.douban.com/search?query=$1'
+      description: '社区·db (豆瓣)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=zh\+([^&]+).+'
+      action: '302'
+      new: 'http://www.zhihu.com/search?q=$1'
+      description: '社区·zh (知乎)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^+]+)\+zh.+'
+      action: '302'
+      new: 'http://www.zhihu.com/search?q=$1'
+      description: '社区·zh (知乎)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=wb\+([^&]+).+'
+      action: '302'
+      new: 'https://s.weibo.com/weibo/$1'
+      description: '社区·wb (微博)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^+]+)\+wb.+'
+      action: '302'
+      new: 'https://s.weibo.com/weibo/$1'
+      description: '社区·wb (微博)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=wx\+([^&]+).+'
+      action: '302'
+      new: 'https://weixin.sogou.com/weixinwap?query=$1'
+      description: '社区·wx (微信)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^+]+)\+wx.+'
+      action: '302'
+      new: 'https://weixin.sogou.com/weixinwap?query=$1'
+      description: '社区·wx (微信)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=up\+([^&]+).+'
+      action: '302'
+      new: 'https://unsplash.com/s/photos/$1'
+      description: '社区·up (Unsplash)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^+]+)\+up.+'
+      action: '302'
+      new: 'https://unsplash.com/s/photos/$1'
+      description: '社区·up (Unsplash)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=sspai\+([^&]+).+'
+      action: '302'
+      new: 'https://sspai.com/search/post/$1'
+      description: '社区·sspai (少数派站内搜索)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^+]+)\+sspai.+'
+      action: '302'
+      new: 'https://sspai.com/search/post/$1'
+      description: '社区·sspai (少数派站内搜索)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=ssp\+([^&]+).+'
+      action: '302'
+      new: 'https://www.google.com/search?as_q=$1&as_sitesearch=sspai.com'
+      description: '社区·ssp (Google 搜索少数派)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^+]+)\+ssp.+'
+      action: '302'
+      new: 'https://www.google.com/search?as_q=$1&as_sitesearch=sspai.com'
+      description: '社区·ssp (Google 搜索少数派)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=tw\+([^&]+).+'
+      action: '302'
+      new: 'https://twitter.com/search?q=$1'
+      description: '社区·tw (Twitter)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^+]+)\+tw.+'
+      action: '302'
+      new: 'https://twitter.com/search?q=$1'
+      description: '社区·tw (Twitter)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=gh\+([^&]+).+'
+      action: '302'
+      new: 'https://github.com/search?q=$1'
+      description: '社区·gh (GitHub)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^+]+)\+gh.+'
+      action: '302'
+      new: 'https://github.com/search?q=$1'
+      description: '社区·gh (GitHub)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=gu\+([^&]+).+'
+      action: '302'
+      new: 'https://github.com/search?q=$1&type=users'
+      description: '社区·gu (GitHub User)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^+]+)\+gu.+'
+      action: '302'
+      new: 'https://github.com/search?q=$1&type=users'
+      description: '社区·gu (GitHub User)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=gc\+([^&]+).+'
+      action: '302'
+      new: 'https://github.com/search?o=desc&q=$1&s=indexed&type=Code'
+      description: '社区·gc (GitHub Code)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^+]+)\+gc.+'
+      action: '302'
+      new: 'https://github.com/search?o=desc&q=$1&s=indexed&type=Code'
+      description: '社区·gc (GitHub Code)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=so\+([^&]+).+'
+      action: '302'
+      new: 'https://stackoverflow.com/search?q=$1'
+      description: '社区·so (Stack Overflow)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^+]+)\+so.+'
+      action: '302'
+      new: 'https://stackoverflow.com/search?q=$1'
+      description: '社区·so (Stack Overflow)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=se\+([^&]+).+'
+      action: '302'
+      new: 'https://stackexchange.com/search?q=$1'
+      description: '社区·se (StackExchange)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^+]+)\+se.+'
+      action: '302'
+      new: 'https://stackexchange.com/search?q=$1'
+      description: '社区·se (StackExchange)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=wa\+([^&]+).+'
+      action: '302'
+      new: 'https://www.wolframalpha.com/input/?i=$1'
+      description: '社区·wa (WolframAlpha)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^+]+)\+wa.+'
+      action: '302'
+      new: 'https://www.wolframalpha.com/input/?i=$1'
+      description: '社区·wa (WolframAlpha)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=rd\+([^&]+).+'
+      action: '302'
+      new: 'https://www.reddit.com/search?q=$1'
+      description: '社区·rd (Reddit)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^+]+)\+rd.+'
+      action: '302'
+      new: 'https://www.reddit.com/search?q=$1'
+      description: '社区·rd (Reddit)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=zdm\+([^&]+).+'
+      action: '302'
+      new: 'https://search.m.smzdm.com/?v=b&s=$1'
+      description: '购物·zdm (什么值得买)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^+]+)\+zdm.+'
+      action: '302'
+      new: 'https://search.m.smzdm.com/?v=b&s=$1'
+      description: '购物·zdm (什么值得买)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=jd\+([^&]+).+'
+      action: '302'
+      new: 'openapp.jdmobile://virtual?params={"des":"productList","keyWord":"$1","from":"search","category":"jump"}'
+      description: '购物·jd (京东)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^+]+)\+jd.+'
+      action: '302'
+      new: 'openapp.jdmobile://virtual?params={"des":"productList","keyWord":"$1","from":"search","category":"jump"}'
+      description: '购物·jd (京东)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=tb\+([^&]+).+'
+      action: '302'
+      new: 'taobao://s.taobao.com?q=$1'
+      description: '购物·tb (淘宝)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^+]+)\+tb.+'
+      action: '302'
+      new: 'taobao://s.taobao.com?q=$1'
+      description: '购物·tb (淘宝)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=yt\+([^&]+).+'
+      action: '302'
+      new: 'https://www.youtube.com/results?search_query=$1'
+      description: '视频·yt (YouTube)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^+]+)\+yt.+'
+      action: '302'
+      new: 'https://www.youtube.com/results?search_query=$1'
+      description: '视频·yt (YouTube)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=bli\+([^&]+).+'
+      action: '302'
+      new: 'https://m.bilibili.com/search?keyword=$1'
+      description: '视频·bli (哔哩哔哩)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^+]+)\+bli.+'
+      action: '302'
+      new: 'https://m.bilibili.com/search?keyword=$1'
+      description: '视频·bli (哔哩哔哩)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=gd\+([^&]+).+'
+      action: '302'
+      new: 'https://www.google.com/search?q=%22Google+Drive%22+$1'
+      description: '视频·gd (Google 搜索 Google Drive 资源)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^+]+)\+gd.+'
+      action: '302'
+      new: 'https://www.google.com/search?q=%22Google+Drive%22+$1'
+      description: '视频·gd (Google 搜索 Google Drive 资源)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=tgd\+([^&]+).+'
+      action: '302'
+      new: 'https://t.me/s/gdurl?q=$1'
+      description: '视频·tgd (t.me/gdurl 搜索 Google Drive 资源)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^+]+)\+tgd.+'
+      action: '302'
+      new: 'https://t.me/s/gdurl?q=$1'
+      description: '视频·tgd (t.me/gdurl 搜索 Google Drive 资源)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=ph\+([^&]+).+'
+      action: '302'
+      new: 'https://cn.pornhub.com/video/search?search=$1'
+      description: '视频·ph (PornHub)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^+]+)\+ph.+'
+      action: '302'
+      new: 'https://cn.pornhub.com/video/search?search=$1'
+      description: '视频·ph (PornHub)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=af\+([^&]+).+'
+      action: '302'
+      new: 'https://www.acfun.cn/search?keyword=$1'
+      description: '视频·af (Acfun)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^+]+)\+af.+'
+      action: '302'
+      new: 'https://www.acfun.cn/search?keyword=$1'
+      description: '视频·af (Acfun)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=ys\+([^&]+).+'
+      action: '302'
+      new: 'https://soupian.icu/search?key=$1'
+      description: '视频·ys (搜片)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^+]+)\+ys.+'
+      action: '302'
+      new: 'https://soupian.icu/search?key=$1'
+      description: '视频·ys (搜片)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=cn&.+'
+      action: '302'
+      new: 'https://itunes.apple.com/WebObjects/MZStore.woa/wa/resetAndRedirect?dsf=143465&mt=8&url=/WebObjects/MZStore.woa/wa/viewSoftware?mt=8&id=1108187390&cc=cn&urlDesc='
+      description: '苹果商店切换·cn (切换至中国区)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=hk&.+'
+      action: '302'
+      new: 'https://itunes.apple.com/WebObjects/MZStore.woa/wa/resetAndRedirect?dsf=143463&mt=8&url=/WebObjects/MZStore.woa/wa/viewSoftware?mt=8&id=1108187390&cc=hk&urlDesc='
+      description: '苹果商店切换·hk (切换至香港区)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=tw&.+'
+      action: '302'
+      new: 'https://itunes.apple.com/WebObjects/MZStore.woa/wa/resetAndRedirect?dsf=143470&mt=8&url=/WebObjects/MZStore.woa/wa/viewSoftware?mt=8&id=1108187390&cc=tw&urlDesc='
+      description: '苹果商店切换·tw (切换至台湾区)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=us&.+'
+      action: '302'
+      new: 'https://itunes.apple.com/WebObjects/MZStore.woa/wa/resetAndRedirect?dsf=143441&mt=8&url=/WebObjects/MZStore.woa/wa/viewSoftware?mt=8&id=1108187390&cc=us&urlDesc='
+      description: '苹果商店切换·us (切换至美国区)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=jp&.+'
+      action: '302'
+      new: 'https://itunes.apple.com/WebObjects/MZStore.woa/wa/resetAndRedirect?dsf=143462&mt=8&url=/WebObjects/MZStore.woa/wa/viewSoftware?mt=8&id=1108187390&cc=jp&urlDesc='
+      description: '苹果商店切换·jp (切换至日本区)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=kr&.+'
+      action: '302'
+      new: 'https://itunes.apple.com/WebObjects/MZStore.woa/wa/resetAndRedirect?dsf=143466&mt=8&url=/WebObjects/MZStore.woa/wa/viewSoftware?mt=8&id=1108187390&cc=kr&urlDesc='
+      description: '苹果商店切换·kr (切换至韩国区)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=tr&.+'
+      action: '302'
+      new: 'https://itunes.apple.com/WebObjects/MZStore.woa/wa/resetAndRedirect?dsf=143480&mt=8&url=/WebObjects/MZStore.woa/wa/viewSoftware?mt=8&id=1108187390&cc=tr&urlDesc='
+      description: '苹果商店切换·tr (切换至土耳其区)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=sg&.+'
+      action: '302'
+      new: 'https://itunes.apple.com/WebObjects/MZStore.woa/wa/resetAndRedirect?dsf=143464&mt=8&url=/WebObjects/MZStore.woa/wa/viewSoftware?mt=8&id=1108187390&cc=tr&urlDesc='
+      description: '苹果商店切换·sg (切换至新加坡区)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=bd\+([^&]+).+'
+      action: '302'
+      new: 'https://www.baidu.com/s?wd=$1%20-adclear'
+      description: '搜索·bd (百度搜索)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=((.(?!bd))+)\+bd.+'
+      action: '302'
+      new: 'https://www.baidu.com/s?wd=$1%20-adclear'
+      description: '搜索·bd (百度搜索)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=wk\+([^&]+).+'
+      action: '302'
+      new: 'https://zh.wikipedia.org/wiki/$1'
+      description: '搜索·wk (维基搜索)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^+]+)\+wk.+'
+      action: '302'
+      new: 'https://zh.wikipedia.org/wiki/$1'
+      description: '搜索·wk (维基搜索)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=wz\+([^&]+).+'
+      action: '302'
+      new: 'https://www.wuzhuiso.com/s?q=$1'
+      description: '搜索·wz (无追搜索)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^+]+)\+wz.+'
+      action: '302'
+      new: 'https://www.wuzhuiso.com/s?q=$1'
+      description: '搜索·wz (无追搜索)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=yh\+([^&]+).+'
+      action: '302'
+      new: 'https://greasyfork.org/zh-CN/scripts?q=$1'
+      description: '搜索·yh (油猴搜索)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^+]+)\+yh.+'
+      action: '302'
+      new: 'https://greasyfork.org/zh-CN/scripts?q=$1'
+      description: '搜索·yh (油猴搜索)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=gi\+([^&]+).+'
+      action: '302'
+      new: 'https://www.google.com/search?&tbm=isch&q=$1'
+      description: '搜索·gi (Google 图片)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^+]+)\+gi.+'
+      action: '302'
+      new: 'https://www.google.com/search?&tbm=isch&q=$1'
+      description: '搜索·gi (Google 图片)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=by\+([^&]+).+'
+      action: '302'
+      new: 'https://www.bing.com/search?q=$1'
+      description: '搜索·by (必应)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^+]+)\+by.+'
+      action: '302'
+      new: 'https://www.bing.com/search?q=$1'
+      description: '搜索·by (必应)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=ios\+([^&]+).+'
+      action: '302'
+      new: 'https://www.qimai.cn/search/index/search/$1'
+      description: '搜索·ios (苹果应用搜索)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^+]+)\+ios.+'
+      action: '302'
+      new: 'https://www.qimai.cn/search/index/search/$1'
+      description: '搜索·ios (苹果应用搜索)'
+      author: ddgksf2013
+
+    - url: '^https:\/\/duckduckgo.com\/\?q=([^&]+).+'
+      action: '302'
+      new: 'https://www.google.com/search?q=$1'
+      description: '搜索·（无指令默认为 Google）'
+      author: ddgksf2013
+

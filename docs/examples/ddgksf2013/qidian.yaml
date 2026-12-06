@@ -1,0 +1,74 @@
+# 起点去广告 · ProxyCat MITM 改写（app2smile 配置，ddgksf2013 索引收录）
+#
+# 原配置：app2smile/rules · module/qidian.conf（master，2026-12-06 取得）
+# 原脚本：app2smile/rules · js/qidian.js（SHA-256 前缀 e599a063040ecb22）
+#
+# 映射说明：
+#   - 原配置只有一条 script-response-body 规则，URL 正则用 alternation 覆盖六个接口；
+#     qidian.js 再按 $request.url 与请求方法分支。ProxyCat 的响应脚本可以读取
+#     response.url 与 response.request.method，因此保持一条规则 + 一个分支脚本。
+#   - 上游用 $notification.post / console.log 报告字段缺失与路径不匹配，属作者调试
+#     信息；移植时移除（数据改写行为不变）。如需提醒，可在分支中调用 notify()。
+#   - JSON 改写加了存在性守卫：字段缺失时跳过该项改写，而不是让整次改写失败。
+#
+# 去广告范围（原配置注释）：开屏页广告、每日导读去除（需全新应用）、冷启动强制
+# 跳转精选页去除、发现页弹出的活动弹窗、精选/发现之间活动 tab、书架右下角的活动/
+# 广告悬浮 icon、搜索页可以搜索用户。
+#
+# 用法：安装并完全信任 MITM 证书后合并 mitm 块。上游说明：需要代理全程开启；
+# 如去广告无效，删除起点 App 后卸载重装（原 https 接口可能走 TCP，代理未开启时
+# 会建立连接导致失效）。
+mitm:
+  enable: true
+  domain:
+    - magev6.if.qidian.com
+  ports: [443]
+  encrypted-sni-policy: skip
+  rules:
+    - url: '^https:\/\/magev6\.if\.qidian\.com\/argus\/api\/(v4\/client\/getsplashscreen|v2\/(deeplink\/geturl|dailyrecommend\/getdailyrecommend)|v1\/(client\/getconf$|bookshelf\/getHoverAdv|adv\/getadvlistbatch\?positions=iOS_tab))'
+      action: response-js
+      author: app2smile
+      description: 起点App去广告（qidian.js 分支移植）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          const url = response.url || ""
+          const method = (response.request && response.request.method) || ""
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (!obj || !obj.Data) return response
+          const d = obj.Data
+          if (url.indexOf("v4/client/getsplashscreen") !== -1 && method === "GET") {
+            // 开屏页广告与每日导读
+            if (d.List) d.List = null
+            if ("EnableGDT" in d && d.EnableGDT === 1) d.EnableGDT = 0
+          } else if (url.indexOf("v2/deeplink/geturl") !== -1 && method === "GET") {
+            // 冷启动不强制跳转精选页（QDReader://Bookstore）
+            if (d.ActionUrl) d.ActionUrl = ""
+          } else if (url.indexOf("v1/adv/getadvlistbatch?positions=iOS_tab") !== -1 && method === "GET") {
+            // 精选/发现之间的活动 tab
+            if (Array.isArray(d.iOS_tab) && d.iOS_tab.length > 0) d.iOS_tab = []
+          } else if (url.indexOf("v2/dailyrecommend/getdailyrecommend") !== -1 && method === "GET") {
+            if (d.Items && d.Items.length) d.Items = []
+          } else if (url.indexOf("v1/bookshelf/getHoverAdv") !== -1 && method === "GET") {
+            // 书架右下角的活动/广告悬浮 icon
+            if (d.ItemList && d.ItemList.length) d.ItemList = []
+          } else if (url.indexOf("v1/client/getconf") !== -1 && method === "POST") {
+            if (d.ActivityPopup && d.ActivityPopup.Data) d.ActivityPopup = null
+            // 使 5.9.196 版本 TCP 强制走 HTTPS 的开关
+            if (d.WolfEye === 1) d.WolfEye = 0
+            // 去除青少年模式弹框
+            if (d.CloudSetting && d.CloudSetting.TeenShowFreq === "1") d.CloudSetting.TeenShowFreq = "0"
+            // 书架右下角悬浮活动（无活动时为 {EndTime:0, StartTime:0, Type:0}）
+            if (d.ActivityIcon && d.ActivityIcon.Type === 0 && d.ActivityIcon.EndTime !== 0) {
+              d.ActivityIcon.StartTime = 0
+              d.ActivityIcon.EndTime = 0
+              delete d.ActivityIcon.Actionurl
+              delete d.ActivityIcon.Icon
+            }
+            // 功能增强：搜索页可以搜索用户
+            if (d.EnableSearchUser !== "1") d.EnableSearchUser = "1"
+          }
+          response.body = JSON.stringify(obj)
+          return response
+        }

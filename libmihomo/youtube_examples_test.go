@@ -11,7 +11,38 @@ import (
 )
 
 func TestMitmExamplesCanBeEdited(t *testing.T) {
-	for _, path := range []string{"../docs/examples/youtube-response.yaml", "../docs/examples/zhihu-response.yaml", "../youtube-ads-qx.yaml", "../youtube-ads-direct.yaml"} {
+	paths := []string{
+		"../docs/examples/youtube-response.yaml",
+		"../docs/examples/zhihu-response.yaml",
+		"../youtube-ads-qx.yaml",
+		"../youtube-ads-direct.yaml",
+		// ddgksf2013 Quantumult X config ports (see docs/ddgksf2013-portability.md)
+		"../docs/examples/ddgksf2013/bilibili-cc.yaml",
+		"../docs/examples/ddgksf2013/bilibili-upos.yaml",
+		"../docs/examples/ddgksf2013/bing-simplify.yaml",
+		"../docs/examples/ddgksf2013/caiyun.yaml",
+		"../docs/examples/ddgksf2013/cainiao.yaml",
+		"../docs/examples/ddgksf2013/china-unicom.yaml",
+		"../docs/examples/ddgksf2013/didi.yaml",
+		"../docs/examples/ddgksf2013/endless-google.yaml",
+		"../docs/examples/ddgksf2013/goofish.yaml",
+		"../docs/examples/ddgksf2013/keep.yaml",
+		"../docs/examples/ddgksf2013/moji-weather.yaml",
+		"../docs/examples/ddgksf2013/netease-mail.yaml",
+		"../docs/examples/ddgksf2013/pipixia.yaml",
+		"../docs/examples/ddgksf2013/qidian.yaml",
+		"../docs/examples/ddgksf2013/qishui-music.yaml",
+		"../docs/examples/ddgksf2013/q-search.yaml",
+		"../docs/examples/ddgksf2013/smzdm.yaml",
+		"../docs/examples/ddgksf2013/taopiaopiao.yaml",
+		"../docs/examples/ddgksf2013/vvebo.yaml",
+		"../docs/examples/ddgksf2013/weread.yaml",
+		"../docs/examples/ddgksf2013/wechat-applet.yaml",
+		"../docs/examples/ddgksf2013/xiaoyuzhou.yaml",
+		"../docs/examples/ddgksf2013/ximalaya.yaml",
+		"../docs/examples/ddgksf2013/youtube-cc.yaml",
+	}
+	for _, path := range paths {
 		t.Run(path, func(t *testing.T) {
 			data, err := os.ReadFile(path)
 			if err != nil {

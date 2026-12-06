@@ -1,0 +1,111 @@
+# VVebo 微博客户端时间线修复 · ProxyCat MITM 改写（bin64/Scripts，ddgksf2013 索引收录）
+#
+# 原配置/脚本：bin64/Scripts · QuantumultX/vvebo.js（SHA-256 前缀 998fc916e42156e3；
+#   main 分支，2026-12-06 取得；脚本头部注释含 [rewrite_local] 与 [mitm] 配置）
+# 作者：suiyuran（参考 stash 的 fix-vvebo.stoverride），bin64 移植到 QX
+#
+# 映射说明：
+#   - hostname api.weibo.cn → mitm.domain；脚本头部注释里的三条重写规则照搬。
+#   - script-request-header → request-js：ProxyCat 的请求脚本可以修改请求 URL
+#     （保持协议、主机与端口不变），上游把 user_timeline 改指向
+#     profile/statuses/tab 并追加 containerid 的做法保留。
+#   - $prefs → storage：相同脚本源码共用同一存储命名空间，因此两条请求规则使用
+#     逐字节相同的脚本文本，users/show 规则写入的 uid 才能被 user_timeline 规则
+#     读到（QX 的 $prefs 是全局的，ProxyCat 按源码分区）。
+#   - 偏差说明：上游取不到 uid 时仍会拼接 URL（containerid 变成 230413undefined），
+#     移植改为原样放行，避免发出注定失败的请求。
+#   - script-response-body → response-js：profile/statuses/tab 的 cards 转换逻辑
+#     逐条对应（card_group 摊平、取 card_type 9 的 mblog、置顶加「置顶」标签、
+#     输出 statuses/since_id/total_number）；上游异常时不调用 $done 放行原响应，
+#     移植用 try/catch 保持同样行为。
+#
+# 用法：安装并完全信任 MITM 证书后合并 mitm 块。需要先在 VVebo 里打开至少一个
+# 用户主页（触发 users/show 规则保存 uid），时间线修复才会生效。
+mitm:
+  enable: true
+  domain:
+    - api.weibo.cn
+  ports: [443]
+  encrypted-sni-policy: skip
+  rules:
+    - url: '^https:\/\/api\.weibo\.cn\/2\/users\/show\?'
+      action: request-js
+      author: suiyuran / bin64
+      description: VVebo_记录当前用户 uid（与时间线规则共用同一脚本文本）
+      script: |
+        function rewrite(request) {
+          const url = request.url || ""
+          if (url.indexOf("/2/users/show") !== -1) {
+            // 上游：$prefs.setValueForKey(getUid(url), "weibouid")
+            const m = url.match(/uid=(\d+)/)
+            if (m) storage.setItem("weibouid", m[1])
+            return request
+          }
+          if (url.indexOf("/2/statuses/user_timeline") !== -1) {
+            const m = url.match(/uid=(\d+)/)
+            const uid = (m && m[1]) || storage.getItem("weibouid")
+            if (!uid) return request
+            // 上游：路径换成 profile/statuses/tab，max_id 换成 since_id，再追加 containerid。
+            let next = url.replace("statuses/user_timeline", "profile/statuses/tab").replace("max_id", "since_id")
+            next += "&containerid=230413" + uid + "_-_WEIBO_SECOND_PROFILE_WEIBO"
+            request.url = next
+            return request
+          }
+          return request
+        }
+
+    - url: '^https:\/\/api\.weibo\.cn\/2\/statuses\/user_timeline\?'
+      action: request-js
+      author: suiyuran / bin64
+      description: VVebo_user_timeline 改指向 profile/statuses/tab 并追加 containerid
+      script: |
+        function rewrite(request) {
+          const url = request.url || ""
+          if (url.indexOf("/2/users/show") !== -1) {
+            // 上游：$prefs.setValueForKey(getUid(url), "weibouid")
+            const m = url.match(/uid=(\d+)/)
+            if (m) storage.setItem("weibouid", m[1])
+            return request
+          }
+          if (url.indexOf("/2/statuses/user_timeline") !== -1) {
+            const m = url.match(/uid=(\d+)/)
+            const uid = (m && m[1]) || storage.getItem("weibouid")
+            if (!uid) return request
+            // 上游：路径换成 profile/statuses/tab，max_id 换成 since_id，再追加 containerid。
+            let next = url.replace("statuses/user_timeline", "profile/statuses/tab").replace("max_id", "since_id")
+            next += "&containerid=230413" + uid + "_-_WEIBO_SECOND_PROFILE_WEIBO"
+            request.url = next
+            return request
+          }
+          return request
+        }
+
+    - url: '^https:\/\/api\.weibo\.cn\/2\/profile\/statuses\/tab\?'
+      action: response-js
+      author: suiyuran / bin64
+      description: VVebo_cards 转换为 statuses 结构（vvebo.js 响应分支）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          try {
+            const data = JSON.parse(response.body)
+            const statuses = data.cards
+              .map(function (card) { return card.card_group ? card.card_group : card })
+              .flat()
+              .filter(function (card) { return card.card_type === 9 })
+              .map(function (card) { return card.mblog })
+              .map(function (status) {
+                return status.isTop ? Object.assign({}, status, {label: "置顶"}) : status
+              })
+            const sinceId = data.cardlistInfo.since_id
+            response.body = JSON.stringify({
+              statuses: statuses,
+              since_id: sinceId,
+              total_number: 100
+            })
+          } catch (e) {
+            // 上游：异常时不调用 $done，放行原响应。
+            return response
+          }
+          return response
+        }

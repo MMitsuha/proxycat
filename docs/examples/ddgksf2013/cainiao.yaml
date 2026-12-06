@@ -1,0 +1,159 @@
+# 菜鸟（菜鸟裹裹）净化 · ProxyCat MITM 改写（ddgksf2013 移植）
+#
+# 原配置：ddgksf2013/Rewrite · AdBlock/CainiaoAds.conf（固定提交 dc3ea2c，V1.0.16，2025-10-07）
+# 原脚本：ddgksf2013/Scripts · amdc.js（SHA-256 前缀 8217f2150f8d12ae）
+#         ddgksf2013/Scripts · cainiao_json.js（SHA-256 前缀 508701b04e3289d3；固定提交 203e38b）
+# 作者：@ddgksf2013
+#
+# 映射说明：
+#   - hostname *.cainiao.com → +.cainiao.com（本身及全部子域）；其余照列。
+#   - amdc 规则目标是明文 HTTP，故 ports 含 80。上游 hostname 未列出 amdc.m.taobao.com
+#     （QX 主配置通常已覆盖），这里显式加入，规则才能生效。
+#   - amdc.js 检查请求 UA：命中列表时把响应体换成固定字符串，让应用放弃 AMDC
+#     调度、回退普通解析；未命中原样放行。ProxyCat 用 response.request 读取 UA。
+#   - cainiao_json.js 按 URL 分支；这里拆成四条专用 response-js。脚本中
+#     nbnetflow.ads.mshow 与 ads.index.cn 两个分支被本配置的 reject-200 规则
+#     先行拦截，永远不可达，未移植。
+#   - url reject-200 → action: reject-200。规则 6 的负向前瞻已覆盖规则 7 的主机，
+#     两条均按上游原样保留（QX 同为先到先得）。
+#   - JSON 改写加了存在性守卫：字段缺失时跳过该项改写并放行原响应。
+#
+# 用法：安装并完全信任 MITM 证书后合并 mitm 块。上游提示：使用前请卸载菜鸟 APP，
+# 挂载脚本后重新安装使用。
+mitm:
+  enable: true
+  domain:
+    - +.cainiao.com
+    - guide-acs.m.taobao.com
+    - acs4miniapp-inner.m.taobao.com
+    - amdc.m.taobao.com
+  ports: [80, 443]
+  encrypted-sni-policy: skip
+  rules:
+    - url: '^http:\/\/amdc\.m\.taobao\.com'
+      action: response-js
+      author: ddgksf2013
+      description: 菜鸟裹裹_amdc处理（amdc.js 原样移植）
+      script: |
+        function rewrite(response) {
+          const ua = ((response.request && response.request.headers["User-Agent"]) || [""])[0]
+          if (/(AMap|Cainiao|%E9%97%B2%E9%B1%BC|%E9%A3%9E%E7%8C%AA%E6%97%85%E8%A1%8C|%E5%96%B5%E8%A1%97|%E5%A4%A9%E7%8C%AB|Alibaba|MovieApp|Hema4iPhone|Moon|DMPortal)/.test(ua)) {
+            response.body = "ddgksf2013"
+          }
+          return response
+        }
+
+    - url: '^https?:\/\/[a-zA-Z0-9_.-]+\.cainiao\.com\/gw\/mtop\.cainiao\.app\.e2e\.engine\.page\.fetch'
+      action: response-js
+      author: ddgksf2013
+      description: 菜鸟裹裹_我的页面去除推广（cainiao_json.js e2e.engine 分支）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          const inner = obj.data && obj.data.data
+          if (inner) {
+            for (const key of ["banner", "activity", "asset", "vip", "wallet"]) {
+              if (inner[key]) delete inner[key]
+            }
+          }
+          response.body = JSON.stringify(obj)
+          return response
+        }
+
+    - url: '^https?:\/\/[a-zA-Z0-9_.-]+\.cainiao\.com\/gw\/mtop\.cainiao\.nbpresentation\.homepage\.merge\.get\.cn'
+      action: response-js
+      author: ddgksf2013
+      description: 菜鸟裹裹_首页中部的问邻居推广（cainiao_json.js merge 分支）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          for (let i = 0; i < 4; i++) {
+            const section = obj.data && obj.data["mtop.cainiao.nbpresentation.protocol.homepage.get.cn@" + i]
+            const list = section && section.data && section.data.result && section.data.result.dataList
+            if (Array.isArray(list) && list.length > 0) {
+              section.data.result.dataList = list.filter(function (item) {
+                return !(item && (item.type === "big_banner_area_v870" || item.type === "todo_list_v860"))
+              })
+            }
+          }
+          response.body = JSON.stringify(obj)
+          return response
+        }
+
+    - url: '^https?:\/\/[a-zA-Z0-9_.-]+\.cainiao\.com\/gw\/mtop\.cainiao\.nbpresentation\.protocol\.homepage\.get\.cn'
+      action: response-js
+      author: ddgksf2013
+      description: 菜鸟裹裹_首页中部的惊喜福利推广（cainiao_json.js homepage 分支）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          const result = obj.data && obj.data.result
+          if (result && Array.isArray(result.dataList) && result.dataList.length > 0) {
+            result.dataList = result.dataList.filter(function (item) {
+              return !(item && (item.type === "big_banner_area_v870" || item.type === "todo_list_v860"))
+            })
+          }
+          response.body = JSON.stringify(obj)
+          return response
+        }
+
+    - url: '^https?:\/\/[a-zA-Z0-9_.-]+\.cainiao\.com\/gw\/mtop\.cainiao\.adkeyword'
+      action: response-js
+      author: ddgksf2013
+      description: 菜鸟裹裹_搜索框下方今日好物推荐（cainiao_json.js adkeyword 分支）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          const result = obj.data && obj.data.result
+          if (result && result.adHotKeywords) result.adHotKeywords = []
+          response.body = JSON.stringify(obj)
+          return response
+        }
+
+    - url: '^https?:\/\/[a-zA-Z0-9_.-]+\.cainiao\.com\/gw\/mtop\.cainiao\.guoguo\.nbnetflow\.ads\.(?!.*_home)'
+      action: reject-200
+      author: ddgksf2013
+      description: 菜鸟裹裹_通用广告请求
+
+    - url: '^https?:\/\/[a-zA-Z0-9_.-]+\.cainiao\.com\/gw\/mtop\.cainiao\.guoguo\.nbnetflow\.ads\.mshow\.cn'
+      action: reject-200
+      author: ddgksf2013
+      description: 菜鸟裹裹_通用广告请求（mshow；已被上一条覆盖，按上游原样保留）
+
+    - url: '^https?:\/\/[a-zA-Z0-9_.-]+\.cainiao\.com\/gw\/mtop\.cainiao\.nbcps\.presentation\.fetch\.cn'
+      action: reject-200
+      author: ddgksf2013
+      description: 菜鸟裹裹_首页底部商品推广
+
+    - url: '^https?:\/\/[a-zA-Z0-9_.-]+\.cainiao\.com\/gw\/mtop\.cainiao\.app\.home\.v\d+\.bottom\.area'
+      action: reject-200
+      author: ddgksf2013
+      description: 菜鸟裹裹_底部角标推广
+
+    - url: '^https?:\/\/[a-zA-Z0-9_.-]+\.taobao\.com\/gw\/mtop\.cainiao\.guoguo\.nbnetflow\.ads\.'
+      action: reject-200
+      author: ddgksf2013
+      description: 菜鸟裹裹_支付宝小程序_通用广告请求
+
+    - url: '^https?:\/\/[a-zA-Z0-9_.-]+\.taobao\.com\/gw\/mtop\.alimama\.abyss\.unionpage\.get'
+      action: reject-200
+      author: ddgksf2013
+      description: 菜鸟裹裹_支付宝小程序_底部商品推广新
+
+    - url: '^https?:\/\/[a-zA-Z0-9_.-]+\.taobao\.com\/gw\/mtop\.cainiao\.adx\.flyad\.getad'
+      action: reject-200
+      author: ddgksf2013
+      description: 菜鸟裹裹_支付宝小程序_底部商品推广旧
+
+    - url: '^https?:\/\/[a-zA-Z0-9_.-]+\.taobao\.com\/gw\/mtop\.cainiao\.nbmensa\.research\.researchservice\.consultmerge'
+      action: reject-200
+      author: ddgksf2013
+      description: 菜鸟裹裹_支付宝小程序_匿名选择

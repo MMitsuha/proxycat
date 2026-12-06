@@ -1,0 +1,81 @@
+# 墨迹天气净化 · ProxyCat MITM 改写（ddgksf2013 移植，JQ 表达式已按行为改写为 JS）
+#
+# 原配置：ddgksf2013/Rewrite · AdBlock/MoJiWeatherAds.conf（固定提交 dc3ea2c，V1.0.2，2025-11-03）
+# 作者：@ddgksf2013
+#
+# 映射说明：
+#   - hostname *.api.moji.com、tnc*-*.zijieapi.com 是 QX 通配写法，改用内联规则集里
+#     的 DOMAIN-REGEX。合并进已有配置时需要同时复制顶部的 rule-providers 块。
+#   - url reject-200 → action: reject-200。
+#   - jsonjq-response-body → response-js：`.entrance_region_res_list |= map(select(…))`
+#     改写为带存在性守卫的 filter（region_name 缺失的条目按 JQ 语义保留）。
+#   - 原配置里还有一行连接级规则 `host-suffix, adlaunch.moji.com, reject`：它不属于
+#     重写，请在配置的 rules 段添加 `DOMAIN-SUFFIX,adlaunch.moji.com,REJECT`。
+#
+# 用法：安装并完全信任 MITM 证书后合并本文件（rule-providers 与 mitm 两块）。
+rule-providers:
+  moji-mitm-hosts:
+    type: inline
+    behavior: classical
+    payload:
+      # QX hostname *.api.moji.com：以 api.moji.com 结尾的主机（与规则正则
+      # .*api\.moji\.com 的主机范围一致）。
+      - 'DOMAIN-REGEX,^[A-Za-z0-9.-]*api\.moji\.com$'
+      # QX hostname tnc*-*.zijieapi.com（放宽为 tnc 前缀的任意zijieapi子域）。
+      - 'DOMAIN-REGEX,^tnc[A-Za-z0-9.-]*\.zijieapi\.com$'
+
+mitm:
+  enable: true
+  domain:
+    - rule-set:moji-mitm-hosts
+  ports: [443]
+  encrypted-sni-policy: skip
+  rules:
+    - url: '^https?:\/\/.*api\.moji\.com\/json\/entrance\/list'
+      action: response-js
+      author: ddgksf2013
+      description: 墨迹天气_我的页面（去掉工具区/我页面灯泡/banner区）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (obj && Array.isArray(obj.entrance_region_res_list)) {
+            obj.entrance_region_res_list = obj.entrance_region_res_list.filter(function (x) {
+              const name = x && x.region_name
+              return name !== "工具区" && name !== "我页面灯泡" && name !== "banner区"
+            })
+            response.body = JSON.stringify(obj)
+          }
+          return response
+        }
+
+    - url: '^https?:\/\/.*api\.moji\.com\/flycard\/flyCard'
+      action: reject-200
+      author: ddgksf2013
+      description: 墨迹天气_首页顶部浮窗推广
+
+    - url: '^https?:\/\/.*api\.moji\.com\/shortvideo'
+      action: reject-200
+      author: ddgksf2013
+      description: 墨迹天气_首页底部短视频流
+
+    - url: '^https?:\/\/.*api\.moji\.com\/json\/advertising_goods'
+      action: reject-200
+      author: ddgksf2013
+      description: 墨迹天气_商品推广
+
+    - url: '^https?:\/\/.*api\.moji\.com\/forum'
+      action: reject-200
+      author: ddgksf2013
+      description: 墨迹天气_屏蔽时景发现页
+
+    - url: '^https?:\/\/.*api\.moji\.com\/user\/dynamic_v\d\/json\/someone_interest'
+      action: reject-200
+      author: ddgksf2013
+      description: 墨迹天气_屏蔽时景关注
+
+    - url: '^https:\/\/tnc.*zijieapi\.com\/get_domains'
+      action: reject-200
+      author: ddgksf2013
+      description: 墨迹天气_DNS处理（tnc get_domains）

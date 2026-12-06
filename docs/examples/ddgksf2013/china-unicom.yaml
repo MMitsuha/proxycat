@@ -1,0 +1,145 @@
+# 中国联通去广告 · ProxyCat MITM 改写（ddgksf2013 移植，JQ 表达式已按行为改写为 JS）
+#
+# 原配置：ddgksf2013/Rewrite · AdBlock/ChinaUnicomAds.conf（固定提交 dc3ea2c，V1.0.4，2025-12-11）
+# 作者：@ddgksf2013
+#
+# 映射说明：
+#   - hostname m.client.10010.com、img.client.10010.com → mitm.domain。
+#   - url reject → action: reject（返回 404）；url reject-200 → action: reject-200。
+#   - jsonjq-response-body → response-js：`.["key"]=[]`、`del(…)`、`.data={}`
+#     按行为改写为等价 JS，加了存在性守卫（目标字段缺失时跳过改写、放行原响应）。
+#   - 原配置里还有一行连接级规则 `host-suffix, ad.10010.com, reject`：它不属于
+#     重写，请在配置的 rules 段添加 `DOMAIN-SUFFIX,ad.10010.com,REJECT`。
+#
+# 用法：安装并完全信任 MITM 证书后合并 mitm 块。上游提示：使用前请卸载中国联通，
+# 挂载脚本后重新安装使用。
+mitm:
+  enable: true
+  domain:
+    - m.client.10010.com
+    - img.client.10010.com
+  ports: [443]
+  encrypted-sni-policy: skip
+  rules:
+    - url: '^https?:\/\/m\.client\.10010\.com\/search_service\/search\/searchScrollWord'
+      action: response-js
+      author: ddgksf2013
+      description: 中国联通_热搜词（113000004 置空数组）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+            obj["113000004"] = []
+            response.body = JSON.stringify(obj)
+          }
+          return response
+        }
+
+    - url: '^https?:\/\/m\.client\.10010\.com\/clientIndex\/homefusion\/fuInter'
+      action: response-js
+      author: ddgksf2013
+      description: 中国联通_首页底部ICON（删除背景查询与底部商城键）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+            delete obj["HomeFusion.backGroundQuery"]
+            if (obj["HomeFusion.bottomLabel"]) delete obj["HomeFusion.bottomLabel"].bottomMallKey
+            response.body = JSON.stringify(obj)
+          }
+          return response
+        }
+
+    - url: '^https?:\/\/m\.client\.10010\.com\/mobileserviceimportant\/customer\/querySmartServicekhd\.htm'
+      action: reject
+      author: ddgksf2013
+      description: 中国联通_广告推送
+
+    - url: '^https?:\/\/m\.client\.10010\.com\/clientIndex\/api\/v1\/index\/queryIndexExclusiveOffers'
+      action: reject
+      author: ddgksf2013
+      description: 中国联通_新人专享
+
+    - url: '^https?:\/\/m\.client\.10010\.com\/clientMyPage\/v\d\/api\/myWallet'
+      action: response-js
+      author: ddgksf2013
+      description: 中国联通_借钱（data 置空对象）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+            obj.data = {}
+            response.body = JSON.stringify(obj)
+          }
+          return response
+        }
+
+    - url: '^https?:\/\/m\.client\.10010\.com\/clientMyPage\/v\d\/api\/myPoints'
+      action: response-js
+      author: ddgksf2013
+      description: 中国联通_积分（data 置空对象）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+            obj.data = {}
+            response.body = JSON.stringify(obj)
+          }
+          return response
+        }
+
+    - url: '^https?:\/\/m\.client\.10010\.com\/clientMyPage\/v\d\/api\/myColorfulRingtone'
+      action: response-js
+      author: ddgksf2013
+      description: 中国联通_彩铃（data 置空对象）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+            obj.data = {}
+            response.body = JSON.stringify(obj)
+          }
+          return response
+        }
+
+    - url: '^https?:\/\/m\.client\.10010\.com\/clientMyPage\/v\d\/api\/newUserInfo'
+      action: response-js
+      author: ddgksf2013
+      description: 中国联通_横幅（data 置空对象）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+            obj.data = {}
+            response.body = JSON.stringify(obj)
+          }
+          return response
+        }
+
+    - url: '^https?:\/\/m\.client\.10010\.com\/clientMyPage\/v\d\/api\/getDeviceInfo'
+      action: response-js
+      author: ddgksf2013
+      description: 中国联通_本地图片推广（data 置空对象）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+            obj.data = {}
+            response.body = JSON.stringify(obj)
+          }
+          return response
+        }

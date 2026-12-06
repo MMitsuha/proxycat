@@ -1,0 +1,24 @@
+# 哔哩哔哩 Upos CDN 替换 · ProxyCat MITM 改写（ddgksf2013 移植）
+#
+# 原配置：ddgksf2013/Rewrite · Function/UposRedirect.conf（固定提交 dc3ea2c，2022-08-10）
+# 作者：@ddgksf2013、@alyce233
+#
+# 映射说明：
+#   - hostname upos-hz-mirrorakam.akamaized.net → mitm.domain。
+#   - url 302 → action: '302'；目标里的 $1 引用 URL 正则捕获组，ProxyCat 同样支持。
+#   - 原规则的正则同时匹配 http 与 https，故 ports 含 80。
+#
+# 用法：安装并完全信任 MITM 证书后合并 mitm 块。作用：B 站 Upos 杭州镜像域名
+# 替换为腾讯 COS 镜像（upos-sz-mirrorcos.bilivideo.com）。
+mitm:
+  enable: true
+  domain:
+    - upos-hz-mirrorakam.akamaized.net
+  ports: [80, 443]
+  encrypted-sni-policy: skip
+  rules:
+    - url: '^https?:\/\/upos-hz-mirrorakam\.akamaized\.net\/(.*)'
+      action: '302'
+      new: 'https://upos-sz-mirrorcos.bilivideo.com/$1'
+      author: ddgksf2013 / alyce233
+      description: 哔哩哔哩Upos服务器替换为腾讯Cos对象存储

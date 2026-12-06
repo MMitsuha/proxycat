@@ -1,0 +1,189 @@
+# Google 搜索自动翻页 · ProxyCat MITM 改写（ddgksf2013 移植）
+#
+# 原配置：ddgksf2013/Rewrite · Html/EndlessGoogle.conf（固定提交 dc3ea2c）
+# 原脚本：ddgksf2013/Scripts · endlessgoogle.js（SHA-256 前缀 1ec5f22a913832d1；固定提交 203e38b）
+# 作者：@langkhach270389（tumpio 的 Endless Google 用户脚本），墨鱼修改
+#
+# 映射说明：
+#   - hostname www.google.* 无法用 mitm.domain 的固定写法表达，改用内联规则集里的
+#     DOMAIN-REGEX（同 youtube-ads-qx.yaml 的做法）。合并进已有配置时，需要同时复制
+#     顶部的 rule-providers 块，并把 rule-set:endless-google-hosts 加入 mitm.domain。
+#   - script-response-body → response-js + 内联脚本。搜索结果页是 text/html，
+#     属于文本正文改写范围；注入的用户脚本按上游模板字符串逐字节保留。
+#   - 页面超过 1 MiB 时引擎跳过正文改写（ProxyCat 限制），结果页照常显示、不翻页。
+#
+# 用法：安装并完全信任 MITM 证书后合并 mitm 块。客户端使用 QUIC（UDP 443）时
+# 绕过 MITM；如不翻页，参考 youtube-ads-qx.yaml 增加丢弃 UDP 443 的 AND 规则。
+rule-providers:
+  endless-google-hosts:
+    type: inline
+    behavior: classical
+    payload:
+      - 'DOMAIN-REGEX,^www\.google\.[A-Za-z.]+$'
+
+mitm:
+  enable: true
+  domain:
+    - rule-set:endless-google-hosts
+  ports: [443]
+  encrypted-sni-policy: skip
+  rules:
+    - url: '^https?:\/\/www\.google\..*\/search'
+      action: response-js
+      author: langkhach270389 / tumpio / ddgksf2013
+      description: 在搜索结果页 </body> 前注入 Endless Google，滚动到底自动加载下一页
+      script: |
+        function rewrite(response) {
+          const body = response.body
+          if (!body || !/<\/html>|<\/body>/.test(body)) return response
+          // 用函数形式替换，避免注入文本中的 $ 被当作替换模式。
+          response.body = body.replace("</body>", function () { return INJECTION })
+          return response
+        }
+
+        // 上游 endlessgoogle.js 注入的模板字符串，逐字节保留。
+        const INJECTION = `
+
+        <script>
+        const elecJSPack = function(){// ==UserScript==
+        // @name            Endless Google
+        // @description     Load more results automatically and endlessly.
+        // @author          tumpio
+        // @namespace       tumpio@sci.fi
+        // @homepageURL     https://openuserjs.org/scripts/tumpio/Endless_Google
+        // @supportURL      https://github.com/tumpio/gmscripts/issues
+        // @icon            https://github.com/tumpio/gmscripts/raw/master/Endless_Google/large.png
+        // @include         http://www.google.*
+        // @include         https://www.google.*
+        // @include         https://encrypted.google.*
+        // @run-at          document-start
+        // @version         0.0.6
+        // @license         MIT
+        // @noframes
+        // ==/UserScript==
+
+        if (location.href.indexOf("tbm=isch") !== -1) // NOTE: Don't run on image search
+            return;
+        if (window.top !== window.self) // NOTE: Do not run on iframes
+            return;
+
+        const centerElement = "#center_col";
+        const loadWindowSize = 1.6;
+        const filtersAll = ["#foot", "#bottomads"];
+        const filtersCol = filtersAll.concat(["#extrares", "#imagebox_bigimages"]);
+        let   msg = "";
+
+        const css = \`
+        .page-number {
+          position: relative;
+          display: flex;
+          flex-direction: row-reverse;
+          align-items: center;
+        	margin-bottom: 2em;
+        	color: #808080;
+        }
+        .page-number::before {
+          content: "";
+          background-color: #ededed;
+          height: 1px;
+          width: 100%;
+          margin: 1em 3em;
+        }
+        .endless-msg {
+          position:fixed;
+          bottom:0;
+          left:0;
+          padding:5px 10px;
+          background: darkred;
+          color: white;
+          font-size: 11px;
+          display: none;
+        }
+        .endless-msg.shown {
+          display:block;
+        }
+        \`;
+
+        let pageNumber = 1;
+        let prevScrollY = 0;
+        let nextPageLoading = false;
+
+        function requestNextPage() {
+            nextPageLoading = true;
+            let nextPage = new URL(location.href);
+            if (!nextPage.searchParams.has("q")) return;
+
+            nextPage.searchParams.set("start", String(pageNumber * 10));
+            !msg.classList.contains("shown") && msg.classList.add("shown");
+            fetch(nextPage.href)
+                .then(response => response.text())
+                .then(text => {
+                    let parser = new DOMParser();
+                    let htmlDocument = parser.parseFromString(text, "text/html");
+                    let content = htmlDocument.documentElement.querySelector(centerElement);
+
+                    content.id = "col_" + pageNumber;
+                    filter(content, filtersCol);
+
+                    let pageMarker = document.createElement("div");
+                    pageMarker.textContent = String(pageNumber + 1);
+                    pageMarker.className = "page-number";
+
+                    let col = document.createElement("div");
+                    col.className = "next-col";
+                    col.appendChild(pageMarker);
+                    col.appendChild(content);
+                    document.querySelector(centerElement).appendChild(col);
+
+                    if (!content.querySelector("#rso")) {
+                        // end of results
+                        window.removeEventListener("scroll", onScrollDocumentEnd);
+                        nextPageLoading = false;
+                        msg.classList.contains("shown") && msg.classList.remove("shown");
+                        return;
+                    }
+
+                    pageNumber++;
+                    nextPageLoading = false;
+                    msg.classList.contains("shown") && msg.classList.remove("shown");
+                });
+        }
+
+        function onScrollDocumentEnd() {
+            let y = window.scrollY;
+            let delta = y - prevScrollY;
+            if (!nextPageLoading && delta > 0 && isDocumentEnd(y)) {
+                requestNextPage();
+            }
+            prevScrollY = y;
+        }
+
+        function isDocumentEnd(y) {
+            return y + window.innerHeight * loadWindowSize >= document.body.clientHeight;
+        }
+
+        function filter(node, filters) {
+            for (let filter of filters) {
+                let child = node.querySelector(filter);
+                if (child) {
+                    child.parentNode.removeChild(child);
+                }
+            }
+        }
+
+        function init() {
+            prevScrollY = window.scrollY;
+            window.addEventListener("scroll", onScrollDocumentEnd);
+            filter(document, filtersAll);
+            let style = document.createElement("style");
+            style.type = "text/css";
+            style.appendChild(document.createTextNode(css));
+            document.head.appendChild(style);
+            msg = document.createElement("div");
+            msg.setAttribute("class", "endless-msg");
+            msg.innerText = "       Loading next page...";
+            document.body.appendChild(msg);
+        }
+
+        document.addEventListener("DOMContentLoaded", init);
+        }()</script></body>`

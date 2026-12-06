@@ -1,0 +1,173 @@
+# 淘票票净化 · ProxyCat MITM 改写（ddgksf2013 移植，JQ 表达式已按行为改写为 JS）
+#
+# 原配置：ddgksf2013/Rewrite · AdBlock/TaoPiaoPiaoAds.conf（固定提交 dc3ea2c，V1.0.5）
+# 原脚本：ddgksf2013/Scripts · amdc.js（SHA-256 前缀 8217f2150f8d12ae）
+# 作者：@ddgksf2013
+#
+# 映射说明：
+#   - hostname acs.m.taobao.com → mitm.domain。规则只匹配 mtop.film.* 接口，
+#     同主机上其他 App 的 mtop 请求不受改写影响。
+#   - jsonjq-response-body → response-js：JQ 按行为改写为等价 JS，并加存在性
+#     守卫（目标字段缺失时跳过改写、放行原响应）。
+#   - amdc 规则目标是明文 HTTP（ports 含 80）；上游 hostname 未列出 amdc 主机，
+#     这里显式加入 amdc.m.taobao.com，规则才能生效。
+#   - 原配置的重写行没有 ^ 锚定且点号未转义；移植时按正则字面量补上锚定与转义，
+#     只收紧匹配、不改变对真实接口的行为。
+#
+# 用法：安装并完全信任 MITM 证书后合并 mitm 块。上游提示：使用前请卸载淘票票，
+# 挂载脚本后重新安装使用。
+mitm:
+  enable: true
+  domain:
+    - acs.m.taobao.com
+    - amdc.m.taobao.com
+  ports: [80, 443]
+  encrypted-sni-policy: skip
+  rules:
+    - url: '^http:\/\/amdc\.m\.taobao\.com'
+      action: response-js
+      author: ddgksf2013
+      description: 淘票票_amdc处理（amdc.js 原样移植）
+      script: |
+        function rewrite(response) {
+          const ua = ((response.request && response.request.headers["User-Agent"]) || [""])[0]
+          if (/(AMap|Cainiao|%E9%97%B2%E9%B1%BC|%E9%A3%9E%E7%8C%AA%E6%97%85%E8%A1%8C|%E5%96%B5%E8%A1%97|%E5%A4%A9%E7%8C%AB|Alibaba|MovieApp|Hema4iPhone|Moon|DMPortal)/.test(ua)) {
+            response.body = "ddgksf2013"
+          }
+          return response
+        }
+
+    - url: '^https://acs\.m\.taobao\.com/gw/mtop\.film\.mtopadvertiseapi\.queryloadingbanner'
+      action: response-js
+      author: ddgksf2013
+      description: 淘票票_开屏广告（returnValue 置空对象）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (obj && obj.data) {
+            obj.data.returnValue = {}
+            response.body = JSON.stringify(obj)
+          }
+          return response
+        }
+
+    - url: '^https://acs\.m\.taobao\.com/gw/mtop\.film\.independentadvertiseapi\.querypreloadadvertise'
+      action: response-js
+      author: ddgksf2013
+      description: 淘票票_广告预加载（returnValue 置空数组）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (obj && obj.data) {
+            obj.data.returnValue = []
+            response.body = JSON.stringify(obj)
+          }
+          return response
+        }
+
+    - url: '^https://acs\.m\.taobao\.com/gw/mtop\.film\.mtopsearchapi\.getranklistbytypeforsearch'
+      action: response-js
+      author: ddgksf2013
+      description: 淘票票_搜索框下方（returnValue 置空对象）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (obj && obj.data) {
+            obj.data.returnValue = {}
+            response.body = JSON.stringify(obj)
+          }
+          return response
+        }
+
+    - url: '^https://acs\.m\.taobao\.com/gw/mtop\.film\.mtopintegrationapi\.homeconfig'
+      action: response-js
+      author: ddgksf2013
+      description: 淘票票_搜索填词（returnValue 置空对象）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (obj && obj.data) {
+            obj.data.returnValue = {}
+            response.body = JSON.stringify(obj)
+          }
+          return response
+        }
+
+    - url: '^https://acs\.m\.taobao\.com/gw/mtop\.film\.mtopindependentadvertiseapi\.queryadvertise'
+      action: response-js
+      author: ddgksf2013
+      description: 淘票票_我的页面推广Banner（returnValue 置空数组）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (obj && obj.data) {
+            obj.data.returnValue = []
+            response.body = JSON.stringify(obj)
+          }
+          return response
+        }
+
+    - url: '^https://acs\.m\.taobao\.com/gw/mtop\.film\.life\.aristotle\.get'
+      action: response-js
+      author: ddgksf2013
+      description: 淘票票_首页信息流顶部和最底部（去掉轮播与猜你喜欢组件）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          const nodes = obj && obj.data && obj.data.nodes
+          if (!Array.isArray(nodes)) return response
+          nodes.forEach(function (n) {
+            if (n && Array.isArray(n.nodes)) {
+              n.nodes = n.nodes.filter(function (x) {
+                const id = x && x.data && x.data.componentId
+                return id !== "tpp_banner_loop" && id !== "tpp_guess_like"
+              })
+            }
+          })
+          response.body = JSON.stringify(obj)
+          return response
+        }
+
+    - url: '^https://acs\.m\.taobao\.com/gw/mtop\.film\.life\.popup\.get'
+      action: response-js
+      author: ddgksf2013
+      description: 淘票票_启动弹窗（data 置空对象）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (obj) {
+            obj.data = {}
+            response.body = JSON.stringify(obj)
+          }
+          return response
+        }
+
+    - url: '^https://acs\.m\.taobao\.com/gw/mtop\.film\.mtopitemadvertiseapi\.queryadvertise'
+      action: response-js
+      author: ddgksf2013
+      description: 淘票票_影院Tab栏顶部广告（删除 returnValue）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (obj && obj.data) {
+            delete obj.data.returnValue
+            response.body = JSON.stringify(obj)
+          }
+          return response
+        }

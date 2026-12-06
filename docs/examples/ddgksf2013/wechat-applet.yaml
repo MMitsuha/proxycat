@@ -1,0 +1,114 @@
+# 微信小程序 & 公众号图文去广告 · ProxyCat MITM 改写（ddgksf2013 移植）
+#
+# 原配置：ddgksf2013/Rewrite · AdBlock/Applet.conf（固定提交 dc3ea2c，2023-09-13）
+#         以及 AdBlock/WeChat.conf（公众号图文去广告；上游已标记失效，规则与 Applet.conf 相同）
+# 原脚本：ddgksf2013/Scripts · zhangshanggongjiao.js（SHA-256 前缀 0a2ebfbf41ed4b7d）
+#         ddgksf2013/Scripts · applet.js（SHA-256 前缀 0e2ffdd010b7f1ee；固定提交 203e38b）
+# 作者：@ddgksf2013、@Cuttlefish
+#
+# 映射说明：
+#   - hostname → mitm.domain。*.tslt.xyz、*.smkj33.top、*.ddly666.top 写作 +.后缀
+#     （本身及全部子域）；b.tslt.xyz 已被 +.tslt.xyz 覆盖，不再单列。
+#   - url reject-200 → action: reject-200（空的 200 响应）。
+#   - 公众号 getappmsgad 的「url response-body advertisement response-body ddgksf2013」
+#     是正文文本替换，对应 action: response-body + old/new（全局正则替换）。
+#   - script-response-body → response-js + 内联脚本。ProxyCat 不下载远程脚本，
+#     脚本必须内联；上游 re() 的两串 @ 分隔字面量按原样保留，替换行为一致。
+#   - 上游脚本中的 console.log 调试输出未移植（脚本沙箱没有 console，调用会中止改写）。
+#
+# 说明：本组规则仅针对特定小程序，无法去除小程序 5s 开屏广告；开屏与弹窗
+# 建议在微信里开启青少年模式（上游注释）。
+#
+# 用法：安装并完全信任 MITM 证书后，把本文件的 mitm 块合并进配置；已有 mitm 段时，
+# 把域名并入 domain、规则并入 rules。每个阶段按顺序采用首条命中的规则。
+mitm:
+  enable: true
+  domain:
+    - api.blibee.com
+    - ucmp.sf-express.com
+    - www.bbkj.work
+    - wx.wxqqurl.cn
+    - wp3.lobdol.cn
+    - awg.enmonster.com
+    - mp.weixin.qq.com
+    - wx.mygolbs.com
+    - jabi.coding.net
+    - api.bspapp.com
+    - 3dd0be8a-54fe-43ff-a0e7-f670c4f20432.bspapp.com
+    - +.tslt.xyz
+    - g.syshhc.top
+    - c.jxjt888.top
+    - www.laoguikeji.cn
+    - qj.bpojie.com
+    - m.xgjyouhui.com
+    - www.freeheikeji.cn
+    - xcx.xianbaow.com
+    - +.smkj33.top
+    - +.ddly666.top
+    - hkj178.com
+    - a.jxjt888.top
+    - lysl2020.com
+    - www.i3zh.com
+    - iosoi.cn
+    - jt.jxjt888.top
+    - gjsx.vip
+    - d.syshhc.top
+    - gz.gongzijx.com
+    - tvapp.guilaile.cn
+    - www.benbenfx.xyz
+    - 4thdimension.top
+    - tan.ipnas.ltd
+  ports: [443]
+  encrypted-sni-policy: skip
+  rules:
+    - url: '^https?:\/\/api\.blibee\.com\/cvsnotify-api\/cvs\/notify\/app\/banner\/v\d+$'
+      action: reject-200
+      author: ddgksf2013
+      description: 小程序_便利蜂横幅广告
+
+    - url: '^https?:\/\/ucmp\.sf-express\.com\/proxy\/operation-platform\/info-flow-adver\/query$'
+      action: reject-200
+      author: ddgksf2013
+      description: 小程序_顺丰速运信息流广告
+
+    - url: '^(http|https):\/\/mp\.weixin\.qq\.com\/mp\/getappmsgad'
+      action: response-body
+      old: advertisement
+      new: ddgksf2013
+      author: ddgksf2013
+      description: 公众号_图文去广告（把正文中的 advertisement 键改名，使客户端解析不到广告）
+
+    - url: '^https?:\/\/wx\.mygolbs\.com\/WxBusServer\/ApiData\.do'
+      action: response-js
+      author: Cuttlefish / ddgksf2013
+      description: 小程序_掌上公交去广告（zhangshanggongjiao.js）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          response.body = response.body.replace(/Ad":1/g, 'Ad":0').replace(/Ad_ab":1/g, 'Ad_ab":0')
+          return response
+        }
+
+    - url: '^(https?://)?([a-zA-Z0-9]+(-[a-zA-Z0-9]+)*\.)+[a-zA-Z]{2,}(:\d+)?/wp-json/[a-zA-Z0-9_-]+/(mp\/)?v\d/posts'
+      action: response-js
+      author: ddgksf2013
+      description: 小程序_通用 wp-json 广告字段清理（applet.js 的 re() 原样移植）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          // 上游 applet.js：以 @ 分隔的两串模式/替换，逐对做全局正则替换。
+          // 两个字面量按原文件逐字节保留（含上游的转写形态），行为与上游一致。
+          const patterns = '"excitationAd":"\\d"@Ad":"\d"@ad":true@AdId":"[^"]*"@adid":"[^"]*"@fr_videp_if":"1@adunit[^"]*"'
+          const replacements = '"excitationAd":"0"@Ad":"0"@ad":false@AdId":""@adid":""@fr_videp_if":"0@"'
+          let body = response.body
+          if (patterns.includes("@")) {
+            const rs = patterns.split("@"), ls = replacements.split("@")
+            for (let i = 0; i < rs.length; i++) {
+              body = body.replace(new RegExp(rs[i], "g"), ls[i])
+            }
+          } else {
+            body = body.replace(new RegExp(patterns, "g"), replacements)
+          }
+          response.body = body
+          return response
+        }

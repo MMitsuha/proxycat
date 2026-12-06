@@ -1,0 +1,157 @@
+# Keep 超级净化 · ProxyCat MITM 改写（ddgksf2013 移植）
+#
+# 原配置：ddgksf2013/Rewrite · AdBlock/KeepAds.conf（固定提交 dc3ea2c，V1.0.10，2025-03-26）
+# 原脚本：ddgksf2013/Scripts · keepStyle.js（SHA-256 前缀 199783afcdd891bf；固定提交 203e38b）
+# 作者：@ddgksf2013
+#
+# 映射说明：
+#   - hostname → mitm.domain。上游列表中的 IP 42.187.199.248 没有任何规则指向它，
+#     未列入 mitm.domain（如应用直连该 IP 且有广告，可自行补充）。
+#   - url reject-200 → action: reject-200（空的 200 响应）。
+#   - 三条 script-response-body 共用 keepStyle.js，脚本按 $request.url 分支；这里拆成
+#     三条专用 response-js。上游 start、preview 两个分支没有被本配置的规则引用，未移植。
+#   - config 规则的 URL 是 v\d，上游脚本只处理 v3 接口；移植保留了脚本内的 v3 判断，
+#     行为与上游一致（其他版本放行）。
+#   - JSON 改写加了存在性守卫：字段缺失时跳过该项改写并放行原响应。
+#
+# 用法：安装并完全信任 MITM 证书后合并 mitm 块。上游提示：请卸载重装 Keep 后使用。
+mitm:
+  enable: true
+  domain:
+    - hc-ssp.sm.cn
+    - api.gotokeep.com
+    - kad.gotokeep.com
+  ports: [443]
+  encrypted-sni-policy: skip
+  rules:
+    - url: '^https?:\/\/api\.gotokeep\.com\/guide-webapp\/v\d\/popup\/getPopUp'
+      action: reject-200
+      author: ddgksf2013
+      description: Keep_屏蔽应用内弹窗
+
+    - url: '^https?:\/\/api\.gotokeep\.com\/running\/v\d\/home\/dialog'
+      action: reject-200
+      author: ddgksf2013
+      description: Keep_屏蔽应用内弹窗（运动首页对话框）
+
+    - url: '^https?:\/\/api\.gotokeep\.com\/kprime\/v\d\/popups\/primeGuide'
+      action: reject-200
+      author: ddgksf2013
+      description: Keep_屏蔽部分启动弹窗
+
+    - url: '^https?:\/\/hc-ssp\.sm\.cn'
+      action: reject-200
+      author: ddgksf2013
+      description: Keep_屏蔽开屏广告请求（hc-ssp.sm.cn 全部路径）
+
+    - url: '^https?:\/\/kad\.gotokeep\.com\/op-engine-webapp\/v\d\/ad'
+      action: reject-200
+      author: ddgksf2013
+      description: Keep_屏蔽开屏广告请求（kad.gotokeep.com）
+
+    - url: '^https?:\/\/api.gotokeep.com/cauchy/growth/init'
+      action: reject-200
+      author: ddgksf2013
+      description: Keep_屏蔽青少年弹窗
+
+    - url: '^https?:\/\/api\.gotokeep\.com\/search\/v\d\/default\/keyword\/list'
+      action: reject-200
+      author: ddgksf2013
+      description: Keep_屏蔽搜索栏自动填充词
+
+    - url: '^https?:\/\/api\.gotokeep\.com\/search\/v\d\/hotword\/list'
+      action: reject-200
+      author: ddgksf2013
+      description: Keep_屏蔽热词
+
+    - url: '^https?:\/\/api\.gotokeep\.com\/search\/v\d\/hotHashtag\/list'
+      action: reject-200
+      author: ddgksf2013
+      description: Keep_屏蔽热词（话题）
+
+    - url: '^https?:\/\/api\.gotokeep\.com\/search\/v\d\/hotCourse\/list'
+      action: reject-200
+      author: ddgksf2013
+      description: Keep_屏蔽hotCourse
+
+    - url: '^https?:\/\/api\.gotokeep\.com\/op-engine-webapp\/v\d\/ad'
+      action: reject-200
+      author: ddgksf2013
+      description: Keep_屏蔽adwebapp
+
+    - url: '^https?:\/\/api\.gotokeep\.com\/ads\/v\d\/ads\/preload'
+      action: reject-200
+      author: ddgksf2013
+      description: Keep_屏蔽广告预加载
+
+    - url: '^https?:\/\/api\.gotokeep\.com\/training\/box\/config'
+      action: reject-200
+      author: ddgksf2013
+      description: Keep_屏蔽adbox
+
+    - url: '^https?:\/\/api\.gotokeep\.com\/anno\/v\d\/upgrade\/check'
+      action: reject-200
+      author: ddgksf2013
+      description: Keep_屏蔽更新检查
+
+    - url: '^https?:\/\/api\.gotokeep\.com\/athena\/v\d\/people\/my$'
+      action: response-js
+      author: ddgksf2013
+      description: Keep_我的页面去推广（keepStyle.js people/my 分支）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (!obj.data) return response
+          obj.data.floatingInfo = {}
+          if (obj.data.memberInfo) delete obj.data.memberInfo
+          response.body = JSON.stringify(obj)
+          return response
+        }
+
+    - url: '^https?:\/\/api\.gotokeep\.com\/config\/v\d\/basic'
+      action: response-js
+      author: ddgksf2013
+      description: Keep_应用底部栏净化（keepStyle.js config/v3/basic 分支）
+      script: |
+        function rewrite(response) {
+          // 上游脚本只处理 v3 接口，这里保留同样的判断。
+          if ((response.url || "").indexOf("config/v3/basic") === -1) return response
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          const ctrl = obj.data && obj.data.bottomBarControl
+          if (!ctrl) return response
+          ctrl.defaultTab = "home"
+          if (ctrl.tabs) {
+            const values = Array.isArray(ctrl.tabs) ? ctrl.tabs : Object.values(ctrl.tabs)
+            ctrl.tabs = values.filter(function (tab) {
+              return tab && (tab.tabType === "home" || tab.tabType === "dynamic_sports" || tab.tabType === "personal")
+            })
+          }
+          obj.data.homeTabs = [
+            {type: "homeRecommend", order: 1, name: "推荐", schema: "keep://homepage/homeRecommend", showInFewDays: 7, reverseSwitch: false, default: true},
+            {type: "homePrime", order: 2, name: "会员", schema: "keep://coursepage/homePrime", showInFewDays: 7, reverseSwitch: false, default: false}
+          ]
+          response.body = JSON.stringify(obj)
+          return response
+        }
+
+    - url: '^https?:\/\/api\.gotokeep\.com\/twins\/v4\/feed\/course'
+      action: response-js
+      author: ddgksf2013
+      description: Keep_首页信息流去广告（keepStyle.js twins 分支）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (!obj.data || !obj.data.modules) return response
+          const modules = Array.isArray(obj.data.modules) ? obj.data.modules : Object.values(obj.data.modules)
+          obj.data.modules = modules.filter(function (m) {
+            return !(m && (m.code === "homepageCommonContainer" || m.code === "homepageLive"))
+          })
+          response.body = JSON.stringify(obj)
+          return response
+        }

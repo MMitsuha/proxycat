@@ -1,0 +1,233 @@
+# 什么值得买净化 · ProxyCat MITM 改写（ddgksf2013 移植）
+#
+# 原配置：ddgksf2013/Rewrite · AdBlock/SmzdmAds.conf（固定提交 dc3ea2c，V1.0.3，2024-08-12）
+# 原脚本：ddgksf2013/Scripts · smzdm_json.js（SHA-256 前缀 cbcabf770447117a；固定提交 203e38b）
+# 作者：@blackmatrix7、@ddgksf2013
+#
+# 映射说明：
+#   - hostname → mitm.domain；*.zdmimg.com → +.zdmimg.com。
+#   - url reject-200 → action: reject-200。
+#   - 十条 script-response-body 共用 smzdm_json.js，脚本按 $request.url 分支；
+#     这里按原配置的规则顺序拆成十条专用 response-js，分支逻辑逐条对应。
+#   - 上游的「首页 component」分支对 list 类型过滤条件是 zz_content.model_type，
+#     按原样保留；各分支加了存在性守卫，字段缺失时跳过改写并放行原响应。
+#   - console.log 调试输出未移植（脚本沙箱没有 console）。
+#
+# 用法：安装并完全信任 MITM 证书后合并 mitm 块。
+mitm:
+  enable: true
+  domain:
+    - app-api.smzdm.com
+    - +.zdmimg.com
+    - homepage-api.smzdm.com
+    - haojia-api.smzdm.com
+    - haojia.m.smzdm.com
+    - baike-api.smzdm.com
+    - s-api.smzdm.com
+    - zhiyou.m.smzdm.com
+  ports: [443]
+  encrypted-sni-policy: skip
+  rules:
+    - url: '^https?:\/\/s-api\.smzdm\.com\/sou\/search_default_keyword'
+      action: response-js
+      author: ddgksf2013
+      description: 什么值得买_搜索框填词（smzdm_json.js search_default_keyword 分支）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          obj.data = {home: [{keyword: "", show_search_word: "", source: "发现"}]}
+          response.body = JSON.stringify(obj)
+          return response
+        }
+
+    - url: '^https?:\/\/haojia\.m\.smzdm\.com\/detail_modul\/other_modul'
+      action: reject-200
+      author: blackmatrix7
+      description: 什么值得买_好价详情页去广告（other_modul）
+
+    - url: '^https?:\/\/haojia\.m\.smzdm\.com\/detail_modul\/user_related_modul'
+      action: reject-200
+      author: blackmatrix7
+      description: 什么值得买_好价详情页红包小助手（user_related_modul）
+
+    - url: '^https?:\/\/haojia\.m\.smzdm\.com\/detail_modul\/wiki_related_modul'
+      action: reject-200
+      author: blackmatrix7
+      description: 什么值得买_好价详情页 Wiki（wiki_related_modul）
+
+    - url: '^https?:\/\/app-api\.smzdm\.com\/util\/loading'
+      action: response-js
+      author: blackmatrix7 / ddgksf2013
+      description: 什么值得买_开屏去广告（smzdm_json.js util/loading 分支）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (!Array.isArray(obj.data)) return response
+          obj.data.forEach(function (t) {
+            t.start_date = "2030-12-24 00:00:00"
+            t.end_date = "2030-12-24 23:59:59"
+            t.unix_start_date = "1924272000"
+            t.unix_end_date = "1924358399"
+            t.is_show_ad = "0"
+          })
+          response.body = JSON.stringify(obj)
+          return response
+        }
+
+    - url: '^https?:\/\/.*zdmimg\.com\/cpm\/api\/v\d\/advert_distribution\/get_all_advertise'
+      action: response-js
+      author: blackmatrix7 / ddgksf2013
+      description: 什么值得买_开屏去广告（smzdm_json.js get_all_advertise 分支）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (!obj.data) return response
+          obj.data.start_date = "2030-12-24 00:00:00"
+          obj.data.end_date = "2030-12-24 23:59:59"
+          obj.data.unix_start_date = "1924272000"
+          obj.data.unix_end_date = "1924358399"
+          obj.data.is_show_ad = "0"
+          response.body = JSON.stringify(obj)
+          return response
+        }
+
+    - url: '^https?:\/\/homepage-api\.smzdm\.com\/v3\/home'
+      action: response-js
+      author: blackmatrix7 / ddgksf2013
+      description: 什么值得买_首页去广告（smzdm_json.js v3/home 分支）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (!obj.data || !Array.isArray(obj.data.component)) return response
+          obj.data.component = obj.data.component.filter(function (t) {
+            if (!t) return false
+            if (t.zz_type === "banner" && Array.isArray(t.zz_content)) {
+              t.zz_content = t.zz_content.filter(function (c) { return !(c && c.tag === "广告") })
+            } else if (t.zz_type === "list" && Array.isArray(t.zz_content)) {
+              t.zz_content = t.zz_content.filter(function (c) {
+                return !(c && c.zz_content && c.zz_content.model_type === "ads")
+              })
+            } else if (t.zz_type === "circular_banner" && t.zz_content && t.zz_content.circular_banner_option) {
+              t.zz_content.circular_banner_option.background = "1"
+              t.zz_content.circular_banner_option.color_card = "#ffffff"
+              t.zz_content.circular_banner_option.img = ""
+            }
+            return t.zz_type !== "top_banner" && t.zz_type !== "hongbao"
+          })
+          response.body = JSON.stringify(obj)
+          return response
+        }
+
+    - url: '^https?:\/\/haojia-api\.smzdm\.com\/home\/list'
+      action: response-js
+      author: blackmatrix7
+      description: 什么值得买_好价去广告（smzdm_json.js home/list 分支）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (!obj.data) return response
+          if (Array.isArray(obj.data.banner_v2)) {
+            obj.data.banner_v2 = obj.data.banner_v2.filter(function (t) {
+              return t && t.cell_type === "21028"
+            })
+          }
+          if (Array.isArray(obj.data.rows)) {
+            obj.data.rows = obj.data.rows.filter(function (t) {
+              return !t || !Object.prototype.hasOwnProperty.call(t, "ad_banner_id")
+            })
+          }
+          response.body = JSON.stringify(obj)
+          return response
+        }
+
+    - url: '^https?:\/\/haojia\.m\.smzdm\.com\/detail_modul\/article_releated_modul'
+      action: response-js
+      author: blackmatrix7
+      description: 什么值得买_好价详情页去广告（smzdm_json.js article_releated_modul 分支）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (!obj.data) return response
+          obj.data.lanmu_qikan = {}
+          response.body = JSON.stringify(obj)
+          return response
+        }
+
+    - url: '^https?:\/\/baike-api\.smzdm\.com\/home_v3\/list'
+      action: response-js
+      author: blackmatrix7
+      description: 什么值得买_百科去广告（smzdm_json.js home_v3/list 分支）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (!obj.data || !Array.isArray(obj.data.rows)) return response
+          obj.data.rows = obj.data.rows.filter(function (t) {
+            if (!t) return true
+            return !Object.prototype.hasOwnProperty.call(t, "ad_banner_id") || t.ad_banner_id === ""
+          })
+          response.body = JSON.stringify(obj)
+          return response
+        }
+
+    - url: '^https?:\/\/s-api\.smzdm\.com\/sou\/list_v10'
+      action: response-js
+      author: blackmatrix7
+      description: 什么值得买_搜索结果去广告（smzdm_json.js list_v10 分支）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (!obj.data || !Array.isArray(obj.data.rows)) return response
+          obj.data.rows = obj.data.rows.filter(function (t) {
+            return !(t && t.article_tag === "广告")
+          })
+          response.body = JSON.stringify(obj)
+          return response
+        }
+
+    - url: '^https?:\/\/s-api\.smzdm\.com\/sou\/filter\/tags\/hot_tags'
+      action: response-js
+      author: blackmatrix7
+      description: 什么值得买_搜索标签去广告（smzdm_json.js hot_tags 分支）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (!obj.data) return response
+          obj.data.hongbao = {}
+          response.body = JSON.stringify(obj)
+          return response
+        }
+
+    - url: '^https?:\/\/zhiyou\.m\.smzdm\.com\/user\/vip\/ajax_get_banner'
+      action: response-js
+      author: blackmatrix7
+      description: 什么值得买_值会员权益中心banner广告（smzdm_json.js ajax_get_banner 分支）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (!obj.data || !Array.isArray(obj.data.big_banner)) return response
+          obj.data.big_banner = obj.data.big_banner.filter(function (t) {
+            return !(t && t.logo_title === "广告")
+          })
+          response.body = JSON.stringify(obj)
+          return response
+        }

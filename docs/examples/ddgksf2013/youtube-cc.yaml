@@ -1,0 +1,58 @@
+# YouTube 无中文字幕机翻 · ProxyCat MITM 改写（id77 配置，ddgksf2013 索引收录）
+#
+# 原配置：id77/QuantumultX · rewrite/Youtube_CC.conf（master，2026-12-06 取得）
+#
+# 映射说明：
+#   - hostname www.youtube.com → mitm.domain（与 youtube-ads-qx.yaml 的域名合并时
+#     去重即可）。
+#   - 上游用 request-header 在请求行的 " HTTP/1.1" 前插入 &tlang=zh-Hans（QX 特有
+#     写法，并用订阅链接片段 #out=Hant/#out=Hans 经资源解析器在简体/繁体两版之间
+#     切换）。ProxyCat 的请求脚本可直接修改请求 URL，改用 request-js 实现同样效果；
+#     简体版默认启用，繁体版默认停用，需要时只启用其一（每阶段按顺序首条命中）。
+#   - 触发条件保留上游正则语义：请求带 lang 参数、lang 不是中文（简体版排除 zh 与
+#     zh-Hans，繁体版排除 zh-Hant）、且尚未带目标 tlang 时，追加 &tlang=<目标>。
+#     上游正则要求 lang 不是第一个查询参数；移植只要求 lang 参数存在，更宽松。
+#
+# 用法：安装并完全信任 MITM 证书后合并 mitm 块。在 YouTube 客户端/网页播放器里
+# 选择非中文外挂或 CC 字幕（如 English），timedtext 接口返回的字幕会被机器翻译为
+# 中文。YouTube 使用 QUIC（UDP 443）时绕过 MITM，必要时参考 youtube-ads-qx.yaml
+# 增加丢弃 UDP 443 的 AND 规则。
+mitm:
+  enable: true
+  domain:
+    - www.youtube.com
+  ports: [443]
+  encrypted-sni-policy: skip
+  rules:
+    - url: '^https?:\/\/www\.youtube\.com\/api\/timedtext'
+      action: request-js
+      author: id77
+      description: YouTube无中文字幕机翻（简体 zh-Hans）
+      script: |
+        function rewrite(request) {
+          const url = request.url || ""
+          if (/[?&]tlang=zh-Hans(&|$)/.test(url)) return request
+          const m = url.match(/[?&]lang=([^&]*)/)
+          if (!m) return request
+          // 上游正则 lang=(?!(zh|zh\-Hans)&)：lang 为 zh 或 zh-Hans 时不追加。
+          if (m[1] === "zh" || m[1] === "zh-Hans") return request
+          request.url = url + "&tlang=zh-Hans"
+          return request
+        }
+
+    - url: '^https?:\/\/www\.youtube\.com\/api\/timedtext'
+      action: request-js
+      enabled: false
+      author: id77
+      description: YouTube无中文字幕机翻（繁体 zh-Hant；默认停用）
+      script: |
+        function rewrite(request) {
+          const url = request.url || ""
+          if (/[?&]tlang=zh-Hant(&|$)/.test(url)) return request
+          const m = url.match(/[?&]lang=([^&]*)/)
+          if (!m) return request
+          // 上游正则 lang=(?!zh\-Hant&)：lang 为 zh-Hant 时不追加。
+          if (m[1] === "zh-Hant") return request
+          request.url = url + "&tlang=zh-Hant"
+          return request
+        }

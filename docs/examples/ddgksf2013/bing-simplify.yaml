@@ -1,0 +1,62 @@
+# Bing 首页简化 · ProxyCat MITM 改写（ddgksf2013 移植）
+#
+# 原配置：ddgksf2013/Rewrite · AdBlock/BingSimplify.conf（固定提交 dc3ea2c，V1.0.4，2023-12-18）
+# 原脚本：ddgksf2013/Scripts · bing.js（SHA-256 前缀 12ecdd295de9c427；固定提交 203e38b）
+# 作者：@ddgksf2013（信息流规则来源 @LE）
+#
+# 映射说明：
+#   - hostname → mitm.domain。
+#   - url reject-dict → action: reject-dict（返回空 JSON 对象 {}）。
+#   - script-response-body → response-js + 内联脚本：过滤 data.apps 中
+#     appCategory 为 News/Operation/Entertainment 的卡片，以及 Weather、
+#     Weather: Maps、0News-L2SDK-Interests 应用；解析失败时放行原响应。
+#   - 上游脚本对非目标 URL 的 $done({}) 分支由规则 URL 正则承担，未移植。
+#   - console.log 调试输出未移植（脚本沙箱没有 console）。
+#
+# 用法：安装并完全信任 MITM 证书后合并 mitm 块。上游提示：如首页仍有旧卡片，
+# 请卸载重装 Bing。
+mitm:
+  enable: true
+  domain:
+    - sapphire.api.microsoftapp.net
+    - assets.msn.com
+    - api.msn.com
+  ports: [443]
+  encrypted-sni-policy: skip
+  rules:
+    - url: '^https?:\/\/sapphire\.api\.microsoftapp\.net\/config\/api\/v1\/get'
+      action: response-js
+      author: ddgksf2013
+      description: Bing_首页优化（bing.js：移除资讯/运营/娱乐卡片与天气应用）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          const data = obj && obj.data
+          if (data && Array.isArray(data.apps)) {
+            data.apps = data.apps.filter(function (app) {
+              if (!app) return true
+              if (app.appCategory === "News" || app.appCategory === "Operation" || app.appCategory === "Entertainment") return false
+              if (app.appName === "Weather" || app.appName === "Weather: Maps" || app.appName === "0News-L2SDK-Interests") return false
+              return true
+            })
+          }
+          response.body = JSON.stringify(obj)
+          return response
+        }
+
+    - url: '^https?:\/\/assets\.msn\.com\/service\/weather\/locations\/search'
+      action: reject-dict
+      author: ddgksf2013
+      description: Bing_位置请求
+
+    - url: '^https:\/\/assets\.msn\.com\/service\/news\/feed\/pages\/startmhp'
+      action: reject-dict
+      author: LE
+      description: Bing_信息流
+
+    - url: '^https?:\/\/api\.msn\.com\/weather'
+      action: reject-dict
+      author: ddgksf2013
+      description: Bing_天气请求

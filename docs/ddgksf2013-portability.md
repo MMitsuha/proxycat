@@ -9,6 +9,39 @@
 - 双向文本与字节数据能覆盖 JSON、HTML 与 protobuf 的读写。编码器、消息定义及压缩库仍须由移植脚本提供。请求端动态合成本地响应（如 12306）、使用指定代理策略发起探测、富通知打开链接或附图片、资源解析器等均需独立评估。具备普通联网、手动运行或文本通知能力不足以证明这些行为等价。
 - 定时与手动脚本常复用面向多个代理客户端和 Node 的工具库。脚本表记录源码中能观察到的宿主标识，包含库代码和注释中可能未执行的分支。需按实际入口核对存储共享、超时、脚本体积、请求属性、回调完成时机与通知参数。此次审查未运行上游脚本或使用真实账户验证。
 
+## 已移植示例（2026-12-06）
+
+下表条目已按本清单的结论改写为 ProxyCat 可使用的 `mitm` 规则块，位于 `docs/examples/ddgksf2013/`。每份文件头部注明上游来源与固定提交；拒绝、302、正文替换映射为对应动作，JQ 表达式与远程脚本按行为改写为内联 JavaScript，通配主机名改用内联规则集正则。96 个内联脚本已逐个通过语法检查（node --check）与样本数据的行为验证；24 份配置已注册进原生 MITM 编辑器测试（`libmihomo/youtube_examples_test.go`）。原生编辑器不接受 `rules` 列表内的注释行，规则的出处信息并入 `description`，映射说明放在文件头部注释。
+
+| 文件 | 对应索引条目 | 移植要点 |
+|---|---|---|
+| wechat-applet.yaml | 微信小程序去广告、公众号图文去广告 | 2 条 reject-200、getappmsgad 正文替换、掌上公交与 wp-json 两条内联脚本（re() 字面量原样保留） |
+| ximalaya.yaml | 喜马拉雅去广告 | 19 条 reject、5 条内联脚本；`*.xima*.*`/`*.xmcdn.*` 改为规则集 DOMAIN-REGEX |
+| keep.yaml | Keep超级净化 | 14 条 reject-200、3 条内联脚本；config 分支保留上游 v3 判断；IP 主机无规则未列入 |
+| cainiao.yaml | 菜鸟裹裹去广告 | amdc UA 探测、4 条内联脚本、8 条 reject-200；ports 含 80，显式加入 amdc.m.taobao.com |
+| qidian.yaml | 起点去广告 | 单规则分支脚本（app2smile 上游）；作者的调试通知未移植 |
+| pipixia.yaml | 皮皮虾净化及去水印 | 内联脚本保留 15+ 位 id 精度处理与水印替换；307 app_name 规则依赖 QX 应用匹配，未移植 |
+| smzdm.yaml | 什么值得买 | 3 条 reject-200、10 条内联脚本（smzdm_json.js 各分支拆分） |
+| weread.yaml | 微信阅读精简 | 内联脚本（Maasea/sgmodule pattern）；discoverfeed 两分支不在 pattern 内，未移植 |
+| goofish.yaml | 闲鱼净化[JQ版] | 11 条 JQ 改写为 JS、2 条 reject-200、amdc；iyes.youku.com 为连接级规则，注释提示加入 rules 段 |
+| taopiaopiao.yaml | 淘票票净化 | 8 条 JQ 改写为 JS、amdc；URL 补锚定与转义 |
+| bing-simplify.yaml | Bing首页简化 | 1 条内联脚本、3 条 reject-dict |
+| caiyun.yaml | 彩云天气净化 | 10 条内联脚本、1 条 reject-200；2 条 VIP 解锁规则默认停用（上游要求旧版并加域名） |
+| qishui-music.yaml | 汽水音乐净化[JQ版] | 5 条 JQ 改写、6 条 reject-200；tnc 通配主机改为规则集正则 |
+| xiaoyuzhou.yaml | 小宇宙FM去广告 | 1 条 JQ 改写、4 条 reject-200；直连 IP 无规则未列入 |
+| moji-weather.yaml | 墨迹天气去广告 | 1 条 JQ 改写、6 条 reject-200；adlaunch.moji.com 注释提示加入 rules 段 |
+| china-unicom.yaml | 中国联通去广告 | 7 条 JQ 改写、2 条 reject；ad.10010.com 注释提示加入 rules 段 |
+| netease-mail.yaml | 网易邮箱大师净化[JQ版] | 2 条 JQ 改写、4 条 reject-dict、1 条 reject-200 |
+| didi.yaml | 滴滴出行 | 12 条 JQ 改写、12 条 reject-dict；host/ip-cidr 连接级拦截以注释给出 rules 段写法 |
+| endless-google.yaml | Google自动翻页 | HTML 响应注入用户脚本（模板字符串逐字节保留）；`www.google.*` 改为规则集正则 |
+| bilibili-cc.yaml | B站CC繁体字幕转简体 | 繁简字表原样内联，逐字符 indexOf 改为每次调用建 Map，与上游 Simplized 等价 |
+| bilibili-upos.yaml | UposRedirect | 单条 302，$1 捕获组引用 |
+| vvebo.yaml | VVebo修复用户时间线 | 2 条 request-js 共用同一脚本文本以共享存储命名空间（$prefs → storage），1 条 response-js；无 uid 时放行（上游会拼出 undefined） |
+| q-search.yaml | Safari超级搜索V2.0 | 83 条 302，正则原样保留，兜底 Google 规则排最后 |
+| youtube-cc.yaml | Youtube无中文字幕机翻方案 | request-js 追加 tlang（上游为请求行 hack）；简体启用、繁体停用 |
+
+未移植：百度搜索去广告（limbopro 第三方配置，脚本向页面注入 limbopro.com 远程用户脚本，且覆盖大量非搜索站点）；「任务」小节的签到脚本（依赖 QX 的 cookie 读取、富通知等宿主机制，ProxyCat 脚本任务需用户手动提供参数，另行评估）；清单中标注「需人工还原或核对分支」「待取得源码」「需本地响应语义」的条目（Spotify、Emby、贴吧、高德、网易云、微博、12306、酷安、Pixiv、Reddit、京东比价、TestFlight、豆瓣等）。
+
 
 ## 入口范围
 

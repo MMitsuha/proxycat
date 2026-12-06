@@ -1,0 +1,198 @@
+# 彩云天气净化 · ProxyCat MITM 改写（ddgksf2013 移植）
+#
+# 原配置：ddgksf2013/Rewrite · AdBlock/CaiYunAds.conf（固定提交 dc3ea2c，V1.0.8，2024-09-27）
+# 原脚本：ddgksf2013/Scripts · caiyun_json.js（SHA-256 前缀 1a165112aac24bf3；固定提交 203e38b）
+# 作者：@ddgksf2013
+#
+# 映射说明：
+#   - hostname → mitm.domain。上游注释说明：VIP 解锁相关规则（前两条）针对旧版
+#     ≤ 7.20.2、需要登录，且要把 biz.cyapi.cn 加入 MITM；域名已列入，两条规则
+#     默认 enabled: false，需要时在 MITM 编辑器里启用。
+#   - 十条 script-response-body 共用 caiyun_json.js，脚本按 $request.url 分支；
+#     这里拆成十条专用 response-js。部分分支（图层/活动推广、首页顶部、消息中心、
+#     雨季特惠、发现页 banners/活动）直接用固定 JSON 替换响应，与上游一致。
+#   - 上游脚本中 /v2/user 的分支带 URL 判断，移植保留；其余分支由规则 URL 选定。
+#   - JSON 改写加了存在性守卫：字段缺失时跳过该项改写并放行原响应。
+#   - url reject-200 → action: reject-200。
+#
+# 用法：安装并完全信任 MITM 证书后合并 mitm 块。
+mitm:
+  enable: true
+  domain:
+    - wrapper.cyapi.cn
+    - api.caiyunapp.com
+    - starplucker.cyapi.cn
+    - ad.cyapi.cn
+    - biz.cyapi.cn
+  ports: [443]
+  encrypted-sni-policy: skip
+  rules:
+    - url: '^https?:\/\/biz\.cyapi\.cn\/api\/v\d\/user_detail'
+      action: response-js
+      enabled: false
+      author: ddgksf2013
+      description: 彩云天气_伪装VIP（user_detail 接口；需旧版 ≤ 7.20.2 并登录，默认停用）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          const info = obj && obj.vip_info
+          if (!info) return response
+          for (const key of ["svip", "vip"]) {
+            if (info[key]) info[key] = {expires_time: "1892260800", is_auto_renewal: true}
+          }
+          response.body = JSON.stringify(obj)
+          return response
+        }
+
+    - url: '^https?:\/\/biz\.cyapi\.cn\/v\d\/user'
+      action: response-js
+      enabled: false
+      author: ddgksf2013
+      description: 彩云天气_伪装VIP（/v2/user 接口；需旧版 ≤ 7.20.2 并登录，默认停用）
+      script: |
+        function rewrite(response) {
+          // 上游脚本只处理 /v2/user 接口，这里保留同样的判断。
+          if ((response.url || "").indexOf("/v2/user") === -1) return response
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          const r = obj && obj.result
+          if (!r) return response
+          r.is_vip = 1
+          r.svip_expired_at = 1892260800
+          if (r.wt && r.wt.vip) r.wt.vip.expired_at = 1892260800
+          r.svip_take_effect = 1
+          r.vip_type = "s"
+          response.body = JSON.stringify(obj)
+          return response
+        }
+
+    - url: '^https?:\/\/wrapper\.cyapi\.cn\/v\d\/activity'
+      action: response-js
+      author: ddgksf2013
+      description: 彩云天气_图层推广（固定活动 JSON 替换）
+      script: |
+        function rewrite(response) {
+          // 上游：type_id=A03 时返回 aichat 标签栏活动，否则返回空活动列表。
+          if ((response.url || "").indexOf("type_id=A03") !== -1) {
+            response.body = JSON.stringify({status: "ok", activities: [{type: "tabbar", name: "aichat", feature: false}]})
+          } else {
+            response.body = JSON.stringify({status: "ok", activities: [{items: [{}]}]})
+          }
+          return response
+        }
+
+    - url: '^https?:\/\/api\.caiyunapp\.com\/v\d\/activity'
+      action: response-js
+      author: ddgksf2013
+      description: 彩云天气_活动推广（固定活动 JSON 替换）
+      script: |
+        function rewrite(response) {
+          if ((response.url || "").indexOf("type_id=A03") !== -1) {
+            response.body = JSON.stringify({status: "ok", activities: [{type: "tabbar", name: "aichat", feature: false}]})
+          } else {
+            response.body = JSON.stringify({status: "ok", activities: [{items: [{}]}]})
+          }
+          return response
+        }
+
+    - url: '^https?:\/\/starplucker\.cyapi\.cn\/v\d/operation/homefeatures'
+      action: response-js
+      author: ddgksf2013
+      description: 彩云天气_首页顶部推广（返回空 data）
+      script: |
+        function rewrite(response) {
+          response.body = JSON.stringify({data: []})
+          return response
+        }
+
+    - url: '^https?:\/\/starplucker\.cyapi\.cn\/v\d/notification/message_center'
+      action: response-js
+      author: ddgksf2013
+      description: 彩云天气_SVIP提醒推广（返回空消息列表）
+      script: |
+        function rewrite(response) {
+          response.body = JSON.stringify({messages: []})
+          return response
+        }
+
+    - url: '^https?:\/\/starplucker\.cyapi\.cn\/v\d/config/cypage'
+      action: response-js
+      author: ddgksf2013
+      description: 彩云天气_雨季特惠提醒（清空弹窗与动作）
+      script: |
+        function rewrite(response) {
+          response.body = JSON.stringify({popups: [], actions: []})
+          return response
+        }
+
+    - url: '^https?:\/\/starplucker\.cyapi\.cn\/v\d/operation/feeds'
+      action: response-js
+      author: ddgksf2013
+      description: 彩云天气_发现页信息流推荐（只保留有人查看的条目）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (!Array.isArray(obj.data)) return response
+          obj.data = obj.data.filter(function (x) {
+            return x && typeof x.category_times_text === "string" && x.category_times_text.indexOf("人查看") !== -1
+          })
+          response.body = JSON.stringify(obj)
+          return response
+        }
+
+    - url: '^https?:\/\/starplucker\.cyapi\.cn\/v\d/operation/banners'
+      action: response-js
+      author: ddgksf2013
+      description: 彩云天气_发现页banners（替换为单条避险文章横幅）
+      script: |
+        function rewrite(response) {
+          response.body = JSON.stringify({data: [{
+            avatar: "https://cdn-w.caiyunapp.com/p/app/operation/prod/banner/668502d5c3a2362582a2a5da/d9f198473e7f387d13ea892719959ddb.jpg",
+            url: "https://cdn-w.caiyunapp.com/p/app/operation/prod/article/66850143c3a2362582a2a5d9/index.html",
+            title: "暴雨来袭，这些避险“秘籍”你学会了吗？",
+            banner_type: "article"
+          }]})
+          return response
+        }
+
+    - url: '^https?:\/\/starplucker\.cyapi\.cn\/v\d/operation/features'
+      action: response-js
+      author: ddgksf2013
+      description: 彩云天气_发现页中间部分（只保留 cy:// 内跳条目）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (!Array.isArray(obj.data)) return response
+          obj.data = obj.data.filter(function (x) {
+            return x && typeof x.url === "string" && x.url.indexOf("cy://") !== -1
+          })
+          response.body = JSON.stringify(obj)
+          return response
+        }
+
+    - url: '^https?:\/\/starplucker\.cyapi\.cn\/v\d/campaigns'
+      action: response-js
+      author: ddgksf2013
+      description: 彩云天气_发现页活动（替换为驾驶天气入口）
+      script: |
+        function rewrite(response) {
+          response.body = JSON.stringify({campaigns: [{
+            name: "driveweather",
+            title: "驾驶天气新功能",
+            url: "cy://page_driving_weather",
+            cover: "https://cdn-w.caiyunapp.com/p/banner/test/668d442c4fe75aca7251c161.png"
+          }]})
+          return response
+        }
+
+    - url: '^https?:\/\/ad\.cyapi\.cn\/v\d'
+      action: reject-200
+      author: ddgksf2013
+      description: 彩云天气_通用广告请求

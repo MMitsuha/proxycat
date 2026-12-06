@@ -1,0 +1,380 @@
+# 滴滴出行净化 · ProxyCat MITM 改写（ZenmoFeiShi 片段，ddgksf2013 索引收录；JQ 已按行为改写为 JS）
+#
+# 原配置：ZenmoFeiShi/Qx · Didichuxing.snippet（main，2026-12-06 取得，2026-6-13 更新）
+# 作者：怎么肥事（ZenmoFeiShi）
+#
+# 映射说明：
+#   - 十二个 `url reject-dict` 重写 → action: reject-dict（返回空 JSON 对象 {}）。
+#   - 十二个 jsonjq-response-body → response-js：JQ 的 map(select(…))、del(…)、
+#     赋值与下标操作按行为改写为等价 JS，并加了存在性守卫（目标字段缺失时跳过
+#     该项改写、放行原响应；上游 JQ 在 null 上报错时行为同样是放行）。
+#   - hostname 中的域名列入 mitm.domain；IP 通配主机（117.51.168.* 等）没有规则
+#     直接指向，未列入。
+#   - 片段开头的连接级拦截不属于重写：请在配置的 rules 段添加下面注释列出的
+#     DOMAIN/IP-CIDR REJECT 规则。
+#
+# 请在配置的 rules 段添加（QX 原片段的 host/ip-cidr 规则）：
+#   - DOMAIN,gwp.xiaojukeji.com,REJECT
+#   - IP-CIDR,139.199.244.6/32,REJECT
+#   - IP-CIDR,113.46.225.9/32,REJECT
+#   - IP-CIDR,139.199.244.7/32,REJECT
+#   - IP-CIDR,113.46.225.8/32,REJECT
+#   - IP-CIDR,123.207.209.39/32,REJECT
+#   - IP-CIDR,123.207.209.60/32,REJECT
+#   - IP-CIDR,139.199.240.15/32,REJECT
+#   - IP-CIDR,139.199.240.12/32,REJECT
+#   - IP-CIDR,116.85.3.37/32,REJECT
+#   - IP-CIDR,162.14.157.2/32,REJECT
+#   - IP-CIDR,162.14.157.24/32,REJECT
+#   - IP-CIDR,116.85.1.0/32,REJECT
+#   - IP-CIDR,116.85.1.17/32,REJECT
+#   - IP-CIDR,116.85.1.22/32,REJECT
+#   - IP-CIDR,116.85.3.25/32,REJECT
+mitm:
+  enable: true
+  domain:
+    - common.diditaxi.com.cn
+    - freight.xiaojukeji.com
+    - daijia.kuaidadi.com
+    - ct.xiaojukeji.com
+    - res.xiaojukeji.com
+    - conf.diditaxi.com.cn
+    - api.udache.com
+    - mapi.xiaojukeji.com
+    - manhattan.webapp.xiaojukeji.com
+    - ddpay.xiaojukeji.com
+  ports: [443]
+  encrypted-sni-policy: skip
+  rules:
+    - url: '^https:\/\/res\.xiaojukeji\.com\/resapi\/activity\/getMulti\?'
+      action: reject-dict
+      author: ZenmoFeiShi
+      description: 滴滴_活动聚合接口（getMulti）
+
+    - url: '^https:\/\/res\.xiaojukeji\.com\/resapi\/activity\/xpget'
+      action: reject-dict
+      author: ZenmoFeiShi
+      description: 滴滴_活动接口（xpget）
+
+    - url: '^https:\/\/ct\.xiaojukeji\.com\/agent\/v3\/feeds'
+      action: reject-dict
+      author: ZenmoFeiShi
+      description: 滴滴_信息流（agent feeds）
+
+    - url: '^https:\/\/freight\.xiaojukeji\.com\/gateway'
+      action: reject-dict
+      author: ZenmoFeiShi
+      description: 滴滴_货运网关
+
+    - url: '^https:\/\/daijia\.kuaidadi\.com:443\/gateway'
+      action: reject-dict
+      author: ZenmoFeiShi
+      description: 滴滴_代驾网关
+
+    - url: '^https:\/\/res\.xiaojukeji\.com\/resapi\/activity\/mget'
+      action: reject-dict
+      author: ZenmoFeiShi
+      description: 滴滴_活动接口（mget）
+
+    - url: '^https:\/\/conf\.diditaxi\.com\.cn\/homepage\/v\d\/other\/fast'
+      action: reject-dict
+      author: ZenmoFeiShi
+      description: 滴滴_首页配置（fast）
+
+    - url: '^https:\/\/conf\.diditaxi\.com\.cn\/homepage\/v\d\/other\/slow'
+      action: reject-dict
+      author: ZenmoFeiShi
+      description: 滴滴_首页配置（slow）
+
+    - url: '^https:\/\/conf\.diditaxi\.com\.cn\/dynamic\/conf'
+      action: reject-dict
+      author: ZenmoFeiShi
+      description: 滴滴_动态配置
+
+    - url: '^https:\/\/api\.udache\.com\/gulfstream\/watson\/v1\/bubble\/getBubble'
+      action: reject-dict
+      author: ZenmoFeiShi
+      description: 滴滴_气泡接口（getBubble）
+
+    - url: '^https:\/\/res\.xiaojukeji\.com\/resapi\/activity\/getInsActivityV2'
+      action: reject-dict
+      author: ZenmoFeiShi
+      description: 滴滴_保险活动接口
+
+    - url: '^https:\/\/conf\.diditaxi\.com\.cn\/ota\/na\/yuantu\/infoList'
+      action: reject-dict
+      author: ZenmoFeiShi
+      description: 滴滴_元图信息列表
+
+    - url: '^https:\/\/common\.diditaxi\.com\.cn\/common\/v[5-9]\/usercenter\/layout'
+      action: response-js
+      author: ZenmoFeiShi
+      description: 滴滴_用户中心布局（只保留基础信息/订单/钱包财务卡）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          const d = obj && obj.data
+          if (!d || typeof d !== "object") return response
+          if (d.layout && Array.isArray(d.layout.order)) {
+            d.layout.order = d.layout.order.filter(function (x) {
+              return x === "center_base_info_card" || x === "center_order_related_card" || x === "center_wallet_finance_card"
+            })
+          }
+          const inst = d.instances
+          if (inst && typeof inst === "object") {
+            const w = inst.center_wallet_finance_card && inst.center_wallet_finance_card.data
+            if (w && Array.isArray(w.view_info)) {
+              w.view_info = w.view_info.filter(function (x) { return x && x.title === "优惠卡券" })
+            }
+            delete inst.center_marketing_card
+            delete inst.center_member_card
+            delete inst.center_tool_card
+            delete inst.center_widget_list
+          }
+          response.body = JSON.stringify(obj)
+          return response
+        }
+
+    - url: '^https:\/\/common\.diditaxi\.com\.cn\/common\/v\d\/usercenter\/me'
+      action: response-js
+      author: ZenmoFeiShi
+      description: 滴滴_用户中心「我」（去推广卡片与服务项）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          const d = obj && obj.data
+          if (!d || !Array.isArray(d.cards)) return response
+          const drop = ["天天领福利", "金融服务", "更多服务", "企业服务", "安全中心"]
+          d.cards = d.cards.filter(function (card) {
+            return !(card && drop.indexOf(card.title) !== -1)
+          }).map(function (card) {
+            if (card && card.tag === "wallet") {
+              if (Array.isArray(card.items)) {
+                card.items = card.items.filter(function (it) { return it && it.title === "优惠券" })
+              }
+              if (card.card_type === 4 && Array.isArray(card.bottom_items)) {
+                card.bottom_items = card.bottom_items.filter(function (it) {
+                  return it && (it.title === "省钱套餐" || it.title === "出行里程")
+                })
+              }
+            }
+            return card
+          })
+          response.body = JSON.stringify(obj)
+          return response
+        }
+
+    - url: '^https:\/\/conf\.diditaxi\.com\.cn\/homepage\/v\d\/core'
+      action: response-js
+      author: ZenmoFeiShi
+      description: 滴滴_首页核心布局（导航只保留常用入口）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          const d = obj && obj.data
+          if (!d || typeof d !== "object") return response
+          const oc = d.order_cards && d.order_cards.nav_list_card
+          if (oc && Array.isArray(oc.data)) {
+            oc.data = oc.data.filter(function (x) {
+              return x && (x.nav_id === "dache_anycar" || x.nav_id === "driverservice" || x.nav_id === "bike" || x.nav_id === "carmate" || x.nav_id === "nav_more_v3")
+            })
+          }
+          const dc = d.disorder_cards
+          if (dc && typeof dc === "object") {
+            const bn = dc.bottom_nav_list
+            if (bn && Array.isArray(bn.data)) {
+              bn.data = bn.data.filter(function (x) {
+                return x && (x.id === "v6x_home" || x.id === "home_page" || x.id === "user_center")
+              })
+            }
+            const tnd = dc.top_nav_list && dc.top_nav_list.data
+            if (tnd && Array.isArray(tnd.top_nav_info)) {
+              tnd.top_nav_info = tnd.top_nav_info.filter(function (x) {
+                return !x || (x.name !== "旅行" && x.name !== "车主")
+              })
+            }
+          }
+          response.body = JSON.stringify(obj)
+          return response
+        }
+
+    - url: '^https:\/\/api\.udache\.com\/gulfstream\/pre-sale\/v1\/other\/pGetSceneList'
+      action: response-js
+      author: ZenmoFeiShi
+      description: 滴滴_预售场景列表（去优惠商城）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          const d = obj && obj.data
+          if (!d || typeof d !== "object") return response
+          if (Array.isArray(d.scene_list)) {
+            d.scene_list = d.scene_list.filter(function (x) { return !x || x.text !== "优惠商城" })
+          }
+          if (Array.isArray(d.show_data)) {
+            d.show_data = d.show_data.map(function (x) {
+              if (x && Array.isArray(x.scene_ids)) {
+                x.scene_ids = x.scene_ids.filter(function (id) { return id !== "scene_coupon_mall" })
+              }
+              return x
+            })
+          }
+          response.body = JSON.stringify(obj)
+          return response
+        }
+
+    - url: '^https:\/\/conf\.diditaxi\.com\.cn\/homepage\/v1\/oversea\/layout'
+      action: response-js
+      author: ZenmoFeiShi
+      description: 滴滴_海外版布局（删除主横幅实例）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          const inst = obj && obj.data && obj.data.instances
+          if (inst && typeof inst === "object") {
+            delete inst.oversea_main_banner
+            response.body = JSON.stringify(obj)
+          }
+          return response
+        }
+
+    - url: '^https:\/\/api\.udache\.com\/gulfstream\/porsche\/v1\/dache_homepage_layout'
+      action: response-js
+      author: ZenmoFeiShi
+      description: 滴滴_打车首页布局（删除 xp-card-01）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          const inst = obj && obj.data && obj.data.instances
+          if (inst && typeof inst === "object") {
+            delete inst["xp-card-01"]
+            response.body = JSON.stringify(obj)
+          }
+          return response
+        }
+
+    - url: '^https:\/\/api\.udache\.com\/gulfstream\/passenger-center\/v2\/other\/pInTripLayout'
+      action: response-js
+      author: ZenmoFeiShi
+      description: 滴滴_行中布局（清空第 9 个组件数据并去掉 casper）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          const oc = obj && obj.data && obj.data.order_components
+          if (!Array.isArray(oc)) return response
+          if (oc[8] && typeof oc[8] === "object") delete oc[8].data
+          obj.data.order_components = oc.filter(function (x) { return !x || x.name !== "passenger_common_casper" })
+          response.body = JSON.stringify(obj)
+          return response
+        }
+
+    - url: '^https:\/\/mapi\.xiaojukeji\.com\/passenger-wallet\/api\/v[\d.]+\/wallet\/homepage'
+      action: response-js
+      author: ZenmoFeiShi
+      description: 滴滴_钱包首页（资产卡去推广，折扣列表只留前 3 项）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          const cards = obj && obj.data && obj.data.cardList
+          if (!Array.isArray(cards)) return response
+          obj.data.cardList = cards.map(function (card) {
+            if (card && card.mcode === "index_assets_v6" && card.detailData && typeof card.detailData === "object") {
+              delete card.detailData.myCreditLimit
+              if (Array.isArray(card.detailData.discountList)) {
+                card.detailData.discountList = card.detailData.discountList.slice(0, 3)
+              }
+              delete card.detailData.noticeList
+            }
+            return card
+          }).filter(function (card) { return card && card.mcode === "index_assets_v6" })
+          response.body = JSON.stringify(obj)
+          return response
+        }
+
+    - url: '^https:\/\/manhattan\.webapp\.xiaojukeji\.com\/zootopia\/api\/my-assets\/get-assets-data'
+      action: response-js
+      author: ZenmoFeiShi
+      description: 滴滴_我的资产（删除额度、横幅与保障模块）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          const d = obj && obj.data
+          if (!d || typeof d !== "object") return response
+          delete d.myQuotaModularRes
+          delete d.banner
+          delete d.myGuaranteeModularRes
+          const a = d.assetsData
+          if (a && typeof a === "object") {
+            delete a.myQuotaModularRes
+            delete a.banner
+            delete a.myGuaranteeModularRes
+          }
+          response.body = JSON.stringify(obj)
+          return response
+        }
+
+    - url: '^https:\/\/manhattan\.webapp\.xiaojukeji\.com\/zootopia\/api\/my-assets\/module-is-show'
+      action: response-js
+      author: ZenmoFeiShi
+      description: 滴滴_资产模块开关（data 置空数组）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+            obj.data = []
+            response.body = JSON.stringify(obj)
+          }
+          return response
+        }
+
+    - url: '^https:\/\/ddpay\.xiaojukeji\.com\/ddpay\/api\/manhattan-small-change\/get-all-config'
+      action: response-js
+      author: ZenmoFeiShi
+      description: 滴滴_零钱全量配置（result 置空数组）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (obj && obj.data && typeof obj.data === "object") {
+            obj.data.result = []
+            response.body = JSON.stringify(obj)
+          }
+          return response
+        }
+
+    - url: '^https:\/\/ddpay\.xiaojukeji\.com\/ddpay\/api\/manhattan-small-change\/get-apollo-config'
+      action: response-js
+      author: ZenmoFeiShi
+      description: 滴滴_零钱Apollo配置（hideList 置空数组）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          const r = obj && obj.data && obj.data.result
+          if (r && typeof r === "object") {
+            r.hideList = []
+            response.body = JSON.stringify(obj)
+          }
+          return response
+        }

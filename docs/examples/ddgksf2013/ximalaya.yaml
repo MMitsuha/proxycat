@@ -1,0 +1,228 @@
+# 喜马拉雅去广告 · ProxyCat MITM 改写（ddgksf2013 移植）
+#
+# 原配置：ddgksf2013/Rewrite · AdBlock/Ximalaya.conf（固定提交 dc3ea2c，V1.0.27，2024-04-13）
+# 原脚本：ddgksf2013/Scripts · ximalaya_json.js（SHA-256 前缀 2b0cb0abf3cf9eaf；固定提交 203e38b）
+# 作者：@ddgksf2013
+#
+# 映射说明：
+#   - hostname *.xima*.* 与 *.xmcdn.* 是 QX 的通配写法，mitm.domain 无法直接表达，
+#     改用内联规则集里的 DOMAIN-REGEX（同 youtube-ads-qx.yaml 的做法）。合并进已有
+#     配置时需要同时复制顶部的 rule-providers 块。
+#   - url reject → action: reject（返回 404）。
+#   - 五条 script-response-body 共用 ximalaya_json.js，脚本按 $request.url 分支；
+#     这里按原配置的规则顺序拆成五条专用 response-js，分支逻辑逐条对应。
+#   - JQ/JSON 改写加了存在性守卫：字段缺失时跳过该项改写并放行原响应，
+#     而不是让整次改写失败（上游抛错时行为同样是放行）。
+#   - 上游脚本中的 console.log 调试输出未移植（脚本沙箱没有 console）。
+#
+# 用法：安装并完全信任 MITM 证书后合并本文件（rule-providers 与 mitm 两块都要）。
+# 上游提示：如广告仍在，清除应用缓存或卸载重装。
+rule-providers:
+  ximalaya-mitm-hosts:
+    type: inline
+    behavior: classical
+    payload:
+      # QX hostname *.xima*.* / *.xmcdn.*：与下方规则的主机范围
+      # （.*\.xima.*\.com、.*\.xmcdn\.com）一致的含对应标签的 .com 主机。
+      - 'DOMAIN-REGEX,^[A-Za-z0-9.-]*\.xima[A-Za-z0-9.-]*\.com$'
+      - 'DOMAIN-REGEX,^[A-Za-z0-9.-]*\.xmcdn[A-Za-z0-9.-]*\.com$'
+
+mitm:
+  enable: true
+  domain:
+    - rule-set:ximalaya-mitm-hosts
+  ports: [443]
+  encrypted-sni-policy: skip
+  rules:
+    - url: '^https?:\/\/.*\.xima.*\.com\/discovery-category\/customCategories'
+      action: response-js
+      author: ddgksf2013
+      description: 喜马拉雅_首页顶部去除直播（ximalaya_json.js customCategories 分支）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          const keep = function (item) {
+            return item &&
+              (item.itemType === "recommend" || item.itemType === "template_category" || item.itemType === "single_category") &&
+              item.categoryId !== 1005
+          }
+          if (Array.isArray(obj.customCategoryList)) obj.customCategoryList = obj.customCategoryList.filter(keep)
+          if (Array.isArray(obj.defaultTabList)) obj.defaultTabList = obj.defaultTabList.filter(keep)
+          response.body = JSON.stringify(obj)
+          return response
+        }
+
+    - url: '^https?:\/\/.*\.xima.*\.com\/discovery-feed\/focus\/queryF'
+      action: reject
+      author: ddgksf2013
+      description: 喜马拉雅_修复轮播Ad失效Bug
+
+    - url: '^https?:\/\/.*\.xima.*\.com\/mobile-playpage\/view\/'
+      action: reject
+      author: ddgksf2013
+      description: 喜马拉雅_播放页_Live
+
+    - url: '^https?:\/\/.*\.xima.*\.com\/chaos-notice-web\/v1\/message\/preview\/list'
+      action: reject
+      author: ddgksf2013
+      description: 喜马拉雅_MyInfo红点提醒
+
+    - url: '^https?:\/\/.*\.xima.*\.com\/social-web\/bottomTabs\/dynamicEntrance\/status'
+      action: reject
+      author: ddgksf2013
+      description: 喜马拉雅_屏蔽大红包Tips
+
+    - url: '^https?:\/\/.*\.xmcdn\.com\/\w{8}\/\w{4}-\w{16}\/.+gif$'
+      action: reject
+      author: ddgksf2013
+      description: 喜马拉雅_屏蔽gif弹窗Ad
+
+    - url: '^https?:\/\/gslb.*\.xima.*\.com\/'
+      action: reject
+      author: ddgksf2013
+      description: 喜马拉雅_gslb
+
+    - url: '^https?:\/\/.*\.xima.*\.com\/(dog-portal\/checkOld|(child-mobile\/child|aged-mobile\/aged)\/mode\/query)'
+      action: reject
+      author: ddgksf2013
+      description: 喜马拉雅_屏蔽Aged请求
+
+    - url: '^https?:\/\/.*\.xima.*\.com\/discovery-feed\/isShowUserGiftPendant'
+      action: reject
+      author: ddgksf2013
+      description: 喜马拉雅_部分Tab弹窗
+
+    - url: '^https?:\/\/.*\.xima.*\.com\/mobile-user\/unread'
+      action: reject
+      author: ddgksf2013
+      description: 喜马拉雅_屏蔽红点提示
+
+    - url: '^https?:\/\/.*\.xima.*\.com/mobile-user/minorProtection/pop'
+      action: reject
+      author: ddgksf2013
+      description: 喜马拉雅_屏蔽minor请求
+
+    - url: '^https?:\/\/.*\.xima.*\.com\/collector\/xl\/v\d'
+      action: reject
+      author: ddgksf2013
+      description: 喜马拉雅_屏蔽隐私搜集
+
+    - url: '^https?:\/\/.*\.xima.*\.com\/butler-portal\/versionCheck'
+      action: reject
+      author: ddgksf2013
+      description: 喜马拉雅_屏蔽版本更新
+
+    - url: '^https?:\/\/(adse\.wsa|adse|adbehavior|xdcs-collector)\.xima.*\.com\/.*'
+      action: reject
+      author: ddgksf2013
+      description: 喜马拉雅_屏蔽开屏广告
+
+    - url: '^https?:\/\/.*\.xima.*\.com\/mobile\/discovery\/v\d\/location'
+      action: reject
+      author: ddgksf2013
+      description: 喜马拉雅_屏蔽位置请求
+
+    - url: '^https?:\/\/.*\.xima.*\.com\/(hub\/)?hotWord'
+      action: reject
+      author: ddgksf2013
+      description: 喜马拉雅_屏蔽热搜词
+
+    - url: '^https?:\/\/.*\.xima.*\.com\/(hub\/)?hotWordBillboard'
+      action: reject
+      author: ddgksf2013
+      description: 喜马拉雅_屏蔽热搜board
+
+    - url: '^https?:\/\/.*\.xima.*\.com\/(hub)?guideWord'
+      action: reject
+      author: ddgksf2013
+      description: 喜马拉雅_屏蔽搜索框定时_Ad
+
+    - url: '^https?:\/\/.*\.xima.*\.com\/api\/v\d\/adRealTime'
+      action: reject
+      author: ddgksf2013
+      description: 喜马拉雅_屏蔽实时Ad请求
+
+    - url: '^https?:\/\/.*\.xima.*\.com\/ting\/(loading|feed|home)?'
+      action: reject
+      author: ddgksf2013
+      description: 喜马拉雅_屏蔽ting_Ad
+
+    - url: '^https?:\/\/.*\.xima.*\.com\/focus-mobile\/focusPic'
+      action: response-js
+      author: ddgksf2013
+      description: 喜马拉雅_屏蔽首页横幅_Ad（ximalaya_json.js focusPic 分支）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (!Array.isArray(obj.header) || obj.header.length > 1) return response
+          const first = obj.header[0]
+          const cell = first && first.item && Array.isArray(first.item.list) ? first.item.list[0] : null
+          if (!cell || !Array.isArray(cell.data)) return response
+          cell.data = cell.data.filter(function (item) {
+            return item && typeof item.realLink === "string" && item.realLink.indexOf("open") !== -1 && !item.isAd
+          })
+          response.body = JSON.stringify(obj)
+          return response
+        }
+
+    - url: '^https?:\/\/.*\.xima.*\.com\/discovery-feed\/v\d\/mix'
+      action: response-js
+      author: ddgksf2013
+      description: 喜马拉雅_屏蔽首页动态_Ad（ximalaya_json.js mix 分支）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          if (Array.isArray(obj.header) && obj.header.length === 2) delete obj.header[0]
+          if (Array.isArray(obj.body)) {
+            obj.body = obj.body.filter(function (item) {
+              return !(item?.item?.adInfo || item?.item?.moduleType === "mix_ad" || item?.displayClass === "bigCard")
+            })
+          }
+          response.body = JSON.stringify(obj)
+          return response
+        }
+
+    - url: '^https?:\/\/.*\.xima.*\.com\/discovery-category\/v\d\/category'
+      action: response-js
+      author: ddgksf2013
+      description: 喜马拉雅_屏蔽Tab页滚动_Ad（ximalaya_json.js category 分支）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          const fi = obj.focusImages
+          if (fi && Array.isArray(fi.data)) {
+            fi.data = fi.data.filter(function (item) {
+              return item && typeof item.realLink === "string" && item.realLink.indexOf("open") !== -1 && !item.isAd
+            })
+          }
+          response.body = JSON.stringify(obj)
+          return response
+        }
+
+    - url: '^https?:\/\/.*\.xima.*\.com\/mobile-user\/v\d\/homePage'
+      action: response-js
+      author: ddgksf2013
+      description: 喜马拉雅_去除我的页面Ad_Tag（ximalaya_json.js homePage 分支）
+      script: |
+        function rewrite(response) {
+          if (!response.body) return response
+          let obj
+          try { obj = JSON.parse(response.body) } catch (e) { return response }
+          const sm = obj.data && obj.data.serviceModule
+          if (sm && Array.isArray(sm.entrances)) {
+            const keepIds = new Set([210, 213, 215])
+            sm.entrances = sm.entrances.filter(function (item) {
+              return item && keepIds.has(item.id)
+            })
+          }
+          response.body = JSON.stringify(obj)
+          return response
+        }
