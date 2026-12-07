@@ -264,7 +264,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             addresses: [AppConfiguration.tunnelIPv4Address],
             subnetMasks: [AppConfiguration.tunnelIPv4SubnetMask]
         )
-        ipv4.includedRoutes = [NEIPv4Route.default()]
+        // Keep the LocalDevVPN-compatible device address on the tunnel even
+        // if the broader routing policy changes in a future release.
+        ipv4.includedRoutes = [
+            NEIPv4Route(destinationAddress: "10.7.0.1", subnetMask: "255.255.255.255"),
+            NEIPv4Route.default(),
+        ]
         settings.ipv4Settings = ipv4
 
         let ipv6 = NEIPv6Settings(addresses: ["fd00:7f::1"], networkPrefixLengths: [64])

@@ -25,6 +25,7 @@ import (
 	"path/filepath"
 	"runtime"
 	runtimeDebug "runtime/debug"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -45,8 +46,9 @@ const TunnelMTU = 1500
 // NEPacketTunnelNetworkSettings configured by PacketTunnelProvider so
 // gvisor's netstack recognises incoming packets as locally addressed.
 var (
-	tunInet4 = netip.MustParsePrefix("198.18.0.1/16")
-	tunInet6 = netip.MustParsePrefix("fd00:7f::1/64")
+	tunInet4           = netip.MustParsePrefix("198.18.0.1/16")
+	tunInet6           = netip.MustParsePrefix("fd00:7f::1/64")
+	iosLoopbackAddress = netip.MustParseAddr("10.7.0.1")
 )
 
 var (
@@ -430,6 +432,9 @@ func applyTunFd(cfg *config.Config, fd int) {
 	cfg.General.RoutingMark = 0
 	cfg.General.Tun.Inet4Address = []netip.Prefix{tunInet4}
 	cfg.General.Tun.Inet6Address = []netip.Prefix{tunInet6}
+	if runtime.GOOS == "ios" {
+		applyIOSLoopbackAddress(cfg)
+	}
 	// User-supplied route filters from the YAML are usually about
 	// kernel routing on Linux/macOS — irrelevant in fd-mode.
 	cfg.General.Tun.Inet4RouteAddress = nil
@@ -440,6 +445,17 @@ func applyTunFd(cfg *config.Config, fd int) {
 	cfg.General.Tun.RouteAddressSet = nil
 	cfg.General.Tun.RouteExcludeAddress = nil
 	cfg.General.Tun.RouteExcludeAddressSet = nil
+}
+
+// applyIOSLoopbackAddress makes connections to the device's LocalDevVPN
+// address terminate on the device while the packet tunnel is active.
+// Upstream mihomo's loopback-address support handles TCP in the gvisor
+// stack; UDP behavior is unchanged.
+func applyIOSLoopbackAddress(cfg *config.Config) {
+	addresses := cfg.General.Tun.LoopbackAddress
+	if !slices.Contains(addresses, iosLoopbackAddress) {
+		cfg.General.Tun.LoopbackAddress = append(addresses, iosLoopbackAddress)
+	}
 }
 
 // Stop halts mihomo cleanly. Safe to call multiple times.
