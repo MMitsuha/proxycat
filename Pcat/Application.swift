@@ -36,13 +36,13 @@ struct ProxyCatApp: App {
                 // fires and the publisher would not overwrite the
                 // interim snapshot.
                 WidgetStateCoordinator.publishInterim(
-                    state: WidgetVPNState(ExtensionProfile.shared.status)
+                    state: WidgetVPNState(ExtensionProfile.shared.currentStatus)
                 )
             } catch {
                 // Restore the real state so a failed tap (e.g. first-time
                 // VPN setup) does not leave the widget claiming a
                 // transition that never happened.
-                WidgetStateCoordinator.publishInterim(state: WidgetVPNState(ExtensionProfile.shared.status))
+                WidgetStateCoordinator.publishInterim(state: WidgetVPNState(ExtensionProfile.shared.currentStatus))
                 throw error
             }
         }

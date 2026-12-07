@@ -191,7 +191,11 @@ targets:
   PcatWidget:
     type: app-extension
     platform: iOS
-    deploymentTarget: "17.0"
+    # The widget's connect/disconnect button needs the intent routing
+    # mechanisms (ForegroundContinuableIntent / supportedModes) that
+    # only exist from iOS 18 up; matching PcatControl keeps iOS 17 from
+    # offering a widget whose primary control cannot work.
+    deploymentTarget: "18.0"
     sources:
       - path: PcatWidget
       - path: PcatControl/Assets.xcassets

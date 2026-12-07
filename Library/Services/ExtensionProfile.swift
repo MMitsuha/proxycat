@@ -83,6 +83,15 @@ public final class ExtensionProfile {
         }
     }
 
+    /// The tunnel's status read directly from the connection, without
+    /// going through the asynchronously-updated `status` mirror.
+    /// Callers that just observed a status transition (e.g. the widget
+    /// toggle action after `setControlEnabled` returns) need the value
+    /// the transition was detected on, not a possibly-lagging observer.
+    public var currentStatus: NEVPNStatus {
+        manager?.connection.status ?? .invalid
+    }
+
     public func load() async throws {
         if configurationObservationTask == nil {
             let changes = NotificationCenter.default.notifications(named: .NEVPNConfigurationChange)

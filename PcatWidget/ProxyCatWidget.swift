@@ -63,16 +63,38 @@ struct ProxyCatWidgetProvider: TimelineProvider {
     /// left alone: the lock may not exist yet while connecting.
     static func publishedSnapshot() -> WidgetStateSnapshot {
         var snapshot = WidgetState.load() ?? .empty
-        guard let url = TunnelActivity.fileURL,
-              let running = try? TunnelActivity.isRunning(at: url)
-        else { return snapshot }
-        if !snapshot.state.isActive, running {
-            snapshot.state = .connected
-        } else if snapshot.state == .connected, !running {
-            snapshot.state = .disconnected
+        // Transitional states are only trustworthy for a short grace
+        // period: if the host app died mid-toggle, nothing will ever
+        // republish, so after the grace the lock decides.
+        if snapshot.state == .connecting || snapshot.state == .disconnecting {
+            if snapshot.isStale(tolerance: Self.transitionalGrace) {
+                var running = false
+                if let url = TunnelActivity.fileURL {
+                    running = (try? TunnelActivity.isRunning(at: url)) ?? false
+                }
+                snapshot.state = running ? .connected : .disconnected
+            }
+        } else if let url = TunnelActivity.fileURL,
+                  let running = try? TunnelActivity.isRunning(at: url) {
+            if !snapshot.state.isActive, running {
+                snapshot.state = .connected
+            } else if snapshot.state == .connected, !running {
+                snapshot.state = .disconnected
+            }
+        }
+        // Day rollover: yesterday's totals must not keep being labeled
+        // "Today" while the host app stays suspended across midnight.
+        if let day = snapshot.day, day != WidgetStateSnapshot.dayKey(for: Date()) {
+            snapshot.todayUp = 0
+            snapshot.todayDown = 0
         }
         return snapshot
     }
+
+    /// How long a transitional state may age before the tunnel lock
+    /// overrides it. Long enough to cover a healthy negotiation
+    /// window, short enough that a dead host cannot pin the widget.
+    static let transitionalGrace: TimeInterval = 60
 }
 
 // MARK: - View

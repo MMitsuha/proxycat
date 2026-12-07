@@ -79,4 +79,12 @@ import Testing
         #expect(WidgetVPNState.connected.isActive)
         #expect(WidgetVPNState.disconnecting.isActive)
     }
+
+    /// The widget extension compiles its own copy of the day-key
+    /// formatter; both copies must agree or the rollover gate would
+    /// compare different key spaces.
+    @Test func widgetDayKeyMatchesDailyUsage() {
+        let date = Date(timeIntervalSince1970: 1_767_225_600) // 2026-01-01T04:00:00Z
+        #expect(WidgetStateSnapshot.dayKey(for: date) == DailyUsage.dayKey(for: date))
+    }
 }

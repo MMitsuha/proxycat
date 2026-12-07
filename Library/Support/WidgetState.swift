@@ -36,6 +36,11 @@ public struct WidgetStateSnapshot: Codable, Equatable, Sendable {
     /// large widget family.
     public var sessionUpTotal: Int64
     public var sessionDownTotal: Int64
+    /// Local-calendar day the `today*` totals were accumulated for.
+    /// Lets the widget zero yesterday's totals after midnight even
+    /// when the host app has not republished since. `nil` in snapshots
+    /// published before this field existed.
+    public var day: String?
     public var updatedAt: Date
 
     public init(
@@ -48,6 +53,7 @@ public struct WidgetStateSnapshot: Codable, Equatable, Sendable {
         todayDown: Int64,
         sessionUpTotal: Int64,
         sessionDownTotal: Int64,
+        day: String? = nil,
         updatedAt: Date
     ) {
         self.state = state
@@ -59,7 +65,24 @@ public struct WidgetStateSnapshot: Codable, Equatable, Sendable {
         self.todayDown = todayDown
         self.sessionUpTotal = sessionUpTotal
         self.sessionDownTotal = sessionDownTotal
+        self.day = day
         self.updatedAt = updatedAt
+    }
+
+    /// `YYYY-MM-DD` in `calendar` for `date`, in the fixed POSIX locale
+    /// so keys never depend on the user's region. Kept in the same
+    /// format as `DailyUsage.dayKey`; duplicated here because the
+    /// widget extension compiles this file without the Library models.
+    public static func dayKey(for date: Date, calendar: Calendar = .current) -> String {
+        var cal = calendar
+        cal.locale = Locale(identifier: "en_US_POSIX")
+        let components = cal.dateComponents([.year, .month, .day], from: date)
+        return String(
+            format: "%04d-%02d-%02d",
+            components.year ?? 1970,
+            components.month ?? 1,
+            components.day ?? 1
+        )
     }
 
     public var todayTotal: Int64 { Self.addBytes(todayUp, todayDown) }

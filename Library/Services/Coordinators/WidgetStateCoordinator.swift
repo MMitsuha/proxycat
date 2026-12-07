@@ -37,6 +37,11 @@ public final class WidgetStateCoordinator {
     private let profile: ExtensionProfile
     private let commandClient: CommandClient
 
+    /// The live coordinator of the current environment, so the app-side
+    /// toggle action can publish transitional states through the same
+    /// throttle/serialization path as sample-driven publishes.
+    static weak var current: WidgetStateCoordinator?
+
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private var pendingPublish: Task<Void, Never>?
     // Notification tokens are not Sendable; `nonisolated(unsafe)` lets
@@ -49,6 +54,7 @@ public final class WidgetStateCoordinator {
     public init(profile: ExtensionProfile, commandClient: CommandClient) {
         self.profile = profile
         self.commandClient = commandClient
+        Self.current = self
     }
 
     deinit {
@@ -130,7 +136,9 @@ public final class WidgetStateCoordinator {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor [weak self] in
+            // Publish synchronously on the main queue: a Task hop can
+            // still be undrained when the process freezes for suspension.
+            MainActor.assumeIsolated {
                 self?.publishNow(forceReload: true)
             }
         }
@@ -182,6 +190,7 @@ public final class WidgetStateCoordinator {
             todayDown: today?.down ?? 0,
             sessionUpTotal: traffic.upTotal,
             sessionDownTotal: traffic.downTotal,
+            day: dayKey,
             updatedAt: now
         )
     }
@@ -196,13 +205,19 @@ public final class WidgetStateCoordinator {
     /// Publishes an optimistic transitional state the moment a widget
     /// button tap starts executing, so the widget does not sit on the
     /// previous state while the app negotiates the tunnel (the system
-    /// status change can lag the tap by seconds). Carries the last
-    /// published metrics forward; callers restore the real state on
-    /// failure.
+    /// status change can lag the tap by seconds). Callers restore the
+    /// real state on failure.
     public static func publishInterim(state: WidgetVPNState) {
+        if let current {
+            current.applyInterim(state: state)
+            return
+        }
+        // Headless intent launch: no environment exists to compose a
+        // fresh snapshot, so carry the published metrics forward. The
+        // timestamp stays untouched — stamping "now" over carried
+        // metrics would make stale rates render as live.
         var snapshot = WidgetState.load() ?? .empty
         snapshot.state = state
-        snapshot.updatedAt = Date()
         do {
             try WidgetState.save(snapshot)
         } catch {
@@ -213,6 +228,28 @@ public final class WidgetStateCoordinator {
             return
         }
         WidgetCenter.shared.reloadTimelines(ofKind: AppConfiguration.widgetKind)
+    }
+
+    /// Instance path of `publishInterim(state:)`: composes fresh
+    /// metrics, cancels any armed sample-driven publish so it cannot
+    /// clobber the transitional state mid-negotiation, and routes the
+    /// timeline reload through the shared throttle accounting.
+    func applyInterim(state: WidgetVPNState) {
+        pendingPublish?.cancel()
+        pendingPublish = nil
+        lastPublishedState = state
+        var snapshot = makeSnapshot()
+        snapshot.state = state
+        do {
+            try WidgetState.save(snapshot)
+        } catch {
+            let nsError = error as NSError
+            Self.logger.warning(
+                "Could not publish interim widget state (fileURL: \(WidgetState.fileURL?.path ?? "nil"), error: \(nsError.domain)#\(nsError.code)): \(error.localizedDescription)"
+            )
+            return
+        }
+        reloadTimelines(force: true)
     }
 }
 
