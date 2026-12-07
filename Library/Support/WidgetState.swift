@@ -117,7 +117,7 @@ public enum WidgetState {
     /// missing or unreadable. Never throws: a widget timeline must not
     /// fail because of a stale or corrupt snapshot.
     public static func load(from url: URL? = nil) -> WidgetStateSnapshot? {
-        guard let url, let data = try? Data(contentsOf: url) else { return nil }
+        guard let url = url ?? fileURL, let data = try? Data(contentsOf: url) else { return nil }
         return try? JSONDecoder().decode(WidgetStateSnapshot.self, from: data)
     }
 
