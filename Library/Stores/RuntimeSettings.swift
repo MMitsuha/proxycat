@@ -4,10 +4,12 @@ import Observation
 /// Single source of truth for runtime preferences shared between the
 /// host app and the Network Extension. Persists to
 /// `runtime_settings.json` in the App Group container; the Go core
-/// reads the same file directly on every Start / Reload, so toggling a
-/// value here propagates without any option-dictionary plumbing.
+/// reads the same file directly on Start / Reload, so runtime values
+/// propagate without any option-dictionary plumbing. Tunnel routing choices
+/// are fixed when a session starts because Network Extension routes are
+/// installed by the provider.
 ///
-/// Holds three fields:
+/// Holds runtime fields:
 ///   * `activeProfileID` — UUID of the currently selected profile.
 ///     Mutated through `ProfileStore.setActive`, which also posts
 ///     `activeContentDidChange` so the host UI can react. Setting the
@@ -18,6 +20,9 @@ import Observation
 ///     path (gRPC Reload RPC) that re-reads runtime_settings.json and
 ///     rebuilds the config. Defaults to `true`: a fresh install binds
 ///     neither mihomo's loopback HTTP controller nor the bundled Web UI.
+///   * `enableLocalDevVPNLoopback` — opts into routing 10.7.0.1 to the
+///     device for local development tools. Takes effect on the next tunnel
+///     session, because the Network Extension route is installed at startup.
 ///   * `logLevel` — minimum severity for live and saved logs. The extension
 ///     reads this setting at startup and refreshes it while connected.
 @MainActor @Observable
@@ -56,6 +61,21 @@ public final class RuntimeSettings {
         }
     }
 
+    /// Disabled by default because 10.7.0.1 may belong to the user's LAN
+    /// or another VPN. The route is installed at tunnel startup, so changes
+    /// take effect after reconnecting.
+    public var enableLocalDevVPNLoopback: Bool {
+        didSet {
+            guard loaded, !isReplacing, enableLocalDevVPNLoopback != oldValue else { return }
+            guard persist() else {
+                isReplacing = true
+                enableLocalDevVPNLoopback = oldValue
+                isReplacing = false
+                return
+            }
+        }
+    }
+
     public var logLevel: LogLevel {
         didSet {
             guard loaded, !isReplacing, logLevel != oldValue else { return }
@@ -77,6 +97,7 @@ public final class RuntimeSettings {
         Snapshot(
             activeProfileID: activeProfileID,
             disableExternalController: disableExternalController,
+            enableLocalDevVPNLoopback: enableLocalDevVPNLoopback,
             logLevel: logLevel
         )
     }
@@ -90,15 +111,18 @@ public final class RuntimeSettings {
 
     @ObservationIgnored private let path: String
 
+    /// Reads the persisted snapshot directly, including when another
+    /// process changed it since this process created `shared`.
+    public static func loadSnapshot(at path: String) -> Snapshot {
+        JSONFileStore.load(Snapshot.self, at: path, default: .defaults)
+    }
+
     init(path: String = FilePath.runtimeSettingsFilePath) {
         self.path = path
-        let stored = JSONFileStore.load(
-            Snapshot.self,
-            at: path,
-            default: .defaults
-        )
+        let stored = Self.loadSnapshot(at: path)
         self.activeProfileID = stored.activeProfileID
         self.disableExternalController = stored.disableExternalController
+        self.enableLocalDevVPNLoopback = stored.enableLocalDevVPNLoopback
         self.logLevel = stored.logLevel
         self.loaded = true
     }
@@ -108,6 +132,7 @@ public final class RuntimeSettings {
         let snapshot = Snapshot(
             activeProfileID: activeProfileID,
             disableExternalController: disableExternalController,
+            enableLocalDevVPNLoopback: enableLocalDevVPNLoopback,
             logLevel: logLevel
         )
         return JSONFileStore.saveOrLog(
@@ -125,13 +150,15 @@ public final class RuntimeSettings {
     public func replace(with snapshot: Snapshot) throws {
         let activeChanged = activeProfileID != snapshot.activeProfileID
         let controllerChanged = disableExternalController != snapshot.disableExternalController
+        let loopbackChanged = enableLocalDevVPNLoopback != snapshot.enableLocalDevVPNLoopback
         let logLevelChanged = logLevel != snapshot.logLevel
-        guard activeChanged || controllerChanged || logLevelChanged else { return }
+        guard activeChanged || controllerChanged || loopbackChanged || logLevelChanged else { return }
 
         try JSONFileStore.save(snapshot, to: path)
         isReplacing = true
         activeProfileID = snapshot.activeProfileID
         disableExternalController = snapshot.disableExternalController
+        enableLocalDevVPNLoopback = snapshot.enableLocalDevVPNLoopback
         logLevel = snapshot.logLevel
         isReplacing = false
 
@@ -153,6 +180,7 @@ public final class RuntimeSettings {
     public struct Snapshot: Codable, Equatable, Sendable {
         public var activeProfileID: UUID?
         public var disableExternalController: Bool
+        public var enableLocalDevVPNLoopback: Bool
         public var logLevel: LogLevel
 
         public static let defaults = Snapshot(
@@ -161,6 +189,7 @@ public final class RuntimeSettings {
             // on, mihomo binds neither 127.0.0.1:9090 nor the bundled
             // metacubexd Web UI. Mirrored by libmihomo/settings.go.
             disableExternalController: true,
+            enableLocalDevVPNLoopback: false,
             logLevel: .warning
         )
     }
@@ -171,6 +200,7 @@ extension RuntimeSettings.Snapshot {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         activeProfileID = try values.decodeIfPresent(UUID.self, forKey: .activeProfileID)
         disableExternalController = try values.decode(Bool.self, forKey: .disableExternalController)
+        enableLocalDevVPNLoopback = try values.decodeIfPresent(Bool.self, forKey: .enableLocalDevVPNLoopback) ?? false
         logLevel = (try? values.decode(LogLevel.self, forKey: .logLevel)) ?? .warning
     }
 }

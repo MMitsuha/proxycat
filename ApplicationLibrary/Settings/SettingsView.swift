@@ -101,6 +101,21 @@ public struct SettingsView: View {
                 Text("Stops mihomo's HTTP controller and bundled Web UI from binding. The host app continues to work via its private connection. Applies immediately while connected.")
             }
 
+            #if os(iOS)
+            Section {
+                Toggle(isOn: $settings.enableLocalDevVPNLoopback) {
+                    settingsRowLabel(
+                        title: "LocalDevVPN Loopback",
+                        systemImage: "arrow.trianglehead.2.clockwise.rotate.90",
+                        tint: .blue
+                    )
+                }
+                .accessibilityIdentifier("settings.localDevVPNLoopback")
+            } footer: {
+                Text("Routes 10.7.0.1 to this device for local development tools such as SideStore. Leave this off if your network uses that address. Reconnect the VPN for changes to take effect.")
+            }
+            #endif
+
             Section {
                 Picker(selection: $hostSettings.logRetention) {
                     Text("Forever").tag(LogRetention.keepAll)
