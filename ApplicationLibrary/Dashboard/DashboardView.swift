@@ -58,7 +58,7 @@ public struct DashboardView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
                 StatusDot(color: statusColor, pulsing: profile.status == .connecting)
-                Text(statusText)
+                Text(profile.statusDescription)
                     .font(.title3.weight(.semibold))
                 Spacer()
                 profilePill
@@ -183,18 +183,6 @@ public struct DashboardView: View {
         }
     }
 
-    private var statusText: String {
-        switch profile.status {
-        case .connected: return String(localized: "Connected")
-        case .connecting: return String(localized: "Connecting")
-        case .disconnecting: return String(localized: "Disconnecting")
-        case .disconnected: return String(localized: "Disconnected")
-        case .reasserting: return String(localized: "Reasserting")
-        case .invalid: return String(localized: "Not configured")
-        @unknown default: return String(localized: "Unknown")
-        }
-    }
-
     private var isInTransition: Bool {
         switch profile.status {
         case .connecting, .disconnecting, .reasserting: return true
@@ -203,7 +191,7 @@ public struct DashboardView: View {
     }
 
     private var toggleButtonLabel: String {
-        if isInTransition { return statusText }
+        if isInTransition { return profile.statusDescription }
         return profile.isConnected ? String(localized: "Disconnect") : String(localized: "Connect")
     }
 

@@ -260,7 +260,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private func configureNetworkSettings() async throws {
         let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "127.0.0.1")
 
-        let ipv4 = NEIPv4Settings(addresses: ["198.18.0.1"], subnetMasks: ["255.255.0.0"])
+        let ipv4 = NEIPv4Settings(
+            addresses: [AppConfiguration.tunnelIPv4Address],
+            subnetMasks: [AppConfiguration.tunnelIPv4SubnetMask]
+        )
         ipv4.includedRoutes = [NEIPv4Route.default()]
         settings.ipv4Settings = ipv4
 

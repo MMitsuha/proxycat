@@ -6,6 +6,11 @@ public enum AppConfiguration {
     public static let extensionBundleID = "io.proxycat.Pcat.PcatExtension"
     public static let iCloudContainerID = "iCloud.io.proxycat.Pcat"
 
+    // Keep the system tunnel interface in sync with tunInet4 in libmihomo/binding.go.
+    public static let tunnelIPv4Address = "198.18.0.1"
+    public static let tunnelIPv4SubnetMask = "255.255.0.0"
+    public static let tunnelIPv4CIDR = "\(tunnelIPv4Address)/\(inet_addr(tunnelIPv4SubnetMask).nonzeroBitCount)"
+
     public static var supportsVPN: Bool {
         #if os(macOS)
         Bundle.main.object(forInfoDictionaryKey: "ProxyCatVPNEnabled") as? String != "NO"

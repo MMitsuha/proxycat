@@ -44,11 +44,12 @@ struct ProxyCatApp: App {
         }
 
         MenuBarExtra {
-            VPNMenu(profile: environment.profile)
+            VPNMenu(profile: environment.profile, commandClient: environment.commandClient)
         } label: {
             Label("ProxyCat", image: "ProxyCatFace")
                 .fontWeight(environment.profile.isConnected ? .black : .regular)
         }
+        .menuBarExtraStyle(.window)
         #endif
     }
 

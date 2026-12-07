@@ -64,6 +64,18 @@ public final class ExtensionProfile {
         self.reloadControl = reloadControl
     }
 
+    public var statusDescription: String {
+        switch status {
+        case .connected: return String(localized: "Connected")
+        case .connecting: return String(localized: "Connecting")
+        case .disconnecting: return String(localized: "Disconnecting")
+        case .disconnected: return String(localized: "Disconnected")
+        case .reasserting: return String(localized: "Reasserting")
+        case .invalid: return String(localized: "Not configured")
+        @unknown default: return String(localized: "Unknown")
+        }
+    }
+
     public var isConnected: Bool {
         switch status {
         case .connected: return true
