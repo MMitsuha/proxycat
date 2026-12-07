@@ -41,6 +41,7 @@ ProxyCat 的所有重要变更都记录在本文件。格式参考 [Keep a Chang
 - 补充仓库协作约定（AGENTS.md）：修改 README 后重拍截图、每次提交更新「未发布」、打 tag 时归档版本。
 - 通过 GitHub Actions 在推送到 `main` 或更新面向 `main` 的拉取请求时，自动运行 Go、Python 构建脚本和 iOS 模拟器上的 Swift 单元测试。
 - 生成的 Xcode 工程采用推荐构建设置，启用链接时移除未使用的代码、框架模块检查和资源符号生成，并在 macOS 自动签名时注册宿主与 VPN 扩展的共享 App Group。
+- 清理 libmihomo 的 Go 模块依赖：`metacubex/http` 已不再被直接引用，改为间接依赖，依赖列表与实际导入保持一致，运行行为不变。
 
 ### 修复
 
