@@ -18,12 +18,14 @@ struct ProxyCatApp: App {
     init() {
         UNUserNotificationCenter.current().delegate = ForegroundNotificationDelegate.shared
         #if os(iOS)
-        if #available(iOS 18.0, *) {
-            let action: SetVPNConnectionIntent.Action = { enabled in
-                try await ExtensionProfile.shared.setControlEnabled(enabled)
-            }
-            AppDependencyManager.shared.add(key: "setVPNConnection", dependency: action)
+        // Both the ControlWidget toggle (SetVPNConnectionIntent) and the
+        // Home Screen widget button (ProxyCatToggleVPNIntent) resolve this
+        // dependency in the app process. Run the toggle there because
+        // NetworkExtension preferences belong to the containing app.
+        let action: ProxyCatToggleVPNIntent.Action = { enabled in
+            try await ExtensionProfile.shared.setControlEnabled(enabled)
         }
+        AppDependencyManager.shared.add(key: "setVPNConnection", dependency: action)
         #endif
     }
 

@@ -108,6 +108,8 @@ targets:
         excludes: ["**/Info.plist"]
       - path: PcatControl/SetVPNConnectionIntent.swift
         destinationFilters: [iOS]
+      - path: PcatWidget/ToggleVPNIntent.swift
+        destinationFilters: [iOS]
       - path: PcatControl/Assets.xcassets
         destinationFilters: [macOS]
       - path: Localizable.xcstrings
@@ -125,6 +127,9 @@ targets:
       - target: ApplicationLibrary
         embed: true
       - target: PcatControl
+        destinationFilters: [iOS]
+        embed: true
+      - target: PcatWidget
         destinationFilters: [iOS]
         embed: true
       - target: PcatExtension
@@ -181,6 +186,29 @@ targets:
         INFOPLIST_FILE: PcatControl/Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: ProxyCat
         PRODUCT_BUNDLE_IDENTIFIER: io.proxycat.Pcat.PcatControl
+        SKIP_INSTALL: YES
+
+  PcatWidget:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: PcatWidget
+      - path: PcatControl/Assets.xcassets
+      # The extension does not link the Library framework; compile the
+      # dependency-free shared sources directly, like PcatControl does.
+      - path: Library/Support/AppConfiguration.swift
+      - path: Library/Support/TunnelActivity.swift
+      - path: Library/Support/WidgetState.swift
+      - path: Library/Support/ByteFormatter.swift
+      - path: Localizable.xcstrings
+    settings:
+      base:
+        CODE_SIGN_ENTITLEMENTS: PcatWidget/PcatWidget.entitlements
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: PcatWidget/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: ProxyCat
+        PRODUCT_BUNDLE_IDENTIFIER: io.proxycat.Pcat.PcatWidget
         SKIP_INSTALL: YES
 
   PcatExtension:
