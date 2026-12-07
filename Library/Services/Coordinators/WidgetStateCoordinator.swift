@@ -192,13 +192,35 @@ public final class WidgetStateCoordinator {
         lastReload = now
         WidgetCenter.shared.reloadTimelines(ofKind: AppConfiguration.widgetKind)
     }
+
+    /// Publishes an optimistic transitional state the moment a widget
+    /// button tap starts executing, so the widget does not sit on the
+    /// previous state while the app negotiates the tunnel (the system
+    /// status change can lag the tap by seconds). Carries the last
+    /// published metrics forward; callers restore the real state on
+    /// failure.
+    public static func publishInterim(state: WidgetVPNState) {
+        var snapshot = WidgetState.load() ?? .empty
+        snapshot.state = state
+        snapshot.updatedAt = Date()
+        do {
+            try WidgetState.save(snapshot)
+        } catch {
+            let nsError = error as NSError
+            logger.warning(
+                "Could not publish interim widget state (fileURL: \(WidgetState.fileURL?.path ?? "nil"), error: \(nsError.domain)#\(nsError.code)): \(error.localizedDescription)"
+            )
+            return
+        }
+        WidgetCenter.shared.reloadTimelines(ofKind: AppConfiguration.widgetKind)
+    }
 }
 
 extension WidgetVPNState {
     /// Mirrors the Dashboard's status mapping: `.reasserting` keeps the
     /// tunnel rendered as connecting, `.invalid` (not configured yet)
     /// reads as disconnected.
-    init(_ status: NEVPNStatus) {
+    public init(_ status: NEVPNStatus) {
         switch status {
         case .connected:
             self = .connected
