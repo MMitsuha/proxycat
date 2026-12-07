@@ -33,6 +33,9 @@ public final class ExtensionEnvironment {
     @ObservationIgnored private let settings: SettingsChangeCoordinator
     @ObservationIgnored private let autoConnect: AutoConnectCoordinator
     @ObservationIgnored private let traffic: TrafficCoordinator
+    #if os(iOS)
+    @ObservationIgnored private var widgetState: WidgetStateCoordinator?
+    #endif
 
     @ObservationIgnored private var memoryObserverToken: UUID?
     @ObservationIgnored private var webConfigTask: Task<Void, Never>?
@@ -101,6 +104,13 @@ public final class ExtensionEnvironment {
         lifecycle.start()
         settings.start()
         traffic.start()
+        #if os(iOS)
+        // Keep the Home Screen widget's published snapshot in sync with
+        // the tunnel, traffic, profile, and daily usage state.
+        let widgetState = WidgetStateCoordinator(profile: profile, commandClient: commandClient)
+        widgetState.start()
+        self.widgetState = widgetState
+        #endif
         startMemoryPressureWatch()
 
         if AppConfiguration.supportsVPN {

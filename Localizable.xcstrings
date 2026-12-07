@@ -5466,6 +5466,30 @@
         }
       }
     },
+    "Live status, traffic, and quick connect." : {
+      "comment" : "Home Screen widget gallery description for the ProxyCat status widget.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ステータス、通信量、クイック接続ボタン。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Статус, трафик и кнопка быстрого подключения."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "实时状态、流量与快速连接按钮。"
+          }
+        }
+      }
+    },
     "Logs" : {
       "extractionState" : "manual",
       "localizations" : {
