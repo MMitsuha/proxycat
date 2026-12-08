@@ -81,6 +81,9 @@ proxy-groups:
   <li><strong>仅在允许时</strong>，<code>external-controller-cors.allow-origins</code> 替换为 <code>http://127.0.0.1:*</code>、<code>http://[::1]:*</code> 和 <code>http://localhost:*</code>，<code>external-controller-cors.allow-private-network</code> 设为 <code>false</code>。</li>
 </ul>
 
+<h3 id="auto-latency-test">节点自动测速</h3>
+<p>「设置 → 通用 → 自动测速」默认开启。mihomo 的延迟检查由配置驱动：带有 <code>health-check</code> 的提供者和 <code>url-test</code> 等分组在加载时立即进行一轮后台测速，之后按各自的 <code>interval</code> 定期测速。关闭此项后，这些自动测速全部停止，节点延迟只在「代理」页手动测速后更新；节点连接失败后触发的恢复检查仍会运行。连接期间切换此项，App 会重新加载配置。</p>
+
 <h3 id="tun">系统隧道与路由</h3>
 <p>两端的 VPN 扩展取得系统分配的 utun 文件描述符后，启动和重载都使用这条隧道。系统负责安装 IPv4 和 IPv6 默认路由，并向系统解析器提供隧道内的 DNS 地址 <code>198.18.0.2</code> 和 <code>fd00:7f::2</code>。</p>
 <ul>

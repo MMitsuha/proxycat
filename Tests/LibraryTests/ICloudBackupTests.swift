@@ -57,6 +57,7 @@ import Testing
             activeProfileID: id,
             disableExternalController: true,
             enableLocalDevVPNLoopback: false,
+            enableAutoLatencyTest: true,
             logLevel: .debug
         )
         let host = HostSettings(

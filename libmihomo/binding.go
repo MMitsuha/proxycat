@@ -30,6 +30,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/metacubex/mihomo/adapter/provider"
 	"github.com/metacubex/mihomo/component/ca"
 	"github.com/metacubex/mihomo/component/geodata"
 	"github.com/metacubex/mihomo/config"
@@ -330,6 +331,9 @@ func buildAndApplyConfig(before int64, build func() (*config.Config, error), app
 // The caller drives the actual hub.ApplyConfig.
 func prepareConfig(yamlConfig []byte, settings RuntimeSettings) (*config.Config, error) {
 	applyHomeDir()
+	// The auto-latency-test switch gates the core's own scheduled probes,
+	// so it has to be in place before the new providers initialise.
+	provider.SetAutoLatencyTestEnabled(settings.EnableAutoLatencyTest)
 
 	raw, err := unmarshalMobileConfig(yamlConfig)
 	if err != nil {

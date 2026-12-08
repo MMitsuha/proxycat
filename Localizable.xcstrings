@@ -1165,6 +1165,29 @@
         }
       }
     },
+    "Auto Latency Test" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動遅延テスト"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Автопроверка задержки"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动测速"
+          }
+        }
+      }
+    },
     "Automatic Updates" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9949,6 +9972,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已停止"
+          }
+        }
+      }
+    },
+    "Lets mihomo test node latency automatically at startup and on the intervals your profile configures. When off, only manual tests from the Proxies page run. Applies immediately while connected." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mihomo によるノード遅延の自動テスト（起動時および設定された間隔）を許可します。オフにすると、「プロキシ」ページでの手動テストのみ実行されます。接続中でもすぐに適用されます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Позволяет mihomo автоматически проверять задержку узлов при запуске и с заданных в профиле интервалов. Когда выключено, выполняются только ручные тесты на странице «Прокси». Применяется сразу во время соединения."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许 mihomo 在启动后及配置设定的间隔自动测试节点延迟。关闭后仅执行「代理」页的手动测速。已连接时立即生效。"
           }
         }
       }

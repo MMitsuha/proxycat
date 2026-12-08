@@ -23,6 +23,12 @@ import Observation
 ///   * `enableLocalDevVPNLoopback` — opts into routing 10.7.0.1 to the
 ///     device for local development tools. Takes effect on the next tunnel
 ///     session, because the Network Extension route is installed at startup.
+///   * `enableAutoLatencyTest` — master switch for the node latency checks
+///     mihomo starts on its own: the background round at startup and the
+///     periodic rounds on the intervals the profile configures. Toggling
+///     posts `runtimeSettingsDidChange`, routed to the same reload path as
+///     the controller switch, so the change applies while connected.
+///     Defaults to `true`.
 ///   * `logLevel` — minimum severity for live and saved logs. The extension
 ///     reads this setting at startup and refreshes it while connected.
 @MainActor @Observable
@@ -76,6 +82,27 @@ public final class RuntimeSettings {
         }
     }
 
+    /// Master switch for the node latency checks mihomo starts on its own:
+    /// the background round when the core starts or reloads, and the
+    /// periodic rounds on the intervals the profile configures. Manual
+    /// tests from the Proxies page and the recovery check after connection
+    /// failures are unaffected. Defaults to `true` (automatic checks on).
+    public var enableAutoLatencyTest: Bool {
+        didSet {
+            guard loaded, !isReplacing, enableAutoLatencyTest != oldValue else { return }
+            guard persist() else {
+                isReplacing = true
+                enableAutoLatencyTest = oldValue
+                isReplacing = false
+                return
+            }
+            NotificationCenter.default.post(
+                name: AppConfiguration.runtimeSettingsDidChange,
+                object: nil
+            )
+        }
+    }
+
     public var logLevel: LogLevel {
         didSet {
             guard loaded, !isReplacing, logLevel != oldValue else { return }
@@ -98,6 +125,7 @@ public final class RuntimeSettings {
             activeProfileID: activeProfileID,
             disableExternalController: disableExternalController,
             enableLocalDevVPNLoopback: enableLocalDevVPNLoopback,
+            enableAutoLatencyTest: enableAutoLatencyTest,
             logLevel: logLevel
         )
     }
@@ -125,6 +153,7 @@ public final class RuntimeSettings {
         self.activeProfileID = stored.activeProfileID
         self.disableExternalController = stored.disableExternalController
         self.enableLocalDevVPNLoopback = stored.enableLocalDevVPNLoopback
+        self.enableAutoLatencyTest = stored.enableAutoLatencyTest
         self.logLevel = stored.logLevel
         self.loaded = true
     }
@@ -135,6 +164,7 @@ public final class RuntimeSettings {
             activeProfileID: activeProfileID,
             disableExternalController: disableExternalController,
             enableLocalDevVPNLoopback: enableLocalDevVPNLoopback,
+            enableAutoLatencyTest: enableAutoLatencyTest,
             logLevel: logLevel
         )
         return JSONFileStore.saveOrLog(
@@ -153,18 +183,20 @@ public final class RuntimeSettings {
         let activeChanged = activeProfileID != snapshot.activeProfileID
         let controllerChanged = disableExternalController != snapshot.disableExternalController
         let loopbackChanged = enableLocalDevVPNLoopback != snapshot.enableLocalDevVPNLoopback
+        let autoLatencyTestChanged = enableAutoLatencyTest != snapshot.enableAutoLatencyTest
         let logLevelChanged = logLevel != snapshot.logLevel
-        guard activeChanged || controllerChanged || loopbackChanged || logLevelChanged else { return }
+        guard activeChanged || controllerChanged || loopbackChanged || autoLatencyTestChanged || logLevelChanged else { return }
 
         try JSONFileStore.save(snapshot, to: path)
         isReplacing = true
         activeProfileID = snapshot.activeProfileID
         disableExternalController = snapshot.disableExternalController
         enableLocalDevVPNLoopback = snapshot.enableLocalDevVPNLoopback
+        enableAutoLatencyTest = snapshot.enableAutoLatencyTest
         logLevel = snapshot.logLevel
         isReplacing = false
 
-        if controllerChanged {
+        if controllerChanged || autoLatencyTestChanged {
             NotificationCenter.default.post(
                 name: AppConfiguration.runtimeSettingsDidChange,
                 object: nil
@@ -183,6 +215,7 @@ public final class RuntimeSettings {
         public var activeProfileID: UUID?
         public var disableExternalController: Bool
         public var enableLocalDevVPNLoopback: Bool
+        public var enableAutoLatencyTest: Bool
         public var logLevel: LogLevel
 
         public static let defaults = Snapshot(
@@ -192,6 +225,10 @@ public final class RuntimeSettings {
             // metacubexd Web UI. Mirrored by libmihomo/settings.go.
             disableExternalController: true,
             enableLocalDevVPNLoopback: false,
+            // Enabled by default: mihomo keeps running the node latency
+            // checks the profile configures until the user opts out.
+            // Mirrored by libmihomo/settings.go.
+            enableAutoLatencyTest: true,
             logLevel: .warning
         )
     }
@@ -203,6 +240,7 @@ extension RuntimeSettings.Snapshot {
         activeProfileID = try values.decodeIfPresent(UUID.self, forKey: .activeProfileID)
         disableExternalController = try values.decode(Bool.self, forKey: .disableExternalController)
         enableLocalDevVPNLoopback = try values.decodeIfPresent(Bool.self, forKey: .enableLocalDevVPNLoopback) ?? false
+        enableAutoLatencyTest = try values.decodeIfPresent(Bool.self, forKey: .enableAutoLatencyTest) ?? true
         logLevel = (try? values.decode(LogLevel.self, forKey: .logLevel)) ?? .warning
     }
 }

@@ -14,7 +14,7 @@ public struct SettingsView: View {
         @Bindable var settings = settings
         @Bindable var hostSettings = hostSettings
         return Form {
-            Section("General") {
+            Section {
                 ProxyCatNavigationRow(
                     title: "Auto Connect",
                     systemImage: "wifi.circle",
@@ -31,6 +31,18 @@ public struct SettingsView: View {
                     )
                 }
                 .accessibilityIdentifier("settings.showProfileTips")
+                Toggle(isOn: $settings.enableAutoLatencyTest) {
+                    settingsRowLabel(
+                        title: "Auto Latency Test",
+                        systemImage: "stopwatch",
+                        tint: .green
+                    )
+                }
+                .accessibilityIdentifier("settings.autoLatencyTest")
+            } header: {
+                Text("General")
+            } footer: {
+                Text("Lets mihomo test node latency automatically at startup and on the intervals your profile configures. When off, only manual tests from the Proxies page run. Applies immediately while connected.")
             }
 
             Section("Appearance") {

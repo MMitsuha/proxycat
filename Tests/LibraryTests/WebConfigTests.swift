@@ -143,6 +143,70 @@ import Testing
     }
 }
 
+/// The auto latency test switch keeps the shipping posture: mihomo keeps
+/// running the node latency checks the profile configures until the user
+/// turns the switch off. A saved opt-out survives restarts, and a file
+/// written before the switch existed decodes as enabled.
+@Suite struct AutoLatencyTestDefaultsTests {
+    private func makeDirectory() throws -> URL {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+
+    @Test func freshInstallKeepsAutoLatencyTestOn() {
+        #expect(RuntimeSettings.Snapshot.defaults.enableAutoLatencyTest)
+    }
+
+    @Test @MainActor func missingRuntimeSettingsFileKeepsAutoLatencyTestOn() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let settings = RuntimeSettings(
+            path: directory.appendingPathComponent("runtime_settings.json").path
+        )
+        #expect(settings.enableAutoLatencyTest)
+    }
+
+    @Test func oldRuntimeSettingsDefaultAutoLatencyTestToOn() throws {
+        let json = #"{"activeProfileID":null,"disableExternalController":true,"logLevel":2}"#
+        let snapshot = try JSONDecoder().decode(RuntimeSettings.Snapshot.self, from: Data(json.utf8))
+        #expect(snapshot.enableAutoLatencyTest)
+    }
+
+    @Test func runtimeSettingsDecodeAutoLatencyTestOptOut() throws {
+        let json = #"{"activeProfileID":null,"disableExternalController":true,"enableAutoLatencyTest":false,"logLevel":2}"#
+        let snapshot = try JSONDecoder().decode(RuntimeSettings.Snapshot.self, from: Data(json.utf8))
+        #expect(!snapshot.enableAutoLatencyTest)
+    }
+
+    @Test @MainActor func autoLatencyTestChoicePersists() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appendingPathComponent("runtime_settings.json").path
+        let settings = RuntimeSettings(path: path)
+
+        settings.enableAutoLatencyTest = false
+
+        #expect(!settings.enableAutoLatencyTest)
+        #expect(!RuntimeSettings.loadSnapshot(at: path).enableAutoLatencyTest)
+    }
+
+    @Test @MainActor func replacingSnapshotCarriesAutoLatencyTestChoice() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appendingPathComponent("runtime_settings.json").path
+        let settings = RuntimeSettings(path: path)
+
+        var snapshot = settings.snapshot
+        snapshot.enableAutoLatencyTest = false
+        try settings.replace(with: snapshot)
+
+        #expect(!settings.enableAutoLatencyTest)
+        #expect(!RuntimeSettings.loadSnapshot(at: path).enableAutoLatencyTest)
+    }
+}
+
 @Suite struct WebConfigHTTPResponseTests {
     @Test func jsonResponseIsSerializedWithContentLength() throws {
         let response = WebConfigHTTPResponse.json(["ok": true], status: 200)

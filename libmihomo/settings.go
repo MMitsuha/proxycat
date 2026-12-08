@@ -29,6 +29,13 @@ type RuntimeSettings struct {
 	// Opt-in LocalDevVPN address handling. Defaults off to avoid claiming
 	// 10.7.0.1 when it belongs to the user's LAN or another VPN.
 	EnableLocalDevVPNLoopback bool `json:"enableLocalDevVPNLoopback"`
+	// Master switch for the node latency checks mihomo starts on its own:
+	// the background round at startup / reload and the periodic rounds on
+	// the intervals the profile configures. Defaults to true so a fresh
+	// install keeps the behaviour the profile asks for; manual tests via
+	// the controller API and the dial-failure recovery check are
+	// unaffected either way. Mirrors the Swift Snapshot default.
+	EnableAutoLatencyTest bool `json:"enableAutoLatencyTest"`
 	// Minimum severity for recorded events, using the App’s integer encoding.
 	LogLevel int `json:"logLevel"`
 }
@@ -37,6 +44,7 @@ func defaultSettings() RuntimeSettings {
 	return RuntimeSettings{
 		DisableExternalController: true,
 		EnableLocalDevVPNLoopback: false,
+		EnableAutoLatencyTest:     true,
 		LogLevel:                  int(log.WARNING),
 	}
 }

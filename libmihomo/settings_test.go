@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/metacubex/mihomo/adapter/provider"
 )
 
 // resetSettingsPath restores the process-wide runtime-settings path so a
@@ -65,6 +67,59 @@ func TestLoadSettingsHonorsLocalDevVPNLoopbackSetting(t *testing.T) {
 	SetRuntimeSettingsPath(path)
 	if !loadSettings().EnableLocalDevVPNLoopback {
 		t.Fatal("expected explicit LocalDevVPN loopback opt-in to be preserved")
+	}
+}
+
+// A fresh install keeps the behaviour the profile config asks for: mihomo
+// still runs its own node latency checks until the user opts out.
+func TestLoadSettingsDefaultsAutoLatencyTestEnabled(t *testing.T) {
+	resetSettingsPath(t)
+	if !loadSettings().EnableAutoLatencyTest {
+		t.Fatal("expected auto latency test to default to enabled")
+	}
+}
+
+func TestLoadSettingsHonorsAutoLatencyTestOptOut(t *testing.T) {
+	resetSettingsPath(t)
+	path := filepath.Join(t.TempDir(), "runtime_settings.json")
+	payload := []byte(`{"enableAutoLatencyTest":false}`)
+	if err := os.WriteFile(path, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	SetRuntimeSettingsPath(path)
+	if loadSettings().EnableAutoLatencyTest {
+		t.Fatal("expected explicit auto latency test opt-out to be preserved")
+	}
+}
+
+// Start / Reload mirror the persisted switch into the core's provider
+// package before the new configuration is applied, so the scheduled
+// probes respect it from the first Initial() round.
+func TestPrepareConfigAppliesAutoLatencyTestSetting(t *testing.T) {
+	resetSettingsPath(t)
+	t.Cleanup(func() { provider.SetAutoLatencyTestEnabled(true) })
+
+	path := filepath.Join(t.TempDir(), "runtime_settings.json")
+	payload := []byte(`{"enableAutoLatencyTest":false}`)
+	if err := os.WriteFile(path, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	SetRuntimeSettingsPath(path)
+
+	if _, err := prepareConfig([]byte("log-level: silent\n"), loadSettings()); err != nil {
+		t.Fatal(err)
+	}
+	if provider.AutoLatencyTestEnabled() {
+		t.Fatal("expected prepareConfig to disable the auto latency test")
+	}
+
+	enabled := defaultSettings()
+	enabled.EnableAutoLatencyTest = true
+	if _, err := prepareConfig([]byte("log-level: silent\n"), enabled); err != nil {
+		t.Fatal(err)
+	}
+	if !provider.AutoLatencyTestEnabled() {
+		t.Fatal("expected prepareConfig to re-enable the auto latency test")
 	}
 }
 
