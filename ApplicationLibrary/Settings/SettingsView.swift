@@ -84,21 +84,6 @@ public struct SettingsView: View {
                 Text("Stops mihomo's HTTP controller and bundled Web UI from binding. The host app continues to work via its private connection. Applies immediately while connected.")
             }
 
-            #if os(iOS)
-            Section {
-                Toggle(isOn: $settings.enableLocalDevVPNLoopback) {
-                    settingsRowLabel(
-                        title: "LocalDevVPN Loopback",
-                        systemImage: "arrow.trianglehead.2.clockwise.rotate.90",
-                        tint: .blue
-                    )
-                }
-                .accessibilityIdentifier("settings.localDevVPNLoopback")
-            } footer: {
-                Text("Routes 10.7.0.1 to this device for local development tools such as SideStore. Leave this off if your network uses that address. Reconnect the VPN for changes to take effect.")
-            }
-            #endif
-
             Section {
                 ProxyCatNavigationRow(
                     title: "iCloud Backup",
@@ -144,7 +129,7 @@ public struct SettingsView: View {
                 Text("Caps how many tunnel sessions are kept under Saved Logs. The current session is always preserved. Older files are removed when this setting changes, when the app foregrounds, and when the Saved Logs list is opened.")
             }
 
-            Section("Advanced") {
+            Section {
                 ProxyCatNavigationRow(
                     title: "MITM Certificate",
                     systemImage: "shield.lefthalf.filled",
@@ -169,6 +154,26 @@ public struct SettingsView: View {
                 ) {
                     AdvancedSettingsView()
                 }
+                #if os(iOS)
+                // Developer-facing opt-in; grouped with the other advanced
+                // tooling rather than floating as an unnamed section.
+                Toggle(isOn: $settings.enableLocalDevVPNLoopback) {
+                    settingsRowLabel(
+                        title: "LocalDevVPN Loopback",
+                        systemImage: "arrow.trianglehead.2.clockwise.rotate.90",
+                        tint: .blue
+                    )
+                }
+                .accessibilityIdentifier("settings.localDevVPNLoopback")
+                #endif
+            } header: {
+                Text("Advanced")
+            } footer: {
+                #if os(iOS)
+                Text("Routes 10.7.0.1 to this device for local development tools such as SideStore. Leave this off if your network uses that address. Reconnect the VPN for changes to take effect.")
+                #else
+                EmptyView()
+                #endif
             }
 
             Section("About") {
