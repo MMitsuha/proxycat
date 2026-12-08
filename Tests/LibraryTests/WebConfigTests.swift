@@ -90,6 +90,7 @@ import Testing
         #expect(!WebEditorSettings.defaults.isEnabled)
         #expect(!HostSettings.defaults.webEditor.isEnabled)
         #expect(RuntimeSettings.Snapshot.defaults.disableExternalController)
+        #expect(!RuntimeSettings.Snapshot.defaults.enableLocalDevVPNLoopback)
     }
 
     @Test @MainActor func missingRuntimeSettingsFileDisablesWebController() throws {
@@ -115,6 +116,30 @@ import Testing
 
         let settings = RuntimeSettings(path: file.path)
         #expect(!settings.disableExternalController)
+    }
+
+    @Test func oldRuntimeSettingsDefaultLocalDevVPNLoopbackToOff() throws {
+        let json = #"{"activeProfileID":null,"disableExternalController":true,"logLevel":2}"#
+        let snapshot = try JSONDecoder().decode(RuntimeSettings.Snapshot.self, from: Data(json.utf8))
+        #expect(!snapshot.enableLocalDevVPNLoopback)
+    }
+
+    @Test func runtimeSettingsDecodeLocalDevVPNOptIn() throws {
+        let json = #"{"activeProfileID":null,"disableExternalController":true,"enableLocalDevVPNLoopback":true,"logLevel":2}"#
+        let snapshot = try JSONDecoder().decode(RuntimeSettings.Snapshot.self, from: Data(json.utf8))
+        #expect(snapshot.enableLocalDevVPNLoopback)
+    }
+
+    @Test @MainActor func localDevVPNLoopbackChoicePersists() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appendingPathComponent("runtime_settings.json").path
+        let settings = RuntimeSettings(path: path)
+
+        settings.enableLocalDevVPNLoopback = true
+
+        #expect(settings.enableLocalDevVPNLoopback)
+        #expect(RuntimeSettings.loadSnapshot(at: path).enableLocalDevVPNLoopback)
     }
 }
 

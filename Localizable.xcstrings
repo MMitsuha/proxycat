@@ -3264,6 +3264,52 @@
         }
       }
     },
+    "LocalDevVPN Loopback" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LocalDevVPN ループバック"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Петлевой адрес LocalDevVPN"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LocalDevVPN 回环"
+          }
+        }
+      }
+    },
+    "Routes 10.7.0.1 to this device for local development tools such as SideStore. Leave this off if your network uses that address. Reconnect the VPN for changes to take effect." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SideStore などのローカル開発ツール向けに 10.7.0.1 をこのデバイスへルーティングします。ネットワークでこのアドレスを使用している場合はオフのままにしてください。変更を反映するには VPN を再接続してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Маршрутизирует 10.7.0.1 на это устройство для локальных инструментов разработки, например SideStore. Оставьте выключенным, если ваша сеть использует этот адрес. Чтобы применить изменение, переподключите VPN."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将 10.7.0.1 路由到本机，供 SideStore 等本地开发工具使用。如果你的网络使用此地址，请保持关闭。重新连接 VPN 后生效。"
+          }
+        }
+      }
+    },
     "Disabled" : {
       "extractionState" : "manual",
       "localizations" : {

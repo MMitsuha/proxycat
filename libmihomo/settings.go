@@ -26,6 +26,9 @@ type RuntimeSettings struct {
 	// missing / unreadable runtime_settings.json — starts with no
 	// browser-facing listener. Mirrors the Swift Snapshot default.
 	DisableExternalController bool `json:"disableExternalController"`
+	// Opt-in LocalDevVPN address handling. Defaults off to avoid claiming
+	// 10.7.0.1 when it belongs to the user's LAN or another VPN.
+	EnableLocalDevVPNLoopback bool `json:"enableLocalDevVPNLoopback"`
 	// Minimum severity for recorded events, using the App’s integer encoding.
 	LogLevel int `json:"logLevel"`
 }
@@ -33,6 +36,7 @@ type RuntimeSettings struct {
 func defaultSettings() RuntimeSettings {
 	return RuntimeSettings{
 		DisableExternalController: true,
+		EnableLocalDevVPNLoopback: false,
 		LogLevel:                  int(log.WARNING),
 	}
 }

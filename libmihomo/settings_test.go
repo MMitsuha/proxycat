@@ -22,6 +22,9 @@ func TestLoadSettingsDefaultsToDisabledWebController(t *testing.T) {
 	if !loadSettings().DisableExternalController {
 		t.Fatal("expected disableExternalController to default to true")
 	}
+	if loadSettings().EnableLocalDevVPNLoopback {
+		t.Fatal("expected LocalDevVPN loopback to default to false")
+	}
 }
 
 func TestLoadSettingsKeepsWebControllerDisabledWhenFileIsMissing(t *testing.T) {
@@ -49,6 +52,19 @@ func TestLoadSettingsHonorsExplicitlyEnabledWebController(t *testing.T) {
 	}
 	if settings.ActiveProfileID != "7d444840-9dc0-11d1-b245-5ffdce74fad2" {
 		t.Fatalf("active profile id = %q", settings.ActiveProfileID)
+	}
+}
+
+func TestLoadSettingsHonorsLocalDevVPNLoopbackSetting(t *testing.T) {
+	resetSettingsPath(t)
+	path := filepath.Join(t.TempDir(), "runtime_settings.json")
+	payload := []byte(`{"enableLocalDevVPNLoopback":true}`)
+	if err := os.WriteFile(path, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	SetRuntimeSettingsPath(path)
+	if !loadSettings().EnableLocalDevVPNLoopback {
+		t.Fatal("expected explicit LocalDevVPN loopback opt-in to be preserved")
 	}
 }
 

@@ -56,6 +56,7 @@ import Testing
         let runtime = RuntimeSettings.Snapshot(
             activeProfileID: id,
             disableExternalController: true,
+            enableLocalDevVPNLoopback: false,
             logLevel: .debug
         )
         let host = HostSettings(

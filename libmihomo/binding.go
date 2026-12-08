@@ -25,6 +25,7 @@ import (
 	"path/filepath"
 	"runtime"
 	runtimeDebug "runtime/debug"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -45,14 +46,18 @@ const TunnelMTU = 1500
 // NEPacketTunnelNetworkSettings configured by PacketTunnelProvider so
 // gvisor's netstack recognises incoming packets as locally addressed.
 var (
-	tunInet4 = netip.MustParsePrefix("198.18.0.1/16")
-	tunInet6 = netip.MustParsePrefix("fd00:7f::1/64")
+	tunInet4           = netip.MustParsePrefix("198.18.0.1/16")
+	tunInet6           = netip.MustParsePrefix("fd00:7f::1/64")
+	iosLoopbackAddress = netip.MustParseAddr("10.7.0.1")
 )
 
 var (
 	startMu   sync.Mutex
 	started   atomic.Bool
 	pendingFd int32
+	// Fixed for a tunnel session so changes take effect only after reconnect,
+	// including across unrelated hot reloads.
+	sessionIOSLoopbackEnabled atomic.Bool
 
 	homeDir              atomicString
 	socketPath           atomicString
@@ -229,9 +234,8 @@ func loadActiveYAML(settings RuntimeSettings) ([]byte, error) {
 // SetCommandSocketPath, SetRuntimeSettingsPath, SetProfilesDir,
 // SetTunFd. SetMemoryLimit is optional but recommended.
 //
-// The Go side reads everything itself instead of taking a YAML or
-// options argument so the extension never has to forward host-app
-// state — see the package comment for the rationale.
+// The Go side reads runtime settings itself instead of taking a YAML or
+// options argument so the extension never has to forward host-app state.
 func Start() error {
 	startMu.Lock()
 	defer startMu.Unlock()
@@ -239,9 +243,11 @@ func Start() error {
 	if started.Load() {
 		return fmt.Errorf("mihomo already started")
 	}
+	sessionIOSLoopbackEnabled.Store(runtime.GOOS == "ios" && loadSettings().EnableLocalDevVPNLoopback)
 
 	startOOMKiller()
 	if err := applyActiveConfig(); err != nil {
+		sessionIOSLoopbackEnabled.Store(false)
 		stopOOMKiller()
 		return err
 	}
@@ -430,6 +436,9 @@ func applyTunFd(cfg *config.Config, fd int) {
 	cfg.General.RoutingMark = 0
 	cfg.General.Tun.Inet4Address = []netip.Prefix{tunInet4}
 	cfg.General.Tun.Inet6Address = []netip.Prefix{tunInet6}
+	if runtime.GOOS == "ios" && sessionIOSLoopbackEnabled.Load() {
+		applyIOSLoopbackAddress(cfg, true)
+	}
 	// User-supplied route filters from the YAML are usually about
 	// kernel routing on Linux/macOS — irrelevant in fd-mode.
 	cfg.General.Tun.Inet4RouteAddress = nil
@@ -442,12 +451,27 @@ func applyTunFd(cfg *config.Config, fd int) {
 	cfg.General.Tun.RouteExcludeAddressSet = nil
 }
 
+// applyIOSLoopbackAddress makes connections to the device's LocalDevVPN
+// address terminate on the device when the iOS session opted in.
+// Upstream mihomo's loopback-address support handles TCP in the gvisor
+// stack; UDP behavior is unchanged.
+func applyIOSLoopbackAddress(cfg *config.Config, enabled bool) {
+	if !enabled {
+		return
+	}
+	addresses := cfg.General.Tun.LoopbackAddress
+	if !slices.Contains(addresses, iosLoopbackAddress) {
+		cfg.General.Tun.LoopbackAddress = append(addresses, iosLoopbackAddress)
+	}
+}
+
 // Stop halts mihomo cleanly. Safe to call multiple times.
 func Stop() {
 	startMu.Lock()
 	defer startMu.Unlock()
 
 	if !started.Load() {
+		sessionIOSLoopbackEnabled.Store(false)
 		return
 	}
 	StopCommandServer()
@@ -464,6 +488,7 @@ func Stop() {
 	// stale fd silently drops every packet.
 	atomic.StoreInt32(&pendingFd, 0)
 	started.Store(false)
+	sessionIOSLoopbackEnabled.Store(false)
 	if coreReloadGuard != nil {
 		coreReloadGuard.lastBuildBytes = 0
 	}

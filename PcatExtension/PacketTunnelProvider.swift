@@ -270,7 +270,17 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             addresses: [AppConfiguration.tunnelIPv4Address],
             subnetMasks: [AppConfiguration.tunnelIPv4SubnetMask]
         )
-        ipv4.includedRoutes = [NEIPv4Route.default()]
+        ipv4.includedRoutes = [.default()]
+        #if os(iOS)
+        // This nonstandard address is an opt-in LocalDevVPN convention;
+        // do not capture it for users whose LAN or another VPN owns it.
+        if RuntimeSettings.loadSnapshot(at: FilePath.runtimeSettingsFilePath).enableLocalDevVPNLoopback {
+            ipv4.includedRoutes?.insert(
+                NEIPv4Route(destinationAddress: "10.7.0.1", subnetMask: "255.255.255.255"),
+                at: 0
+            )
+        }
+        #endif
         settings.ipv4Settings = ipv4
 
         let ipv6 = NEIPv6Settings(addresses: ["fd00:7f::1"], networkPrefixLengths: [64])
