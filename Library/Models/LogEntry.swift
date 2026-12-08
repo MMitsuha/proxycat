@@ -30,6 +30,14 @@ public enum LogLevel: Int, Codable, CaseIterable, Identifiable, Sendable {
         case .silent: return "speaker.slash"
         }
     }
+
+    /// Levels the display-filter chips can toggle, in ascending severity.
+    /// `.silent` is excluded on purpose: it suppresses recording rather
+    /// than hiding entries, so it lives only in the recording-threshold
+    /// menu.
+    public static var filterableCases: [LogLevel] {
+        [.debug, .info, .warning, .error]
+    }
 }
 
 public struct LogEntry: Identifiable, Equatable, Sendable {
