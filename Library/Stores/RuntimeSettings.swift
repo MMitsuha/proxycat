@@ -23,6 +23,11 @@ import Observation
 ///   * `enableLocalDevVPNLoopback` — opts into routing 10.7.0.1 to the
 ///     device for local development tools. Takes effect on the next tunnel
 ///     session, because the Network Extension route is installed at startup.
+///   * `hideVPNIcon` — iOS only. Adds `0.0.0.0/31` and `::/127` to the
+///     tunnel's excluded routes, which makes iOS drop the status bar VPN
+///     badge while the tunnel keeps working. Takes effect on the next
+///     tunnel session, because the Network Extension routes are installed
+///     at startup. Defaults to `false`.
 ///   * `enableAutoLatencyTest` — master switch for the node latency checks
 ///     mihomo starts on its own: the background round at startup and the
 ///     periodic rounds on the intervals the profile configures. Toggling
@@ -82,6 +87,23 @@ public final class RuntimeSettings {
         }
     }
 
+    /// Hides the iOS status bar VPN badge by excluding the two
+    /// unspecified addresses (`0.0.0.0/31` and `::/127`) from the
+    /// tunnel. The exclusion routes are installed at tunnel startup,
+    /// so changes take effect after reconnecting. Defaults to `false`
+    /// (the badge stays visible).
+    public var hideVPNIcon: Bool {
+        didSet {
+            guard loaded, !isReplacing, hideVPNIcon != oldValue else { return }
+            guard persist() else {
+                isReplacing = true
+                hideVPNIcon = oldValue
+                isReplacing = false
+                return
+            }
+        }
+    }
+
     /// Master switch for the node latency checks mihomo starts on its own:
     /// the background round when the core starts or reloads, and the
     /// periodic rounds on the intervals the profile configures. Manual
@@ -125,6 +147,7 @@ public final class RuntimeSettings {
             activeProfileID: activeProfileID,
             disableExternalController: disableExternalController,
             enableLocalDevVPNLoopback: enableLocalDevVPNLoopback,
+            hideVPNIcon: hideVPNIcon,
             enableAutoLatencyTest: enableAutoLatencyTest,
             logLevel: logLevel
         )
@@ -153,6 +176,7 @@ public final class RuntimeSettings {
         self.activeProfileID = stored.activeProfileID
         self.disableExternalController = stored.disableExternalController
         self.enableLocalDevVPNLoopback = stored.enableLocalDevVPNLoopback
+        self.hideVPNIcon = stored.hideVPNIcon
         self.enableAutoLatencyTest = stored.enableAutoLatencyTest
         self.logLevel = stored.logLevel
         self.loaded = true
@@ -164,6 +188,7 @@ public final class RuntimeSettings {
             activeProfileID: activeProfileID,
             disableExternalController: disableExternalController,
             enableLocalDevVPNLoopback: enableLocalDevVPNLoopback,
+            hideVPNIcon: hideVPNIcon,
             enableAutoLatencyTest: enableAutoLatencyTest,
             logLevel: logLevel
         )
@@ -183,15 +208,17 @@ public final class RuntimeSettings {
         let activeChanged = activeProfileID != snapshot.activeProfileID
         let controllerChanged = disableExternalController != snapshot.disableExternalController
         let loopbackChanged = enableLocalDevVPNLoopback != snapshot.enableLocalDevVPNLoopback
+        let hideVPNIconChanged = hideVPNIcon != snapshot.hideVPNIcon
         let autoLatencyTestChanged = enableAutoLatencyTest != snapshot.enableAutoLatencyTest
         let logLevelChanged = logLevel != snapshot.logLevel
-        guard activeChanged || controllerChanged || loopbackChanged || autoLatencyTestChanged || logLevelChanged else { return }
+        guard activeChanged || controllerChanged || loopbackChanged || hideVPNIconChanged || autoLatencyTestChanged || logLevelChanged else { return }
 
         try JSONFileStore.save(snapshot, to: path)
         isReplacing = true
         activeProfileID = snapshot.activeProfileID
         disableExternalController = snapshot.disableExternalController
         enableLocalDevVPNLoopback = snapshot.enableLocalDevVPNLoopback
+        hideVPNIcon = snapshot.hideVPNIcon
         enableAutoLatencyTest = snapshot.enableAutoLatencyTest
         logLevel = snapshot.logLevel
         isReplacing = false
@@ -215,6 +242,7 @@ public final class RuntimeSettings {
         public var activeProfileID: UUID?
         public var disableExternalController: Bool
         public var enableLocalDevVPNLoopback: Bool
+        public var hideVPNIcon: Bool
         public var enableAutoLatencyTest: Bool
         public var logLevel: LogLevel
 
@@ -225,6 +253,9 @@ public final class RuntimeSettings {
             // metacubexd Web UI. Mirrored by libmihomo/settings.go.
             disableExternalController: true,
             enableLocalDevVPNLoopback: false,
+            // Opt-in: the status bar VPN badge stays visible until the
+            // user asks for the exclusion-route trick.
+            hideVPNIcon: false,
             // Enabled by default: mihomo keeps running the node latency
             // checks the profile configures until the user opts out.
             // Mirrored by libmihomo/settings.go.
@@ -240,6 +271,7 @@ extension RuntimeSettings.Snapshot {
         activeProfileID = try values.decodeIfPresent(UUID.self, forKey: .activeProfileID)
         disableExternalController = try values.decode(Bool.self, forKey: .disableExternalController)
         enableLocalDevVPNLoopback = try values.decodeIfPresent(Bool.self, forKey: .enableLocalDevVPNLoopback) ?? false
+        hideVPNIcon = try values.decodeIfPresent(Bool.self, forKey: .hideVPNIcon) ?? false
         enableAutoLatencyTest = try values.decodeIfPresent(Bool.self, forKey: .enableAutoLatencyTest) ?? true
         logLevel = (try? values.decode(LogLevel.self, forKey: .logLevel)) ?? .warning
     }

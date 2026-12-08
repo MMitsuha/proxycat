@@ -272,19 +272,39 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         )
         ipv4.includedRoutes = [.default()]
         #if os(iOS)
+        // Runtime preferences are read straight from the App Group file;
+        // both switches below only take effect on the next session,
+        // because Network Extension routes are installed at startup.
+        let runtime = RuntimeSettings.loadSnapshot(at: FilePath.runtimeSettingsFilePath)
         // This nonstandard address is an opt-in LocalDevVPN convention;
         // do not capture it for users whose LAN or another VPN owns it.
-        if RuntimeSettings.loadSnapshot(at: FilePath.runtimeSettingsFilePath).enableLocalDevVPNLoopback {
+        if runtime.enableLocalDevVPNLoopback {
             ipv4.includedRoutes?.insert(
                 NEIPv4Route(destinationAddress: "10.7.0.1", subnetMask: "255.255.255.255"),
                 at: 0
             )
+        }
+        // Excluding the two unspecified addresses makes iOS drop the
+        // status bar VPN badge while the tunnel keeps carrying traffic.
+        // The same narrow exclusion routes Shadowrocket and the sing-box
+        // for iOS client use (v2ex t/787190, SagerNet/sing-box#1216);
+        // 0.0.0.0/31 and ::/127 each cover only two addresses no real
+        // service listens on, so nothing else changes.
+        if runtime.hideVPNIcon {
+            ipv4.excludedRoutes = [
+                NEIPv4Route(destinationAddress: "0.0.0.0", subnetMask: "255.255.255.254")
+            ]
         }
         #endif
         settings.ipv4Settings = ipv4
 
         let ipv6 = NEIPv6Settings(addresses: ["fd00:7f::1"], networkPrefixLengths: [64])
         ipv6.includedRoutes = [NEIPv6Route.default()]
+        #if os(iOS)
+        if runtime.hideVPNIcon {
+            ipv6.excludedRoutes = [NEIPv6Route(destinationAddress: "::", networkPrefixLength: 127)]
+        }
+        #endif
         settings.ipv6Settings = ipv6
 
         let dns = NEDNSSettings(servers: ["198.18.0.2", "fd00:7f::2"])

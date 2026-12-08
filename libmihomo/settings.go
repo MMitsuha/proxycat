@@ -29,6 +29,11 @@ type RuntimeSettings struct {
 	// Opt-in LocalDevVPN address handling. Defaults off to avoid claiming
 	// 10.7.0.1 when it belongs to the user's LAN or another VPN.
 	EnableLocalDevVPNLoopback bool `json:"enableLocalDevVPNLoopback"`
+	// Opt-in iOS status bar badge hiding. The Swift tunnel provider reads
+	// this directly and excludes 0.0.0.0/31 and ::/127 from the tunnel at
+	// startup; the Go side mirrors the field only so the JSON contract
+	// stays complete. Defaults to false.
+	HideVPNIcon bool `json:"hideVPNIcon"`
 	// Master switch for the node latency checks mihomo starts on its own:
 	// the background round at startup / reload and the periodic rounds on
 	// the intervals the profile configures. Defaults to true so a fresh
@@ -44,6 +49,7 @@ func defaultSettings() RuntimeSettings {
 	return RuntimeSettings{
 		DisableExternalController: true,
 		EnableLocalDevVPNLoopback: false,
+		HideVPNIcon:               false,
 		EnableAutoLatencyTest:     true,
 		LogLevel:                  int(log.WARNING),
 	}

@@ -57,6 +57,7 @@ import Testing
             activeProfileID: id,
             disableExternalController: true,
             enableLocalDevVPNLoopback: false,
+            hideVPNIcon: false,
             enableAutoLatencyTest: true,
             logLevel: .debug
         )

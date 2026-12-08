@@ -141,6 +141,23 @@ public struct SettingsView: View {
                 Text("Caps how many tunnel sessions are kept under Saved Logs. The current session is always preserved. Older files are removed when this setting changes, when the app foregrounds, and when the Saved Logs list is opened.")
             }
 
+            #if os(iOS)
+            Section {
+                Toggle(isOn: $settings.hideVPNIcon) {
+                    settingsRowLabel(
+                        title: "Hide VPN Icon",
+                        systemImage: "eye.slash",
+                        tint: .indigo
+                    )
+                }
+                .accessibilityIdentifier("settings.hideVPNIcon")
+            } header: {
+                Text("Status Bar")
+            } footer: {
+                Text("Hides the status bar VPN badge by excluding 0.0.0.0/31 and ::/127 from the tunnel; proxying is unaffected. The badge may reappear after an iOS update. Applies after reconnecting.")
+            }
+            #endif
+
             Section {
                 ProxyCatNavigationRow(
                     title: "MITM Certificate",

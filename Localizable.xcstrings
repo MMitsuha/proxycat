@@ -3310,6 +3310,29 @@
         }
       }
     },
+    "Hide VPN Icon" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VPN アイコンを非表示"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скрыть значок VPN"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏 VPN 图标"
+          }
+        }
+      }
+    },
     "Routes 10.7.0.1 to this device for local development tools such as SideStore. Leave this off if your network uses that address. Reconnect the VPN for changes to take effect." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3329,6 +3352,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "将 10.7.0.1 路由到本机，供 SideStore 等本地开发工具使用。如果你的网络使用此地址，请保持关闭。重新连接 VPN 后生效。"
+          }
+        }
+      }
+    },
+    "Status Bar" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ステータスバー"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Строка состояния"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "状态栏"
+          }
+        }
+      }
+    },
+    "Hides the status bar VPN badge by excluding 0.0.0.0/31 and ::/127 from the tunnel; proxying is unaffected. The badge may reappear after an iOS update. Applies after reconnecting." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "0.0.0.0/31 と ::/127 をトンネルから除外してステータスバーの VPN バッジを非表示にします。プロキシ転送には影響しません。iOS のアップデート後にバッジが再表示される場合があります。VPN を再接続した後に反映されます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скрывает значок VPN в строке состояния, исключая 0.0.0.0/31 и ::/127 из туннеля; проксирование не затрагивается. После обновления iOS значок может вернуться. Применяется после переподключения VPN."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把 0.0.0.0/31 与 ::/127 排除在隧道路由之外，隐藏状态栏的 VPN 徽标；代理转发不受影响。iOS 更新后徽标可能重新出现。重新连接 VPN 后生效。"
           }
         }
       }

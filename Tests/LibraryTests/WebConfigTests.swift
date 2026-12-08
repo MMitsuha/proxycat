@@ -207,6 +207,70 @@ import Testing
     }
 }
 
+/// The hide-VPN-icon switch is opt-in: a fresh install keeps showing the
+/// status bar badge. When on, the tunnel provider excludes 0.0.0.0/31 and
+/// ::/127 at startup, which makes iOS drop the badge. A file written
+/// before the switch existed decodes as off.
+@Suite struct HideVPNIconTests {
+    private func makeDirectory() throws -> URL {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+
+    @Test func freshInstallKeepsVPNIconShown() {
+        #expect(!RuntimeSettings.Snapshot.defaults.hideVPNIcon)
+    }
+
+    @Test @MainActor func missingRuntimeSettingsFileKeepsVPNIconShown() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let settings = RuntimeSettings(
+            path: directory.appendingPathComponent("runtime_settings.json").path
+        )
+        #expect(!settings.hideVPNIcon)
+    }
+
+    @Test func oldRuntimeSettingsDefaultHideVPNIconToOff() throws {
+        let json = #"{"activeProfileID":null,"disableExternalController":true,"logLevel":2}"#
+        let snapshot = try JSONDecoder().decode(RuntimeSettings.Snapshot.self, from: Data(json.utf8))
+        #expect(!snapshot.hideVPNIcon)
+    }
+
+    @Test func runtimeSettingsDecodeHideVPNIconOptIn() throws {
+        let json = #"{"activeProfileID":null,"disableExternalController":true,"hideVPNIcon":true,"logLevel":2}"#
+        let snapshot = try JSONDecoder().decode(RuntimeSettings.Snapshot.self, from: Data(json.utf8))
+        #expect(snapshot.hideVPNIcon)
+    }
+
+    @Test @MainActor func hideVPNIconChoicePersists() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appendingPathComponent("runtime_settings.json").path
+        let settings = RuntimeSettings(path: path)
+
+        settings.hideVPNIcon = true
+
+        #expect(settings.hideVPNIcon)
+        #expect(RuntimeSettings.loadSnapshot(at: path).hideVPNIcon)
+    }
+
+    @Test @MainActor func replacingSnapshotCarriesHideVPNIconChoice() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appendingPathComponent("runtime_settings.json").path
+        let settings = RuntimeSettings(path: path)
+
+        var snapshot = settings.snapshot
+        snapshot.hideVPNIcon = true
+        try settings.replace(with: snapshot)
+
+        #expect(settings.hideVPNIcon)
+        #expect(RuntimeSettings.loadSnapshot(at: path).hideVPNIcon)
+    }
+}
+
 @Suite struct WebConfigHTTPResponseTests {
     @Test func jsonResponseIsSerializedWithContentLength() throws {
         let response = WebConfigHTTPResponse.json(["ok": true], status: 200)

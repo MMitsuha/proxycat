@@ -70,6 +70,26 @@ func TestLoadSettingsHonorsLocalDevVPNLoopbackSetting(t *testing.T) {
 	}
 }
 
+func TestLoadSettingsDefaultsHideVPNIconDisabled(t *testing.T) {
+	resetSettingsPath(t)
+	if loadSettings().HideVPNIcon {
+		t.Fatal("expected hideVPNIcon to default to false")
+	}
+}
+
+func TestLoadSettingsHonorsHideVPNIconOptIn(t *testing.T) {
+	resetSettingsPath(t)
+	path := filepath.Join(t.TempDir(), "runtime_settings.json")
+	payload := []byte(`{"hideVPNIcon":true}`)
+	if err := os.WriteFile(path, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	SetRuntimeSettingsPath(path)
+	if !loadSettings().HideVPNIcon {
+		t.Fatal("expected explicit hideVPNIcon opt-in to be preserved")
+	}
+}
+
 // A fresh install keeps the behaviour the profile config asks for: mihomo
 // still runs its own node latency checks until the user opts out.
 func TestLoadSettingsDefaultsAutoLatencyTestEnabled(t *testing.T) {
