@@ -26,6 +26,7 @@ ProxyCat 的所有重要变更都记录在本文件。格式参考 [Keep a Chang
 
 ### 变更
 
+- 修复合入 iOS 回环开关后 `PcatExtension` 编译失败的问题：快照读取方法改为 `nonisolated`，隧道扩展可在主 actor 之外读取该开关，iOS 构建恢复，开关行为不变。
 - 中文 JavaScript 指南提供四条正文改写规则、五个脚本任务和本地回显服务，可逐项复现输入与输出。墨鱼脚本移植清单记录已审查条目、宿主 API 依赖和缺失的源码。
 
 - 新增 YouTube 去广告示例的直连版 `youtube-ads-direct.yaml`：把 Quantumult X 原配置的主机过滤、302 跳转、`reject-200`、响应脚本与 `udp_drop_list=443` 分别换成 `mitm.domain`、302、`reject-200`、`response-js-binary` 和一条 AND 规则，出站全部 DIRECT。redirector 主机照旧不进 MITM，示例可在原生 MITM 编辑器中修改。

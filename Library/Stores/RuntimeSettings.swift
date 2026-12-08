@@ -113,7 +113,9 @@ public final class RuntimeSettings {
 
     /// Reads the persisted snapshot directly, including when another
     /// process changed it since this process created `shared`.
-    public static func loadSnapshot(at path: String) -> Snapshot {
+    /// Nonisolated: the packet tunnel provider reads it while setting
+    /// up network settings, off the main actor.
+    nonisolated public static func loadSnapshot(at path: String) -> Snapshot {
         JSONFileStore.load(Snapshot.self, at: path, default: .defaults)
     }
 
