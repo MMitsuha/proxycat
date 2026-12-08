@@ -73,6 +73,17 @@ public enum AppConfiguration {
     /// host-side JSONs; the Go core never touches it.
     public static let dailyUsageFileName = "daily_usage.json"
 
+    /// Filename of the host-published widget state snapshot
+    /// (`WidgetStateCoordinator` writes it, the PcatWidget extension
+    /// reads it). Sits in the App Group root next to the other shared
+    /// JSONs.
+    public static let widgetStateFileName = "widget_state.json"
+
+    /// WidgetKit kind of the iOS Home Screen status widget. Derived
+    /// from the app bundle ID like `TunnelActivity.controlKind` so the
+    /// host and the extension compute the same string.
+    public static let widgetKind = appBundleID + ".widget"
+
     /// Hidden marker inside `Logs/` containing the absolute path of the
     /// session log currently being written by the Network Extension.
     /// The host app reads this file when pruning or deleting saved logs;

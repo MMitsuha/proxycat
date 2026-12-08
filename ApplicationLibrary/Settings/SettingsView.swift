@@ -14,7 +14,7 @@ public struct SettingsView: View {
         @Bindable var settings = settings
         @Bindable var hostSettings = hostSettings
         return Form {
-            Section {
+            Section("General") {
                 ProxyCatNavigationRow(
                     title: "Auto Connect",
                     systemImage: "wifi.circle",
@@ -22,32 +22,6 @@ public struct SettingsView: View {
                     accessibilityID: "settings.autoConnect"
                 ) {
                     AutoConnectSettingsView()
-                }
-                #if os(iOS)
-                ProxyCatNavigationRow(
-                    title: "Statistics",
-                    systemImage: "chart.bar.xaxis",
-                    tint: .blue,
-                    accessibilityID: "settings.statistics"
-                ) {
-                    StatisticsView()
-                }
-                #endif
-                ProxyCatNavigationRow(
-                    title: "iCloud Backup",
-                    systemImage: "icloud",
-                    tint: .blue,
-                    accessibilityID: "settings.iCloud"
-                ) {
-                    ICloudBackupSettingsView()
-                }
-                ProxyCatNavigationRow(
-                    title: "Web Editor",
-                    systemImage: "network",
-                    tint: .cyan,
-                    accessibilityID: "settings.webEditor"
-                ) {
-                    WebEditorSettingsView()
                 }
                 Toggle(isOn: $showProfileTips) {
                     settingsRowLabel(
@@ -88,6 +62,14 @@ public struct SettingsView: View {
             }
 
             Section {
+                ProxyCatNavigationRow(
+                    title: "Web Editor",
+                    systemImage: "network",
+                    tint: .cyan,
+                    accessibilityID: "settings.webEditor"
+                ) {
+                    WebEditorSettingsView()
+                }
                 Toggle(isOn: $settings.disableExternalController) {
                     settingsRowLabel(
                         title: "Disable Web Controller",
@@ -95,8 +77,9 @@ public struct SettingsView: View {
                         tint: .orange
                     )
                 }
+                .accessibilityIdentifier("settings.disableExternalController")
             } header: {
-                Text("Privacy")
+                Text("Web UI")
             } footer: {
                 Text("Stops mihomo's HTTP controller and bundled Web UI from binding. The host app continues to work via its private connection. Applies immediately while connected.")
             }
@@ -117,6 +100,32 @@ public struct SettingsView: View {
             #endif
 
             Section {
+                ProxyCatNavigationRow(
+                    title: "iCloud Backup",
+                    systemImage: "icloud",
+                    tint: .blue,
+                    accessibilityID: "settings.iCloud"
+                ) {
+                    ICloudBackupSettingsView()
+                }
+                ProxyCatNavigationRow(
+                    title: "Storage",
+                    systemImage: "internaldrive",
+                    tint: .indigo,
+                    accessibilityID: "settings.storage"
+                ) {
+                    StorageSettingsView()
+                }
+                #if os(iOS)
+                ProxyCatNavigationRow(
+                    title: "Statistics",
+                    systemImage: "chart.bar.xaxis",
+                    tint: .blue,
+                    accessibilityID: "settings.statistics"
+                ) {
+                    StatisticsView()
+                }
+                #endif
                 Picker(selection: $hostSettings.logRetention) {
                     Text("Forever").tag(LogRetention.keepAll)
                     Text("Keep last 10 sessions").tag(LogRetention.last10)
@@ -130,20 +139,12 @@ public struct SettingsView: View {
                     )
                 }
             } header: {
-                Text("Logs")
+                Text("Data & Storage")
             } footer: {
                 Text("Caps how many tunnel sessions are kept under Saved Logs. The current session is always preserved. Older files are removed when this setting changes, when the app foregrounds, and when the Saved Logs list is opened.")
             }
 
-            Section {
-                ProxyCatNavigationRow(
-                    title: "Storage",
-                    systemImage: "internaldrive",
-                    tint: .indigo,
-                    accessibilityID: "settings.storage"
-                ) {
-                    StorageSettingsView()
-                }
+            Section("Advanced") {
                 ProxyCatNavigationRow(
                     title: "MITM Certificate",
                     systemImage: "shield.lefthalf.filled",

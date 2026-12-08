@@ -8,36 +8,33 @@ public struct LogView: View {
     @Environment(ExtensionEnvironment.self) private var environment
     @Environment(\.timeZone) private var timeZone
     @State private var model = LogViewModel()
+    @State private var showMitmLogs = false
+    @State private var shareItem: LogExportItem?
+    @State private var shareError: String?
 
     public init() {}
 
     public var body: some View {
         @Bindable var model = model
         return VStack(spacing: 0) {
-            NavigationLink {
-                MitmLogsView()
-            } label: {
-                HStack {
-                    Label("MITM Logs", systemImage: "arrow.left.arrow.right")
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
-                }
-                .padding(.horizontal)
-                .padding(.vertical, 10)
-                .contentShape(Rectangle())
+            // The chips toggle display of entries the kernel already
+            // records. At the silent threshold nothing can be shown, so
+            // the bar would be dead UI — hide it entirely.
+            if model.selectedLevel != .silent {
+                LogLevelFilterBar(
+                    visibleLevels: $model.visibleLevels,
+                    recordingCutoff: model.selectedLevel
+                )
+                Divider()
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("logs.mitm")
-            Divider()
             LogStreamList(
                 stream: model.stream,
                 query: model.searchText,
                 isPaused: model.isPaused,
                 selectedLevel: model.selectedLevel,
-                isConnected: model.isConnected
+                visibleLevels: model.visibleLevels,
+                isConnected: model.isConnected,
+                onResetLevels: model.showAllLevels
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -46,23 +43,57 @@ public struct LogView: View {
         .onDisappear { model.detach() }
         .toolbar {
             ToolbarItemGroup(placement: .proxyCatTrailing) {
+                Button {
+                    showMitmLogs = true
+                } label: {
+                    Image(systemName: "arrow.left.arrow.right")
+                        .accessibilityLabel("MITM Logs")
+                        .accessibilityIdentifier("logs.mitm")
+                }
                 SavedLogsLink()
                 LogPauseButton(isPaused: $model.isPaused)
                 LogLevelMenu(selectedLevel: $model.selectedLevel)
                 LogActionsMenu(
                     stream: model.stream,
                     onCopy: { model.copyAllVisible(timeZone: timeZone) },
+                    onShare: shareVisibleLogs,
                     onClear: { model.clear() }
                 )
             }
         }
+        .navigationDestination(isPresented: $showMitmLogs) {
+            MitmLogsView()
+        }
         .searchable(text: $model.searchText, prompt: "Search logs")
+        .sheet(item: $shareItem) { item in
+            ShareSheet(url: item.url)
+        }
+        .errorAlert($shareError, title: "Share failed")
         .alert("Copied", isPresented: $model.justCopied) {
             Button("OK", role: .cancel) {}
         } message: {
             Text("\(model.lastCopyCount) lines copied to clipboard.")
         }
     }
+
+    /// Exports the visible lines at tap time — the toolbar itself never
+    /// rebuilds on high-frequency stream updates, so the share action has
+    /// to read the list when it runs, not when it is drawn.
+    private func shareVisibleLogs() {
+        do {
+            if let url = try model.writeExportFile(timeZone: timeZone) {
+                shareItem = LogExportItem(url: url)
+            }
+        } catch {
+            shareError = error.localizedDescription
+        }
+    }
+}
+
+/// Identifiable wrapper so an export URL can drive `.sheet(item:)`.
+private struct LogExportItem: Identifiable {
+    let url: URL
+    var id: URL { url }
 }
 
 // MARK: - Toolbar
@@ -116,12 +147,17 @@ private struct LogLevelMenu: View {
 private struct LogActionsMenu: View {
     let stream: LogStreamData
     var onCopy: () -> Void
+    var onShare: () -> Void
     var onClear: () -> Void
 
     var body: some View {
         Menu {
             Button(action: onCopy) {
                 Label("Copy All", systemImage: "doc.on.clipboard")
+            }
+            .disabled(stream.visible.isEmpty)
+            Button(action: onShare) {
+                Label("Share", systemImage: "square.and.arrow.up")
             }
             .disabled(stream.visible.isEmpty)
             Button(role: .destructive, action: onClear) {
@@ -135,6 +171,66 @@ private struct LogActionsMenu: View {
     }
 }
 
+// MARK: - Level filter chips
+
+/// Horizontally scrollable row of per-level display toggles. Complements
+/// the recording-threshold menu: the menu decides what the kernel logs,
+/// these chips decide which of the recorded entries the list shows.
+private struct LogLevelFilterBar: View {
+    @Binding var visibleLevels: Set<LogLevel>
+    let recordingCutoff: LogLevel
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(LogLevel.filterableCases) { level in
+                    levelChip(level)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+        }
+    }
+
+    private func levelChip(_ level: LogLevel) -> some View {
+        let isOn = visibleLevels.contains(level)
+        // A level below the recording cutoff can never produce entries,
+        // so its chip is disabled instead of being a no-op toggle.
+        let isRecorded = level.rawValue >= recordingCutoff.rawValue
+        let tint = level.tint
+        let isActive = isOn && isRecorded
+        return Button {
+            if isOn {
+                visibleLevels.remove(level)
+            } else {
+                visibleLevels.insert(level)
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: level.symbolName)
+                Text(level.displayName)
+            }
+            .font(.caption.weight(.medium))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .foregroundStyle(isActive ? tint : .secondary)
+            .background(Capsule().fill(isActive ? tint.opacity(0.18) : Color.clear))
+            .overlay(
+                Capsule().strokeBorder(
+                    isActive ? tint.opacity(0.45) : Color.secondary.opacity(0.3),
+                    lineWidth: 1
+                )
+            )
+            .opacity(isRecorded ? 1 : 0.45)
+        }
+        .buttonStyle(.plain)
+        .disabled(!isRecorded)
+        .accessibilityLabel(level.displayName)
+        .accessibilityValue(isOn ? "Shown" : "Hidden")
+        .accessibilityIdentifier("logs.chip.\(level.id)")
+    }
+}
+
 // MARK: - Stream list
 
 private struct LogStreamList: View {
@@ -142,7 +238,23 @@ private struct LogStreamList: View {
     let query: String
     let isPaused: Bool
     let selectedLevel: LogLevel
+    let visibleLevels: Set<LogLevel>
     let isConnected: Bool
+    let onResetLevels: () -> Void
+
+    /// ID of the row aligned with the bottom edge of the viewport. Equals
+    /// the stream's last ID exactly when the user sits at (or follows)
+    /// the bottom.
+    @State private var bottomVisibleID: LogEntry.ID?
+    @State private var isFollowing = true
+    /// Bottom-row ID captured when following disengages. Entries after it
+    /// are what the jump badge counts as "new".
+    @State private var anchorID: LogEntry.ID?
+    /// Guards the startup race where the scroll-position binding reports
+    /// the top of a long buffer before the initial scroll-to-bottom
+    /// lands: only treat a movement away from the bottom as user-driven
+    /// once the list has actually been at the bottom.
+    @State private var confirmedAtBottom = false
 
     var body: some View {
         Group {
@@ -152,6 +264,26 @@ private struct LogStreamList: View {
                 logList
             }
         }
+        .onChange(of: stream.visible.isEmpty) { _, isEmpty in
+            // After Clear (or a filter that empties the list), the next
+            // arrival should land like a fresh open: follow the stream
+            // again instead of counting everything as "new".
+            guard isEmpty else { return }
+            isFollowing = true
+            anchorID = nil
+            confirmedAtBottom = false
+        }
+    }
+
+    /// Entries that arrived after the user scrolled away from the bottom.
+    private var pendingCount: Int {
+        guard !isFollowing, let anchorID else { return 0 }
+        guard let idx = stream.visible.firstIndex(where: { $0.id == anchorID }) else {
+            // The anchor was trimmed out of the visible window: everything
+            // still listed is newer than where the user was reading.
+            return stream.visible.count
+        }
+        return max(stream.visible.count - idx - 1, 0)
     }
 
     private var logList: some View {
@@ -164,37 +296,86 @@ private struct LogStreamList: View {
             }
             .listStyle(.plain)
             .accessibilityIdentifier("logs.list")
+            .scrollPosition(id: $bottomVisibleID, anchor: .bottom)
+            .onChange(of: bottomVisibleID) { _, newID in
+                guard let newID else { return }
+                if newID == stream.visible.last?.id {
+                    isFollowing = true
+                    anchorID = nil
+                    confirmedAtBottom = true
+                } else if isFollowing && confirmedAtBottom {
+                    isFollowing = false
+                    anchorID = newID
+                }
+            }
             .onChange(of: stream.visible.last?.id, initial: true) { _, newID in
-                guard let id = newID, !isPaused, query.isEmpty else { return }
+                guard let newID, !isPaused, query.isEmpty, isFollowing else { return }
                 // Skipping the animation here: under a busy stream (every
                 // 100ms after coalescing) the previous animation is still
                 // running when the next scrollTo arrives, which produces
                 // a juddery half-step. An immediate snap reads as smooth.
-                proxy.scrollTo(id, anchor: .bottom)
+                proxy.scrollTo(newID, anchor: .bottom)
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if !isFollowing && pendingCount > 0 {
+                    jumpToLatestButton(proxy: proxy)
+                }
             }
         }
+    }
+
+    private func jumpToLatestButton(proxy: ScrollViewProxy) -> some View {
+        Button {
+            isFollowing = true
+            anchorID = nil
+            if let last = stream.visible.last?.id {
+                proxy.scrollTo(last, anchor: .bottom)
+            }
+        } label: {
+            Label("\(pendingCount) new logs", systemImage: "arrow.down")
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(.regularMaterial, in: Capsule())
+                .shadow(color: .black.opacity(0.2), radius: 4, y: 2)
+        }
+        .buttonStyle(.plain)
+        .padding(.trailing, 16)
+        .padding(.bottom, 10)
+        .accessibilityIdentifier("logs.jumpToLatest")
     }
 
     @ViewBuilder
     private var emptyState: some View {
         if !isConnected {
-            ContentUnavailableView(localizedTitle: "Service not started", systemImage: "powerplug.portrait")
+            ProxyCatEmptyState(title: "Service not started", systemImage: "powerplug.portrait")
         } else if selectedLevel == .silent {
-            ContentUnavailableView(
-                localizedTitle: "Silent",
+            ProxyCatEmptyState(
+                title: "Silent",
                 systemImage: selectedLevel.symbolName,
-                localizedDescription: "Choose a log level to start recording messages."
+                description: "Choose a log level to start recording messages."
             )
         } else if !query.isEmpty {
-            ContentUnavailableView(
-                localizedTitle: "No matching logs",
+            ProxyCatEmptyState(
+                title: "No matching logs",
                 systemImage: "magnifyingglass",
-                localizedDescription: "Try another search term."
+                description: "Try another search term."
             )
+        } else if visibleLevels.isEmpty {
+            // Every chip toggled off: offer a way back instead of a dead
+            // end, since the recording threshold may still be producing.
+            ContentUnavailableView {
+                Label("Levels hidden", systemImage: "line.3.horizontal.decrease.circle")
+            } description: {
+                Text("All log levels are toggled off.")
+            } actions: {
+                Button("Show all", action: onResetLevels)
+                    .buttonStyle(.bordered)
+            }
         } else if isPaused {
-            ContentUnavailableView(localizedTitle: "Logs paused", systemImage: "pause.circle")
+            ProxyCatEmptyState(title: "Logs paused", systemImage: "pause.circle")
         } else {
-            ContentUnavailableView(localizedTitle: "No logs yet", systemImage: "doc.text")
+            ProxyCatEmptyState(title: "No logs yet", systemImage: "doc.text")
         }
     }
 }
@@ -206,11 +387,13 @@ private struct LogRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                Label(entry.level.displayName, systemImage: entry.level.symbolName)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(color(for: entry.level))
-                    .labelStyle(.titleAndIcon)
-                    .fixedSize()
+                ProxyCatBadge(
+                    text: entry.level.displayName,
+                    tint: entry.level.tint,
+                    systemImage: entry.level.symbolName,
+                    verticalPadding: 1
+                )
+                .fixedSize()
 
                 Spacer(minLength: 8)
 
@@ -232,16 +415,6 @@ private struct LogRow: View {
         .padding(.vertical, 2)
     }
 
-    private func color(for level: LogLevel) -> Color {
-        switch level {
-        case .debug: return .gray
-        case .info: return .blue
-        case .warning: return .orange
-        case .error: return .red
-        case .silent: return .secondary
-        }
-    }
-
     private func highlighted(_ text: String, query: String) -> AttributedString {
         var attr = AttributedString(text)
         var search = text.startIndex
@@ -253,5 +426,18 @@ private struct LogRow: View {
             search = range.upperBound
         }
         return attr
+    }
+}
+
+private extension LogLevel {
+    /// Shared severity palette for the row badges and the filter chips.
+    var tint: Color {
+        switch self {
+        case .debug: return .gray
+        case .info: return .blue
+        case .warning: return .orange
+        case .error: return .red
+        case .silent: return .secondary
+        }
     }
 }

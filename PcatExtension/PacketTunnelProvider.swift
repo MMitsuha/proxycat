@@ -39,6 +39,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 }
                 ControlCenter.shared.reloadControls(ofKind: TunnelActivity.controlKind)
             }
+            // The host app may be dead (on-demand connect from the
+            // extension); nudge WidgetKit so the Home Screen widget
+            // picks the new state up instead of waiting for its next
+            // opportunistic refresh.
+            WidgetCenter.shared.reloadTimelines(ofKind: AppConfiguration.widgetKind)
             #endif
         } catch {
             Self.logger.error("startTunnel failed: \(error.localizedDescription)")
@@ -163,6 +168,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         if #available(iOS 18.0, *) {
             ControlCenter.shared.reloadControls(ofKind: TunnelActivity.controlKind)
         }
+        WidgetCenter.shared.reloadTimelines(ofKind: AppConfiguration.widgetKind)
         #endif
         pathMonitor.stop()
         // Flush before mihomo shuts down so the trailing "session ended"

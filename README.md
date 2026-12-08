@@ -88,7 +88,7 @@ iOS 和 macOS 启动 VPN 或由 App 重载当前配置时，会在内存中覆�
 | `profile.store-selected`、`profile.store-fake-ip` | 均为 `true`。重载后可恢复手选节点。运行时使用 `redir-host`，不会创建 fake-IP 地址池。 |
 | `geodata-loader` | 仅将 `standard` 替换为 `memconservative`，按需读取 GeoIP / GeoSite 数据。 |
 
-**Web 控制器。** 「设置 → 隐私 → 停用 Web 控制器」默认开启。连接期间切换开关会触发重载。
+**Web 控制器。** 「设置 → Web UI → 停用 Web 控制器」默认开启。连接期间切换开关会触发重载。
 
 | 字段 | 停用 Web 控制器（默认） | 允许 Web 控制器 |
 |---|---|---|
@@ -246,7 +246,7 @@ echo 1.0.0 > VERSION && python3 build.py project
 | 仪表盘 | 配置 | 统计 | 设置 |
 |:---:|:---:|:---:|:---:|
 | <img src="assets/dashboard.png" width="200" alt="仪表盘"> | <img src="assets/profiles.png" width="200" alt="配置列表"> | <img src="assets/statistics.png" width="200" alt="统计"> | <img src="assets/settings.png" width="200" alt="设置"> |
-| 状态 / 速率 / 内存 / 延迟测试 | 配置列表与激活标记 | 7 / 14 / 30 天流量 | 隐私 / 日志 / 存储 / MITM / 高级 |
+| 状态 / 速率 / 内存 / 延迟测试 | 配置列表与激活标记 | 7 / 14 / 30 天流量 | 通用 / 外观 / 配置 / Web UI / 数据与存储 / 高级 |
 
 | 代理 | 连接列表 | 连接详情 | 导入配置 |
 |:---:|:---:|:---:|:---:|
