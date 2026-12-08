@@ -27,6 +27,13 @@ final class LogViewModel {
         set { settings.logLevel = newValue }
     }
 
+    /// Display-only level filter driven by the chips above the list. Unlike
+    /// `selectedLevel` — the recording threshold forwarded to the kernel —
+    /// this only hides entries already in the buffer, so "record at debug,
+    /// watch errors" works. Levels below the recording cutoff can never
+    /// appear and are disabled in the UI.
+    var visibleLevels: Set<LogLevel> = Set(LogLevel.filterableCases)
+
     var isPaused: Bool {
         get { pausedSnapshot != nil }
         set { pausedSnapshot = newValue ? commandClient?.logs ?? [] : nil }
@@ -44,6 +51,8 @@ final class LogViewModel {
     @ObservationIgnored private let settings = RuntimeSettings.shared
     @ObservationIgnored private var pipelineTasks: [Task<Void, Never>] = []
     private var pausedSnapshot: [LogEntry]?
+    /// Most recent share export, deleted before the next one is written.
+    @ObservationIgnored private var lastExportFile: URL?
 
     func bind(to environment: ExtensionEnvironment) {
         // onAppear can fire again when the user swipes back to the Logs
@@ -69,6 +78,7 @@ final class LogViewModel {
                 return RecomputeInputs(
                     logs: self.pausedSnapshot ?? client.logs,
                     cutoff: self.selectedLevel,
+                    levels: self.visibleLevels,
                     query: self.searchText
                 )
             }) {
@@ -122,14 +132,7 @@ final class LogViewModel {
     func copyAllVisible(timeZone: TimeZone) {
         let entries = stream.visible
         guard !entries.isEmpty else { return }
-        let format = Date.ISO8601FormatStyle(
-            timeZoneSeparator: .colon,
-            includingFractionalSeconds: true,
-            timeZone: timeZone
-        )
-        let text = entries.map { entry -> String in
-            "\(entry.timestamp.formatted(format)) [\(entry.level.displayName)] \(entry.message)"
-        }.joined(separator: "\n")
+        let text = visibleText(timeZone: timeZone)
         #if os(macOS)
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
@@ -140,6 +143,50 @@ final class LogViewModel {
         justCopied = true
     }
 
+    /// One line per visible entry: ISO-8601 timestamp, level, message.
+    /// Shared by Copy All and the share-sheet export.
+    func visibleText(timeZone: TimeZone) -> String {
+        let format = Date.ISO8601FormatStyle(
+            timeZoneSeparator: .colon,
+            includingFractionalSeconds: true,
+            timeZone: timeZone
+        )
+        return stream.visible.map { entry -> String in
+            "\(entry.timestamp.formatted(format)) [\(entry.level.displayName)] \(entry.message)"
+        }.joined(separator: "\n")
+    }
+
+    /// Writes the visible lines to a temp file so the share sheet can hand
+    /// them to other apps. The previous export is removed first, so even a
+    /// long session that shares repeatedly leaves at most one file behind
+    /// in the system temp directory. Returns nil when nothing is visible
+    /// (the Share menu item is disabled in that case, this is a guard).
+    ///
+    /// The formatter is built per call: shares are rare (one alloc is
+    /// free) and a stored `DateFormatter` would be a non-Sendable static
+    /// under Swift 6 strict concurrency.
+    func writeExportFile(timeZone: TimeZone) throws -> URL? {
+        guard !stream.visible.isEmpty else { return nil }
+        let text = visibleText(timeZone: timeZone)
+        if let lastExportFile, FileManager.default.fileExists(atPath: lastExportFile.path) {
+            try? FileManager.default.removeItem(at: lastExportFile)
+        }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ProxyCat-logs-\(formatter.string(from: Date())).log")
+        try text.write(to: url, atomically: true, encoding: .utf8)
+        lastExportFile = url
+        return url
+    }
+
+    /// Re-enable every display-filter chip; used by the "Levels hidden"
+    /// empty state's Show all action.
+    func showAllLevels() {
+        visibleLevels = Set(LogLevel.filterableCases)
+    }
+
     private func recompute(_ inputs: RecomputeInputs) {
         guard inputs.cutoff != .silent else {
             stream.visible = []
@@ -147,7 +194,8 @@ final class LogViewModel {
         }
         var matches: [LogEntry] = []
         matches.reserveCapacity(min(inputs.logs.count, Self.maxVisible))
-        for entry in inputs.logs.reversed() where entry.level.rawValue >= inputs.cutoff.rawValue {
+        for entry in inputs.logs.reversed()
+        where entry.level.rawValue >= inputs.cutoff.rawValue && inputs.levels.contains(entry.level) {
             if !inputs.query.isEmpty, entry.message.range(of: inputs.query, options: .caseInsensitive) == nil {
                 continue
             }
@@ -161,7 +209,8 @@ final class LogViewModel {
 private struct RecomputeInputs: Sendable {
     let logs: [LogEntry]
     let cutoff: LogLevel
+    let levels: Set<LogLevel>
     let query: String
 
-    static let empty = RecomputeInputs(logs: [], cutoff: .silent, query: "")
+    static let empty = RecomputeInputs(logs: [], cutoff: .silent, levels: [], query: "")
 }
