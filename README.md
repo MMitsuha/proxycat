@@ -43,12 +43,12 @@ ProxyCat 直接使用 mihomo 的配置格式，常见的订阅链接、规则集
 - **节点管理**：按配置管理本地节点，支持分享链接导入、结构化编辑协议字段与选项，保存前校验后写回 YAML。
 - **仪表盘**：连接状态、实时速率、累计流量、活动连接、网站延迟历史与扩展内存预算。
 - **代理与连接**：代理组与提供者两个标签，支持筛选、排序、卡片 / 列表布局和批量测速；连接列表支持搜索、排序和关闭，详情显示路由与命中的规则。
-- **日志**：实时日志支持等级过滤、搜索高亮、暂停与复制；历史会话按时间保存并支持保留策略。
+- **日志**：实时日志支持录制门槛与显示级别过滤、搜索高亮、暂停、复制与分享；向上翻阅旧日志时新日志不会把列表拉回底部，悬浮按钮显示新增条数；历史会话按时间保存并支持保留策略。
 - **HTTPS 改写（MITM）**：每份配置独立编辑域名、端口、ECH 策略与重写规则，支持在请求 / 响应阶段运行 JavaScript，内置根证书安装与信任检测。
 - **网页配置**：在同一局域网内用电脑浏览器编辑 YAML，令牌保护，保存即校验。
 - **自动化与统计**：按 Wi-Fi、蜂窝网络或默认动作自动连接，7 / 14 / 30 天流量统计，iCloud 备份。
 - **多语言**：English、简体中文、日本語、Русский。
-- **系统集成**：iOS 18+ 控制中心 VPN 开关；macOS 提供菜单栏控制与独立设置窗口。
+- **系统集成**：iOS 18+ 控制中心 VPN 开关；iOS 还可在「设置 → 高级」可选启用通过 `10.7.0.1` 的 TCP 回环访问本机服务（默认关闭，VPN 重连后生效）；macOS 提供菜单栏控制与独立设置窗口。
 
 ## 用法
 
@@ -121,7 +121,7 @@ iOS 和 macOS 启动 VPN 或由 App 重载当前配置时，会在内存中覆�
 - **代理**：在「代理」页切换代理组与节点。顶部可在「代理组」与「提供者」两个标签间切换，菜单中可调整排序、卡片 / 列表布局、隐藏不可用节点并批量测速；提供者支持一键全部更新。
 - **节点**：在「配置」页长按或左滑一份配置，选择「节点管理」（macOS 使用行尾的操作菜单）。列表显示本地节点的协议与服务器。复制分享链接后，点「+」进入添加节点页，再点「粘贴」即可解析并填充表单。也可以选择协议手动新建。编辑节点时可增删 `sni`、`network`、`ws-opts` 等选项，保存后会校验并写回该配置。
 - **连接**：轻点仪表盘上的活动连接数进入列表，可搜索、排序、单条关闭或全部关闭；点开单条连接可查看路由和命中的规则。
-- **日志**：在「日志」页实时查看并筛选；历史日志在「已保存日志」中按会话时间列出，正在写入的会话带 LIVE 标记。
+- **日志**：在「日志」页实时查看并筛选：录制门槛决定内核记录哪些消息，工具栏下方的级别 chips 决定列表显示其中哪些级别，低于门槛的级别自动置灰。向上翻阅旧日志时列表不再被新日志拉回底部，右下角悬浮按钮显示新增条数，点按即回到最新并恢复跟随；操作菜单支持全部复制、分享与清空。历史日志在「已保存日志」中按会话时间列出，正在写入的会话带 LIVE 标记。
 - **自动连接**：在设置中按 Wi-Fi（SSID）、蜂窝网络或默认动作配置。
 - **统计与备份**：设置中的统计页展示 7 / 14 / 30 天流量；iCloud 备份会同步配置与偏好，日志、缓存和 MITM 私钥不会上传。
 
@@ -248,25 +248,20 @@ echo 1.0.0 > VERSION && python3 build.py project
 | <img src="assets/dashboard.png" width="200" alt="仪表盘"> | <img src="assets/profiles.png" width="200" alt="配置列表"> | <img src="assets/statistics.png" width="200" alt="统计"> | <img src="assets/settings.png" width="200" alt="设置"> |
 | 状态 / 速率 / 内存 / 延迟测试 | 配置列表与激活标记 | 7 / 14 / 30 天流量 | 通用 / 外观 / 配置 / Web UI / 数据与存储 / 高级 |
 
-| 代理 | 连接列表 | 连接详情 | 导入配置 |
+| 导入配置 | 配置操作 | 节点管理 | 添加节点 |
 |:---:|:---:|:---:|:---:|
-| <img src="assets/proxies.png" width="200" alt="代理"> | <img src="assets/connections.png" width="200" alt="连接列表"> | <img src="assets/connection-detail.png" width="200" alt="连接详情"> | <img src="assets/profile-import.png" width="200" alt="配置导入菜单"> |
-| 代理组 / 提供者 / 延迟 | 搜索 / 排序 / 实时速率 | 上传与下载 / 路由 / 目标 | 导入 YAML / 从 URL 下载 / 粘贴 YAML |
+| <img src="assets/profile-import.png" width="200" alt="配置导入菜单"> | <img src="assets/profile-actions.png" width="200" alt="配置操作菜单"> | <img src="assets/profile-nodes.png" width="200" alt="节点管理"> | <img src="assets/profile-node-import.png" width="200" alt="添加节点"> |
+| 导入 YAML / 从 URL 下载 / 粘贴 YAML | 长按 / 菜单打开操作 | 本地节点 / 协议 / 服务器 | 分享链接导入 / 手动新建 |
 
-| 配置操作 | 节点管理 | 添加节点 | 编辑节点 |
+| 编辑节点 | 配置编辑器 | MITM 配置 | 已保存日志 |
 |:---:|:---:|:---:|:---:|
-| <img src="assets/profile-actions.png" width="200" alt="配置操作菜单"> | <img src="assets/profile-nodes.png" width="200" alt="节点管理"> | <img src="assets/profile-node-import.png" width="200" alt="添加节点"> | <img src="assets/profile-node-editor.png" width="200" alt="编辑节点"> |
-| 长按 / 菜单打开操作 | 本地节点 / 协议 / 服务器 | 分享链接导入 / 手动新建 | 字段与协议选项 |
+| <img src="assets/profile-node-editor.png" width="200" alt="编辑节点"> | <img src="assets/profile-editor.png" width="200" alt="配置编辑器"> | <img src="assets/mitm-config.png" width="200" alt="MITM 配置"> | <img src="assets/saved-logs.png" width="200" alt="已保存日志"> |
+| 字段与协议选项 | YAML 编辑与校验 | 域名 / 端口 / 重写规则 | 会话日志 / 保留策略 |
 
-| 配置编辑器 | MITM 配置 | 已保存日志 | 自动连接 |
+| 自动连接 | MITM 证书 | 诊断 | MITM 日志 |
 |:---:|:---:|:---:|:---:|
-| <img src="assets/profile-editor.png" width="200" alt="配置编辑器"> | <img src="assets/mitm-config.png" width="200" alt="MITM 配置"> | <img src="assets/saved-logs.png" width="200" alt="已保存日志"> | <img src="assets/auto-connect.png" width="200" alt="自动连接"> |
-| YAML 编辑与校验 | 域名 / 端口 / 重写规则 | 会话日志 / LIVE 标记 / 保留策略 | SSID / 蜂窝 / 默认动作 |
-
-| MITM 证书 | 诊断 | MITM 日志 | MITM 日志详情 |
-|:---:|:---:|:---:|:---:|
-| <img src="assets/mitm-certificate.png" width="200" alt="MITM 证书"> | <img src="assets/diagnostics.png" width="200" alt="诊断"> | <img src="assets/mitm-logs.png" width="200" alt="MITM 日志列表"> | <img src="assets/mitm-log-detail.png" width="200" alt="MITM 日志详情"> |
-| 本地根证书安装与信任 | 内核版本 / 构建标识 / 运行环境 | 匹配的规则、执行结果与耗时 | 改写前后的 HTTP 头部与正文 |
+| <img src="assets/auto-connect.png" width="200" alt="自动连接"> | <img src="assets/mitm-certificate.png" width="200" alt="MITM 证书"> | <img src="assets/diagnostics.png" width="200" alt="诊断"> | <img src="assets/mitm-logs.png" width="200" alt="MITM 日志列表"> |
+| SSID / 蜂窝 / 默认动作 | 本地根证书安装与信任 | 内核版本 / 构建标识 / 运行环境 | 改写命中后才有记录、执行结果与耗时 |
 
 <p align="center">
   <img src="assets/web-editor.png" alt="网页配置编辑器" width="720">

@@ -34,7 +34,7 @@
       new: 'X-Demo: rewritten'</code></pre>
 
 <h2 id="verify">验证响应</h2>
-<p>打开「日志」顶部的「MITM 日志」，点开命中记录即可核对改写前后的状态行、头部和正文预览。本例可直接对照 <code>X-Demo</code> 从 <code>origin</code> 变为 <code>rewritten</code>。最近 100 条记录保存在本机，断开 VPN 后仍可查看，也可用右上角的清空按钮删除。</p>
+<p>从「日志」页工具栏打开「MITM 日志」，点开命中记录即可核对改写前后的状态行、头部和正文预览。本例可直接对照 <code>X-Demo</code> 从 <code>origin</code> 变为 <code>rewritten</code>。最近 100 条记录保存在本机，断开 VPN 后仍可查看，也可用右上角的清空按钮删除。</p>
 <ol>
   <li>在「配置」选中测试配置，到「仪表盘」连接 VPN。打开「日志」，将等级设为「信息」，搜索 <code>[MITM]</code>。</li>
   <li>在同一设备上发起一个新的 <code>GET /health</code> 请求，查看客户端收到的响应头。在 Mac 上可用下面的命令发送 GET，仅输出响应头。</li>
