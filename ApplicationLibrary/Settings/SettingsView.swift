@@ -7,6 +7,7 @@ public struct SettingsView: View {
     @Environment(HostSettingsStore.self) private var hostSettings
     @AppStorage(ProfileTip.visibilityKey) private var showProfileTips = true
     @AppStorage(ThemeColor.storageKey) private var themeColor = ThemeColor.system
+    @AppStorage(DashboardLatencyView.visibilityKey) private var showWebsiteLatency = true
 
     public init() {}
 
@@ -39,10 +40,18 @@ public struct SettingsView: View {
                     )
                 }
                 .accessibilityIdentifier("settings.autoLatencyTest")
+                Toggle(isOn: $showWebsiteLatency) {
+                    settingsRowLabel(
+                        title: "Website Latency Test",
+                        systemImage: "globe",
+                        tint: .cyan
+                    )
+                }
+                .accessibilityIdentifier("settings.websiteLatencyTest")
             } header: {
                 Text("General")
             } footer: {
-                Text("Lets mihomo test node latency automatically at startup and on the intervals your profile configures. When off, only manual tests from the Proxies page run. Applies immediately while connected.")
+                Text("Auto Latency Test lets mihomo test node latency automatically at startup and on the intervals your profile configures. When off, only manual tests from the Proxies page run, and the choice applies immediately while connected. Website Latency Test shows or hides the latency card at the bottom of the dashboard, which periodically measures website latency. When off, the card is hidden and no measurements run.")
             }
 
             Section("Appearance") {

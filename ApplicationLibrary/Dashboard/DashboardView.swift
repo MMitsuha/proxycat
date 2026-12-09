@@ -8,6 +8,7 @@ public struct DashboardView: View {
     @Environment(CommandClient.self) private var commandClient
     @Environment(ProfileStore.self) private var profileStore
     @Environment(RuntimeSettings.self) private var settings
+    @AppStorage(DashboardLatencyView.visibilityKey) private var showWebsiteLatency = true
 
     @State private var connectError: String?
     /// Held true between a Connect tap and the OS-level NEVPNStatus
@@ -26,10 +27,12 @@ public struct DashboardView: View {
                 statusCard
                 trafficGrid
                 bottomCard
-                DashboardLatencyView(
-                    isConnected: profile.isConnected,
-                    isNetworkTransitioning: isInTransition || isStarting
-                )
+                if showWebsiteLatency {
+                    DashboardLatencyView(
+                        isConnected: profile.isConnected,
+                        isNetworkTransitioning: isInTransition || isStarting
+                    )
+                }
             }
             .proxyCatPage()
             #if os(macOS)

@@ -2,6 +2,11 @@ import Library
 import SwiftUI
 
 struct DashboardLatencyView: View {
+    /// UserDefaults key of the Settings → General toggle that shows or
+    /// hides this card on the dashboard. Read through `@AppStorage` by
+    /// `DashboardView` (which gates the card) and `SettingsView`.
+    static let visibilityKey = "io.proxycat.dashboard.showWebsiteLatency"
+
     let isConnected: Bool
     let isNetworkTransitioning: Bool
 

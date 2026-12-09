@@ -1188,6 +1188,29 @@
         }
       }
     },
+    "Auto Latency Test lets mihomo test node latency automatically at startup and on the intervals your profile configures. When off, only manual tests from the Proxies page run, and the choice applies immediately while connected. Website Latency Test shows or hides the latency card at the bottom of the dashboard, which periodically measures website latency. When off, the card is hidden and no measurements run." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「自動遅延テスト」は、mihomo によるノード遅延の自動テスト（起動時および設定された間隔）を許可します。オフにすると、「プロキシ」ページでの手動テストのみ実行され、接続中でもすぐに適用されます。「Webサイトの遅延テスト」は、ダッシュボード下部の遅延テストカードの表示または非表示を切り替えます。カードは定期的に Webサイトの遅延を測定します。オフにすると、カードは非表示になり、測定も実行されません。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Автопроверка задержки» позволяет mihomo автоматически проверять задержку узлов при запуске и с заданных в профиле интервалов. Когда выключено, выполняются только ручные тесты на странице «Прокси», и выбор применяется сразу во время соединения. «Проверка задержки сайтов» показывает или скрывает карточку проверки задержки внизу панели, которая периодически измеряет задержку сайтов. Когда выключено, карточка скрыта, а измерения не выполняются."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「自动测速」允许 mihomo 在启动后及配置设定的间隔自动测试节点延迟。关闭后仅执行「代理」页的手动测速，已连接时切换立即生效。「网站延迟测试」显示或隐藏仪表盘底部的延迟测试卡片，卡片会定期测量网站延迟。关闭后卡片隐藏，不再发起测量。"
+          }
+        }
+      }
+    },
     "Automatic Updates" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10045,29 +10068,6 @@
         }
       }
     },
-    "Lets mihomo test node latency automatically at startup and on the intervals your profile configures. When off, only manual tests from the Proxies page run. Applies immediately while connected." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "mihomo によるノード遅延の自動テスト（起動時および設定された間隔）を許可します。オフにすると、「プロキシ」ページでの手動テストのみ実行されます。接続中でもすぐに適用されます。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Позволяет mihomo автоматически проверять задержку узлов при запуске и с заданных в профиле интервалов. Когда выключено, выполняются только ручные тесты на странице «Прокси». Применяется сразу во время соединения."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "允许 mihomo 在启动后及配置设定的间隔自动测试节点延迟。关闭后仅执行「代理」页的手动测速。已连接时立即生效。"
-          }
-        }
-      }
-    },
     "Stops mihomo's HTTP controller and bundled Web UI from binding. The host app continues to work via its private connection. Applies immediately while connected." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11827,6 +11827,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Web UI"
+          }
+        }
+      }
+    },
+    "Website Latency Test" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Webサイトの遅延テスト"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Проверка задержки сайтов"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网站延迟测试"
           }
         }
       }
