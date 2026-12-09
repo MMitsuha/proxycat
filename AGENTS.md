@@ -49,6 +49,6 @@
 - `cd libmihomo && go test ./...`
 - `python3 -m unittest discover -s tools/tests -t . -v`
 - `xcodebuild test -scheme Library`
-- 新增或修改界面文案时，同步更新 `Localizable.xcstrings` 中的简体中文、日本語与 Русский 翻译。
+- 新增或修改界面文案时，同步更新 `Localizable.xcstrings` 中的简体中文、日本語、Русский 与 العربية 翻译。
 - 提交信息用英文祈使句作标题（如 `Rework MITM profile editing and preserve unrelated YAML fields`），正文说明动机与影响。
 - 版本号写在 `VERSION`，构建号由当前提交数自动递增；发布流程见上文规则 3。
