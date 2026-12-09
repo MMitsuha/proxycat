@@ -2,6 +2,9 @@ import ApplicationLibrary
 import Library
 import SwiftUI
 import UserNotifications
+#if os(macOS)
+import AppKit
+#endif
 #if os(iOS)
 import AppIntents
 import NetworkExtension
@@ -69,8 +72,8 @@ struct ProxyCatApp: App {
         MenuBarExtra {
             VPNMenu(profile: environment.profile, commandClient: environment.commandClient)
         } label: {
-            Label("ProxyCat", image: "ProxyCatFace")
-                .fontWeight(environment.profile.isConnected ? .black : .regular)
+            Image(nsImage: menuBarCatImage(connected: environment.profile.isConnected))
+                .accessibilityLabel(Text("ProxyCat"))
         }
         .menuBarExtraStyle(.window)
         #endif
@@ -101,3 +104,24 @@ private final class ForegroundNotificationDelegate: NSObject, UNUserNotification
         [.banner, .list]
     }
 }
+
+#if os(macOS)
+/// Renders the ProxyCatFace symbol for the menu bar. MenuBarExtra pins
+/// label images to the NSImage's own size — font, imageScale and frame
+/// modifiers on the label are all normalized away — so the point size
+/// here decides the rendered icon. 18 pt gives the wide cat glyph a
+/// visual weight that balances the 16-17 pt native status items beside
+/// it; the weight follows the connection state like the old Label did.
+private func menuBarCatImage(connected: Bool) -> NSImage {
+    let config = NSImage.SymbolConfiguration(
+        pointSize: 18,
+        weight: connected ? .black : .regular
+    )
+    guard let base = NSImage(named: NSImage.Name("ProxyCatFace")) else {
+        return NSImage()
+    }
+    let image = base.withSymbolConfiguration(config) ?? base
+    image.isTemplate = true
+    return image
+}
+#endif
