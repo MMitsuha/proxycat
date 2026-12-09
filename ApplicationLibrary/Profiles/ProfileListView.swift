@@ -11,8 +11,17 @@ public struct ProfileListView: View {
     @State private var pendingRemoteEdit: EditorSheet?
     @State private var presentedSheet: EditorSheet?
     @State private var shareItem: ProfileShareItem?
+    @State private var isSelecting = false
+    @State private var selection: Set<UUID> = []
+    @State private var showMerge = false
 
     public init() {}
+
+    /// Selected profiles in catalog order — the order the merge uses to
+    /// decide which occurrence of a duplicated name wins.
+    private var selectedProfiles: [Profile] {
+        profileStore.profiles.filter { selection.contains($0.id) }
+    }
 
     public var body: some View {
         List {
@@ -41,58 +50,62 @@ public struct ProfileListView: View {
                 .listRowSeparator(.hidden)
             }
             ForEach(profileStore.profiles) { profile in
-                #if os(macOS)
-                HStack(spacing: 10) {
-                    Button {
-                        activate(profile)
-                    } label: {
-                        profileRow(profile)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("profile.row.\(profile.id.uuidString)")
-                    .accessibilityAddTraits(profileStore.activeProfileID == profile.id ? .isSelected : [])
+                if isSelecting {
+                    selectionRow(profile)
+                } else {
+                    #if os(macOS)
+                    HStack(spacing: 10) {
+                        Button {
+                            activate(profile)
+                        } label: {
+                            profileRow(profile)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("profile.row.\(profile.id.uuidString)")
+                        .accessibilityAddTraits(profileStore.activeProfileID == profile.id ? .isSelected : [])
 
-                    Menu {
-                        profileActions(profile)
-                        automaticUpdateToggle(profile)
-                        Divider()
-                        deleteAction(profile)
-                    } label: {
-                        Label("Profile Actions", systemImage: "ellipsis.circle")
-                            .labelStyle(.iconOnly)
+                        Menu {
+                            profileActions(profile)
+                            automaticUpdateToggle(profile)
+                            Divider()
+                            deleteAction(profile)
+                        } label: {
+                            Label("Profile Actions", systemImage: "ellipsis.circle")
+                                .labelStyle(.iconOnly)
+                        }
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
+                        .help("Profile Actions")
                     }
-                    .menuStyle(.borderlessButton)
-                    .fixedSize()
-                    .help("Profile Actions")
-                }
-                .contextMenu {
-                    profileActions(profile)
-                    automaticUpdateToggle(profile)
-                    Divider()
-                    deleteAction(profile)
-                }
-                #else
-                profileRow(profile)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        activate(profile)
-                    }
-                    .accessibilityIdentifier("profile.row.\(profile.id.uuidString)")
-                    .accessibilityAddTraits(profileStore.activeProfileID == profile.id ? .isSelected : [])
                     .contextMenu {
                         profileActions(profile)
                         automaticUpdateToggle(profile)
                         Divider()
                         deleteAction(profile)
                     }
-                    .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                        profileActions(profile)
-                    }
-                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        deleteAction(profile)
-                    }
-                #endif
+                    #else
+                    profileRow(profile)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            activate(profile)
+                        }
+                        .accessibilityIdentifier("profile.row.\(profile.id.uuidString)")
+                        .accessibilityAddTraits(profileStore.activeProfileID == profile.id ? .isSelected : [])
+                        .contextMenu {
+                            profileActions(profile)
+                            automaticUpdateToggle(profile)
+                            Divider()
+                            deleteAction(profile)
+                        }
+                        .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                            profileActions(profile)
+                        }
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            deleteAction(profile)
+                        }
+                    #endif
+                }
             }
         }
         #if os(iOS)
@@ -115,32 +128,63 @@ public struct ProfileListView: View {
                 .disabled(!profileStore.profiles.contains { $0.remoteURL != nil })
             }
             #endif
-            ToolbarItem(placement: .proxyCatTrailing) {
-                Menu {
+            if isSelecting {
+                ToolbarItem(placement: .proxyCatLeading) {
+                    Button("Done") { exitSelection() }
+                }
+                ToolbarItem(placement: .proxyCatTrailing) {
                     Button {
-                        showImporter = true
+                        showMerge = true
                     } label: {
-                        Label("Import YAML", systemImage: "square.and.arrow.down")
+                        Label("Merge", systemImage: "arrow.triangle.merge")
                     }
-                    #if os(macOS)
-                    .keyboardShortcut("o")
-                    #endif
-                    Button {
-                        presentedSheet = .downloading
+                    .disabled(selectedProfiles.count < 2)
+                    .accessibilityIdentifier("profiles.merge")
+                }
+            } else {
+                if profileStore.profiles.count >= 2 {
+                    ToolbarItem(placement: .proxyCatLeading) {
+                        Button("Select") { isSelecting = true }
+                            .accessibilityIdentifier("profiles.select")
+                    }
+                }
+                ToolbarItem(placement: .proxyCatTrailing) {
+                    Menu {
+                        Button {
+                            showImporter = true
+                        } label: {
+                            Label("Import YAML", systemImage: "square.and.arrow.down")
+                        }
+                        #if os(macOS)
+                        .keyboardShortcut("o")
+                        #endif
+                        Button {
+                            presentedSheet = .downloading
+                        } label: {
+                            Label("Download from URL", systemImage: "arrow.down.circle")
+                        }
+                        Button {
+                            presentedSheet = .creating
+                        } label: {
+                            Label("New / Paste YAML", systemImage: "doc.text.below.ecg")
+                        }
                     } label: {
-                        Label("Download from URL", systemImage: "arrow.down.circle")
+                        Image(systemName: "plus")
+                            .accessibilityLabel(Text("Add"))
+                            .accessibilityIdentifier("profiles.add")
                     }
-                    Button {
-                        presentedSheet = .creating
-                    } label: {
-                        Label("New / Paste YAML", systemImage: "doc.text.below.ecg")
-                    }
-                } label: {
-                    Image(systemName: "plus")
-                        .accessibilityLabel(Text("Add"))
-                        .accessibilityIdentifier("profiles.add")
                 }
             }
+        }
+        .sheet(isPresented: $showMerge) {
+            NavigationStack {
+                ProfileMergeView(profiles: selectedProfiles) {
+                    exitSelection()
+                }
+            }
+            #if os(macOS)
+            .frame(minWidth: 640, idealWidth: 720, minHeight: 460, idealHeight: 530)
+            #endif
         }
         .fileImporter(
             isPresented: $showImporter,
@@ -275,6 +319,45 @@ public struct ProfileListView: View {
             try profileStore.setActive(profile)
             if !wasActive { HapticFeedback.selection.play() }
         }
+    }
+
+    /// Multi-select mode replaces tap-to-activate with tap-to-toggle so
+    /// two or more profiles can be combined into a new one.
+    @ViewBuilder
+    private func selectionRow(_ profile: Profile) -> some View {
+        Button {
+            toggle(profile)
+        } label: {
+            HStack(spacing: 12) {
+                selectionIcon(selected: selection.contains(profile.id))
+                profileRow(profile)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("profile.row.\(profile.id.uuidString)")
+        .accessibilityAddTraits(selection.contains(profile.id) ? .isSelected : [])
+    }
+
+    private func selectionIcon(selected: Bool) -> some View {
+        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+            .font(.system(size: 20, weight: .light))
+            .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+            .accessibilityHidden(true)
+    }
+
+    private func toggle(_ profile: Profile) {
+        if selection.contains(profile.id) {
+            selection.remove(profile.id)
+        } else {
+            selection.insert(profile.id)
+        }
+        HapticFeedback.selection.play()
+    }
+
+    private func exitSelection() {
+        isSelecting = false
+        selection = []
     }
 
     /// Runs a throwing block and surfaces any thrown error in the alert.
