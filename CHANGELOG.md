@@ -29,6 +29,7 @@ ProxyCat 的所有重要变更都记录在本文件。格式参考 [Keep a Chang
 
 ### 变更
 
+- libmihomo 的间接依赖 `insomniacslk/dhcp` 与 `klauspost/compress` 升级到安全公告修复的版本，消除默认分支上两条 high 级 Dependabot 告警；源码与内核行为不变。
 - 修复合入 iOS 回环开关后 `PcatExtension` 编译失败的问题：快照读取方法改为 `nonisolated`，隧道扩展可在主 actor 之外读取该开关，iOS 构建恢复，开关行为不变。
 - 中文 JavaScript 指南提供四条正文改写规则、五个脚本任务和本地回显服务，可逐项复现输入与输出。墨鱼脚本移植清单记录已审查条目、宿主 API 依赖和缺失的源码。
 
