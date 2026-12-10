@@ -66,6 +66,27 @@ import Testing
         #expect(!makeSnapshot(updatedAt: stale.addingTimeInterval(1)).isStale(now: now))
     }
 
+    @Test func headlessToggleHasItsOwnGracePeriod() throws {
+        var snapshot = makeSnapshot(state: .disconnected)
+        let tap = snapshot.updatedAt.addingTimeInterval(600)
+        snapshot.recordState(.connecting, at: tap)
+        let saved = try JSONEncoder().encode(snapshot)
+        let loaded = try JSONDecoder().decode(WidgetStateSnapshot.self, from: saved)
+        #expect(loaded.isStale(now: tap))
+        #expect(loaded.hasRecentTransition(now: tap.addingTimeInterval(59)))
+        #expect(!loaded.hasRecentTransition(now: tap.addingTimeInterval(61)))
+    }
+
+    @Test func legacyTransitionUsesSnapshotTime() throws {
+        let original = makeSnapshot(state: .disconnecting)
+        let data = try JSONEncoder().encode(original)
+        var json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        json.removeValue(forKey: "stateChangedAt")
+        let legacy = try JSONDecoder().decode(WidgetStateSnapshot.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(legacy.hasRecentTransition(now: original.updatedAt))
+        #expect(!legacy.hasRecentTransition(now: original.updatedAt.addingTimeInterval(61)))
+    }
+
     @Test func byteTotalsClampNegatives() {
         #expect(WidgetStateSnapshot.addBytes(-5, 3) == 3)
         #expect(WidgetStateSnapshot.addBytes(Int64.max, 1) == Int64.max)

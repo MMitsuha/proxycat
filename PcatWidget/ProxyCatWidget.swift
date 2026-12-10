@@ -67,7 +67,7 @@ struct ProxyCatWidgetProvider: TimelineProvider {
         // period: if the host app died mid-toggle, nothing will ever
         // republish, so after the grace the lock decides.
         if snapshot.state == .connecting || snapshot.state == .disconnecting {
-            if snapshot.isStale(tolerance: Self.transitionalGrace) {
+            if !snapshot.hasRecentTransition() {
                 var running = false
                 if let url = TunnelActivity.fileURL {
                     running = (try? TunnelActivity.isRunning(at: url)) ?? false
@@ -91,10 +91,6 @@ struct ProxyCatWidgetProvider: TimelineProvider {
         return snapshot
     }
 
-    /// How long a transitional state may age before the tunnel lock
-    /// overrides it. Long enough to cover a healthy negotiation
-    /// window, short enough that a dead host cannot pin the widget.
-    static let transitionalGrace: TimeInterval = 60
 }
 
 // MARK: - View

@@ -49,7 +49,12 @@ public final class WidgetStateCoordinator {
     // shared formatters).
     @ObservationIgnored nonisolated(unsafe) private var observerTokens: [NSObjectProtocol] = []
     @ObservationIgnored private var lastReload = Date.distantPast
-    @ObservationIgnored private var lastPublishedState: WidgetVPNState?
+    @ObservationIgnored private var stateChangedAt = Date()
+    @ObservationIgnored private var lastPublishedState: WidgetVPNState? {
+        didSet {
+            if lastPublishedState != oldValue { stateChangedAt = Date() }
+        }
+    }
 
     public init(profile: ExtensionProfile, commandClient: CommandClient) {
         self.profile = profile
@@ -191,6 +196,7 @@ public final class WidgetStateCoordinator {
             sessionUpTotal: traffic.upTotal,
             sessionDownTotal: traffic.downTotal,
             day: dayKey,
+            stateChangedAt: stateChangedAt,
             updatedAt: now
         )
     }
@@ -217,7 +223,7 @@ public final class WidgetStateCoordinator {
         // timestamp stays untouched — stamping "now" over carried
         // metrics would make stale rates render as live.
         var snapshot = WidgetState.load() ?? .empty
-        snapshot.state = state
+        snapshot.recordState(state)
         do {
             try WidgetState.save(snapshot)
         } catch {

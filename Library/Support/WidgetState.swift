@@ -41,6 +41,8 @@ public struct WidgetStateSnapshot: Codable, Equatable, Sendable {
     /// when the host app has not republished since. `nil` in snapshots
     /// published before this field existed.
     public var day: String?
+    /// Time of the VPN state change. Older snapshots only have `updatedAt`.
+    public var stateChangedAt: Date?
     public var updatedAt: Date
 
     public init(
@@ -54,6 +56,7 @@ public struct WidgetStateSnapshot: Codable, Equatable, Sendable {
         sessionUpTotal: Int64,
         sessionDownTotal: Int64,
         day: String? = nil,
+        stateChangedAt: Date? = nil,
         updatedAt: Date
     ) {
         self.state = state
@@ -66,6 +69,7 @@ public struct WidgetStateSnapshot: Codable, Equatable, Sendable {
         self.sessionUpTotal = sessionUpTotal
         self.sessionDownTotal = sessionDownTotal
         self.day = day
+        self.stateChangedAt = stateChangedAt
         self.updatedAt = updatedAt
     }
 
@@ -120,6 +124,16 @@ public struct WidgetStateSnapshot: Codable, Equatable, Sendable {
     /// its rates as stale. Longer than any refresh interval the host
     /// sustains while foreground, shorter than a day.
     public static let staleTolerance: TimeInterval = 5 * 60
+
+    /// Used by a headless intent that knows the new VPN state but has no new traffic sample.
+    public mutating func recordState(_ state: WidgetVPNState, at date: Date = Date()) {
+        self.state = state
+        stateChangedAt = date
+    }
+
+    public func hasRecentTransition(now: Date = Date()) -> Bool {
+        (state == .connecting || state == .disconnecting) && now.timeIntervalSince(stateChangedAt ?? updatedAt) <= 60
+    }
 
     public func isStale(now: Date = Date(), tolerance: TimeInterval = staleTolerance) -> Bool {
         now.timeIntervalSince(updatedAt) > tolerance
