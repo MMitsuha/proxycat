@@ -247,7 +247,7 @@ private struct LogStreamList: View {
     /// the bottom.
     @State private var bottomVisibleID: LogEntry.ID?
     @State private var isFollowing = true
-    /// Bottom-row ID captured when following disengages. Entries after it
+    /// Stream tail captured when following disengages. Entries after it
     /// are what the jump badge counts as "new".
     @State private var anchorID: LogEntry.ID?
     /// Guards the startup race where the scroll-position binding reports
@@ -305,7 +305,7 @@ private struct LogStreamList: View {
                     confirmedAtBottom = true
                 } else if isFollowing && confirmedAtBottom {
                     isFollowing = false
-                    anchorID = newID
+                    anchorID = stream.visible.last?.id
                 }
             }
             .onChange(of: stream.visible.last?.id, initial: true) { _, newID in
@@ -361,8 +361,8 @@ private struct LogStreamList: View {
                 systemImage: "magnifyingglass",
                 description: "Try another search term."
             )
-        } else if visibleLevels.isEmpty {
-            // Every chip toggled off: offer a way back instead of a dead
+        } else if !visibleLevels.contains(where: { $0.rawValue >= selectedLevel.rawValue }) {
+            // Every recordable level is hidden: offer a way back instead of a dead
             // end, since the recording threshold may still be producing.
             ContentUnavailableView {
                 Label("Levels hidden", systemImage: "line.3.horizontal.decrease.circle")
