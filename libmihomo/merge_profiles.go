@@ -18,9 +18,10 @@ import (
 //   - proxies and proxy-groups: entries are appended and deduplicated by
 //     name. A group that repeats an earlier group's name keeps the first
 //     definition and gains the member names it does not list yet.
-//   - proxy-providers: mapping entries are appended; the first occurrence
+//   - proxy-providers, rule-providers and sub-rules: mapping entries are appended; the first occurrence
 //     of a name wins.
-//   - rules: entries are appended; exact duplicates are dropped.
+//   - rules: exact duplicates are dropped. MATCH fallbacks follow the specific
+//     rules, keeping source order within each set.
 //   - mitm: domain and ports are unioned, rules are appended with exact
 //     duplicates dropped, and interception is enabled when any profile
 //     enables it. Other mitm keys keep the first value.
@@ -60,6 +61,24 @@ func MergeProfiles(sourcesJSON []byte) ([]byte, error) {
 		if err := m.mergeSource(root, i+1); err != nil {
 			return nil, err
 		}
+	}
+	// A fallback may decline a connection (for example MATCH,PASS), so
+	// preserve distinct fallbacks and their relative priority.
+	if rules := sectionValue(m.base, "rules"); rules != nil {
+		var specific, fallbacks []*yaml.Node
+		for _, item := range rules.Content {
+			rule := item
+			if rule.Kind == yaml.AliasNode {
+				rule = rule.Alias
+			}
+			kind, _, _ := strings.Cut(rule.Value, ",")
+			if strings.EqualFold(strings.TrimSpace(kind), "MATCH") {
+				fallbacks = append(fallbacks, item)
+			} else {
+				specific = append(specific, item)
+			}
+		}
+		rules.Content = append(specific, fallbacks...)
 	}
 	return m.encode()
 }
@@ -286,21 +305,21 @@ func (m *profileMerger) mergeSource(root *yaml.Node, index int) error {
 	if err != nil {
 		return err
 	}
-	for _, step := range []struct {
-		name string
-		fn   func([]mergeField, int) error
-	}{
-		{"proxies", m.mergeProxies},
-		{"proxy-groups", m.mergeGroups},
-		{"proxy-providers", m.mergeProviders},
-		{"rules", m.mergeRules},
-		{"mitm", m.mergeMitm},
-	} {
-		if err := step.fn(fields, index); err != nil {
+	if err := m.mergeProxies(fields, index); err != nil {
+		return err
+	}
+	if err := m.mergeGroups(fields, index); err != nil {
+		return err
+	}
+	for _, section := range []string{"proxy-providers", "rule-providers", "sub-rules"} {
+		if err := m.mergeNamedMapping(fields, index, section); err != nil {
 			return err
 		}
 	}
-	return nil
+	if err := m.mergeRules(fields, index); err != nil {
+		return err
+	}
+	return m.mergeMitm(fields, index)
 }
 
 func (m *profileMerger) mergeProxies(fields []mergeField, index int) error {
@@ -354,7 +373,11 @@ func (m *profileMerger) mergeGroups(fields []mergeField, index int) error {
 		if existing, duplicate := m.seenGroups[name]; duplicate {
 			// Nothing moves, so the incoming group may keep its anchors;
 			// only plain member strings are ever copied over.
-			mergeGroupMembers(existing, item)
+			for _, key := range []string{"proxies", "use"} {
+				if err := mergeGroupMembers(existing, item, key, index); err != nil {
+					return err
+				}
+			}
 			continue
 		}
 		if err := checkMergeable(item, "proxy-groups", index); err != nil {
@@ -374,53 +397,58 @@ func (m *profileMerger) mergeGroups(fields []mergeField, index int) error {
 	return nil
 }
 
-// mergeGroupMembers adds the duplicate group's member names to the group
-// that was merged first. Any structural mismatch keeps the first
-// definition untouched.
-func mergeGroupMembers(existing, incoming *yaml.Node) {
-	if existing.Anchor != "" || incoming.Anchor != "" ||
-		existing.Kind != yaml.MappingNode || incoming.Kind != yaml.MappingNode {
-		return
+// Copy only plain member names so aliases from a later document never rebind.
+func mergeGroupMembers(existing, incoming *yaml.Node, key string, index int) error {
+	src, ok := mappingValue(incoming, key)
+	if !ok || src.ShortTag() == "!!null" {
+		return nil
 	}
-	existingProxies, ok := mappingValue(existing, "proxies")
-	if !ok || existingProxies.Kind != yaml.SequenceNode {
-		return
+	if src.Kind != yaml.SequenceNode {
+		return fmt.Errorf("profile %d: proxy-group %s must be a list", index+1, key)
 	}
-	incomingProxies, ok := mappingValue(incoming, "proxies")
-	if !ok || incomingProxies.Kind != yaml.SequenceNode {
-		return
+	if len(src.Content) == 0 {
+		return nil
+	}
+	if existing.Anchor != "" {
+		return fmt.Errorf("cannot extend an anchored proxy group")
+	}
+	dst, err := listInSection(existing, key, "proxy-group."+key)
+	if err != nil {
+		return err
 	}
 	members := map[string]bool{}
-	for _, n := range existingProxies.Content {
-		if n.Kind == yaml.ScalarNode && n.ShortTag() != "!!null" {
-			members[n.Value] = true
-		}
-	}
-	for _, n := range incomingProxies.Content {
-		if n.Kind != yaml.ScalarNode || n.ShortTag() == "!!null" || members[n.Value] {
-			continue
-		}
+	for _, n := range dst.Content {
 		members[n.Value] = true
-		existingProxies.Content = append(existingProxies.Content, proxyString(n.Value))
 	}
+	for _, n := range src.Content {
+		if n.Kind != yaml.ScalarNode || n.ShortTag() == "!!null" {
+			return fmt.Errorf("profile %d: proxy-group %s entries must be plain names", index+1, key)
+		}
+		if !members[n.Value] {
+			members[n.Value] = true
+			dst.Content = append(dst.Content, proxyString(n.Value))
+		}
+	}
+	return nil
 }
 
-func (m *profileMerger) mergeProviders(fields []mergeField, index int) error {
-	src, err := sourceMapping(fields, "proxy-providers", index)
+func (m *profileMerger) mergeNamedMapping(fields []mergeField, index int, section string) error {
+	src, err := sourceMapping(fields, section, index)
 	if err != nil || src == nil {
 		return err
 	}
-	if err := checkMergeable(src, "proxy-providers", index); err != nil {
+	if err := checkMergeable(src, section, index); err != nil {
 		return err
 	}
+
 	added := map[string]bool{}
 	var pairs []*yaml.Node
 	for i := 0; i+1 < len(src.Content); i += 2 {
 		key, value := src.Content[i], src.Content[i+1]
 		if key.Kind != yaml.ScalarNode {
-			return fmt.Errorf("profile %d: proxy-provider names must be plain strings", index+1)
+			return fmt.Errorf("profile %d: %s names must be plain strings", index+1, section)
 		}
-		if _, exists := mappingValue(sectionValue(m.base, "proxy-providers"), key.Value); exists {
+		if _, exists := mappingValue(sectionValue(m.base, section), key.Value); exists {
 			continue
 		}
 		if added[key.Value] {
@@ -432,7 +460,7 @@ func (m *profileMerger) mergeProviders(fields []mergeField, index int) error {
 	if len(pairs) == 0 {
 		return nil
 	}
-	baseMapping, err := m.baseMapping("proxy-providers")
+	baseMapping, err := m.baseMapping(section)
 	if err != nil {
 		return err
 	}
@@ -484,10 +512,9 @@ func (m *profileMerger) mergeMitm(fields []mergeField, index int) error {
 		return err
 	}
 	enable := false
-	for _, f := range srcFields {
-		if f.key.Value == "enable" && f.value.Kind == yaml.ScalarNode &&
-			f.value.ShortTag() == "!!bool" && f.value.Value == "true" {
-			enable = true
+	if value := findField(srcFields, "enable"); value != nil {
+		if err := value.Decode(&enable); err != nil {
+			return fmt.Errorf("profile %d: invalid mitm.enable: %w", index+1, err)
 		}
 	}
 	if sectionValue(m.base, "mitm") == nil && !enable {

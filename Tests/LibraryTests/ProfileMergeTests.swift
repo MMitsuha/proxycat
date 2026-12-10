@@ -67,6 +67,13 @@ import Testing
         try await LibmihomoBridge.validateAsync(yaml: Data(merged.utf8))
     }
 
+    @Test func specificRulesPrecedeFallbackAcrossTheGoBridge() throws {
+        let merged = try ProfileMerge.merge(sources: ["rules: ['MATCH,DIRECT']", "rules: ['DOMAIN,example.org,REJECT']"])
+        let specific = try #require(merged.range(of: "DOMAIN,example.org,REJECT"))
+        let fallback = try #require(merged.range(of: "MATCH,DIRECT"))
+        #expect(specific.lowerBound < fallback.lowerBound)
+    }
+
     @Test func requiresTwoProfiles() async {
         await #expect(throws: ProfileMergeError.self) {
             _ = try ProfileMerge.merge(sources: [proxyA])

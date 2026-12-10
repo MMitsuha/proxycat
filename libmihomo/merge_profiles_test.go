@@ -229,7 +229,7 @@ func TestMergeProfilesCombinesEverything(t *testing.T) {
 	}
 
 	rules := stringList(t, root["rules"])
-	wantRules := []string{"GEOIP,CN,DIRECT", "MATCH,Select", "DOMAIN-SUFFIX,example.com,Beta"}
+	wantRules := []string{"GEOIP,CN,DIRECT", "DOMAIN-SUFFIX,example.com,Beta", "MATCH,Select"}
 	if !equalStrings(rules, wantRules) {
 		t.Errorf("rules = %v, want %v", rules, wantRules)
 	}
@@ -393,5 +393,48 @@ func TestMergeProfilesRejectsAnchoredBaseSection(t *testing.T) {
 	_, err := MergeProfiles(input)
 	if err == nil || !strings.Contains(err.Error(), "anchor") {
 		t.Errorf("error = %v, want the anchored base list rejected", err)
+	}
+}
+
+func TestMergeProfilesKeepsRuleDependencies(t *testing.T) {
+	const base = `rules: ["MATCH,DIRECT"]`
+	const other = `rule-providers:
+  sites: {type: inline, behavior: domain, payload: [example.org]}
+sub-rules:
+  block: ["RULE-SET,sites,REJECT"]
+rules: ["SUB-RULE,(NETWORK,TCP),block"]`
+	SetHomeDir(t.TempDir())
+	for _, input := range []string{base, other, mergeProfiles(t, base, other)} {
+		if err := Validate([]byte(input)); err != nil {
+			t.Fatalf("invalid rules: %v\n%s", err, input)
+		}
+	}
+}
+
+func TestMergeGroupsCombinesProvidersAndExplicitMembers(t *testing.T) {
+	a := `proxy-groups: [{name: Pick, type: select, use: [A]}]`
+	b := `proxy-groups: [{name: Pick, type: select, use: [B, A], proxies: [DIRECT]}]`
+	for _, pair := range [][]string{{a, b}, {b, a}} {
+		root := mergedRoot(t, mergeProfiles(t, pair...))
+		group := root["proxy-groups"].([]any)[0].(map[string]any)
+		want := []string{"A", "B"}
+		if pair[0] == b {
+			want = []string{"B", "A"}
+		}
+		if got := stringList(t, group["use"]); !equalStrings(got, want) {
+			t.Errorf("use = %v, want %v", got, want)
+		}
+		if got := stringList(t, group["proxies"]); !equalStrings(got, []string{"DIRECT"}) {
+			t.Errorf("proxies = %v", got)
+		}
+	}
+}
+
+func TestMergeProfilesReadsYAMLBoolean(t *testing.T) {
+	for _, value := range []string{"True", "TRUE"} {
+		merged := mergeProfiles(t, "mitm: {enable: false}", "mitm: {enable: "+value+"}")
+		if mergedRoot(t, merged)["mitm"].(map[string]any)["enable"] != true {
+			t.Errorf("enable: %s was lost", value)
+		}
 	}
 }
