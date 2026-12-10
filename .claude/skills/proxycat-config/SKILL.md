@@ -381,7 +381,7 @@ rule-providers:
 
 ## rules
 
-语法：`规则类型,值,目标[,no-resolve]`。自上而下匹配，第一条命中即生效；`MATCH` 兜底放最后。`no-resolve` 用于域名类规则，跳过 DNS 解析直接按域名匹配（redir-host 下常加）。
+语法：`规则类型,值,目标[,no-resolve]`。自上而下匹配，第一条命中即生效；`MATCH` 兜底放最后。`IP-CIDR`、`GEOIP` 等按目标 IP 匹配的规则可加 `no-resolve`，避免为这条规则触发 DNS 查询。例如 `IP-CIDR,192.168.0.0/16,DIRECT,no-resolve` 仅在目标 IP 已知时匹配。
 
 支持的规则类型（对照内核 `constant/rule.go`）：
 
@@ -396,7 +396,7 @@ rule-providers:
 | `GEOIP` | 国家码 | 如 `GEOIP,CN`；可加 `no-resolve` |
 | `SRC-GEOIP` | 国家码 | 源 IP |
 | `IP-ASN` / `SRC-IP-ASN` | ASN 号 | |
-| `IP-CIDR` / `SRC-IP-CIDR` | CIDR | 如 `IP-CIDR,192.168.0.0/16,no-resolve` |
+| `IP-CIDR` / `SRC-IP-CIDR` | CIDR | 如 `IP-CIDR,192.168.0.0/16,DIRECT,no-resolve` |
 | `IP-SUFFIX` / `SRC-IP-SUFFIX` | 后缀 | |
 | `SRC-PORT` / `DST-PORT` / `IN-PORT` | 端口或端口段 | 如 `DST-PORT,80,443` |
 | `DSCP` | DSCP 值 | |
