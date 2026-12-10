@@ -23,6 +23,10 @@ import Observation
 ///   * `enableLocalDevVPNLoopback` — opts into routing 10.7.0.1 to the
 ///     device for local development tools. Takes effect on the next tunnel
 ///     session, because the Network Extension route is installed at startup.
+///   * `loopbackOnlyMode` — sub-option of that route: keep the default
+///     route, IPv6 and DNS settings with the system so the tunnel carries
+///     only 10.7.0.1. Implies `enableLocalDevVPNLoopback`; same session
+///     timing. Defaults to `false`.
 ///   * `hideVPNIcon` — iOS only. Adds `0.0.0.0/31` and `::/127` to the
 ///     tunnel's excluded routes, which makes iOS drop the status bar VPN
 ///     badge while the tunnel keeps working. Takes effect on the next
@@ -78,9 +82,44 @@ public final class RuntimeSettings {
     public var enableLocalDevVPNLoopback: Bool {
         didSet {
             guard loaded, !isReplacing, enableLocalDevVPNLoopback != oldValue else { return }
+            // Loopback-only mode is this route plus a narrower scope, so
+            // dropping the route drops the mode with it instead of leaving
+            // a switch that can no longer do anything.
+            let previousLoopbackOnly = loopbackOnlyMode
+            if !enableLocalDevVPNLoopback {
+                isReplacing = true
+                loopbackOnlyMode = false
+                isReplacing = false
+            }
             guard persist() else {
                 isReplacing = true
                 enableLocalDevVPNLoopback = oldValue
+                loopbackOnlyMode = previousLoopbackOnly
+                isReplacing = false
+                return
+            }
+        }
+    }
+
+    /// Carries only 10.7.0.1 through the tunnel: the default route, IPv6
+    /// and DNS settings stay with the system, so normal traffic and DNS
+    /// profiles such as a content-filtering resolver keep working. Routing
+    /// the address is the whole point of the mode, so turning this on also
+    /// turns `enableLocalDevVPNLoopback` on. Applies on the next tunnel
+    /// session, like the route itself. Defaults to `false`.
+    public var loopbackOnlyMode: Bool {
+        didSet {
+            guard loaded, !isReplacing, loopbackOnlyMode != oldValue else { return }
+            let previousLoopback = enableLocalDevVPNLoopback
+            if loopbackOnlyMode {
+                isReplacing = true
+                enableLocalDevVPNLoopback = true
+                isReplacing = false
+            }
+            guard persist() else {
+                isReplacing = true
+                loopbackOnlyMode = oldValue
+                enableLocalDevVPNLoopback = previousLoopback
                 isReplacing = false
                 return
             }
@@ -147,6 +186,7 @@ public final class RuntimeSettings {
             activeProfileID: activeProfileID,
             disableExternalController: disableExternalController,
             enableLocalDevVPNLoopback: enableLocalDevVPNLoopback,
+            loopbackOnlyMode: loopbackOnlyMode,
             hideVPNIcon: hideVPNIcon,
             enableAutoLatencyTest: enableAutoLatencyTest,
             logLevel: logLevel
@@ -154,10 +194,11 @@ public final class RuntimeSettings {
     }
 
     @ObservationIgnored private var loaded = false
-    /// Set while `replace(with:)` assigns every field. Suppresses the
+    /// Set while `replace(with:)` assigns every field, and while one
+    /// property change has to bring another one along. Suppresses the
     /// per-property didSet work so an iCloud restore writes the file once
     /// and posts one notification per affected category instead of one
-    /// per field.
+    /// per field, and a coupled change persists once.
     @ObservationIgnored private var isReplacing = false
 
     @ObservationIgnored private let path: String
@@ -175,7 +216,11 @@ public final class RuntimeSettings {
         let stored = Self.loadSnapshot(at: path)
         self.activeProfileID = stored.activeProfileID
         self.disableExternalController = stored.disableExternalController
-        self.enableLocalDevVPNLoopback = stored.enableLocalDevVPNLoopback
+        // A file can only hold both switches out of step if it was edited
+        // by hand; the route is always part of the mode, so repair it here
+        // and let the UI show what the session will actually install.
+        self.enableLocalDevVPNLoopback = stored.enableLocalDevVPNLoopback || stored.loopbackOnlyMode
+        self.loopbackOnlyMode = stored.loopbackOnlyMode
         self.hideVPNIcon = stored.hideVPNIcon
         self.enableAutoLatencyTest = stored.enableAutoLatencyTest
         self.logLevel = stored.logLevel
@@ -188,6 +233,7 @@ public final class RuntimeSettings {
             activeProfileID: activeProfileID,
             disableExternalController: disableExternalController,
             enableLocalDevVPNLoopback: enableLocalDevVPNLoopback,
+            loopbackOnlyMode: loopbackOnlyMode,
             hideVPNIcon: hideVPNIcon,
             enableAutoLatencyTest: enableAutoLatencyTest,
             logLevel: logLevel
@@ -205,19 +251,27 @@ public final class RuntimeSettings {
     /// runtime preference fields: persist once, then notify the
     /// consumers that actually care.
     public func replace(with snapshot: Snapshot) throws {
+        // The route is always part of loopback-only mode, so a restored
+        // backup never becomes the one place that holds them out of step.
+        var snapshot = snapshot
+        if snapshot.loopbackOnlyMode {
+            snapshot.enableLocalDevVPNLoopback = true
+        }
         let activeChanged = activeProfileID != snapshot.activeProfileID
         let controllerChanged = disableExternalController != snapshot.disableExternalController
         let loopbackChanged = enableLocalDevVPNLoopback != snapshot.enableLocalDevVPNLoopback
+        let loopbackOnlyChanged = loopbackOnlyMode != snapshot.loopbackOnlyMode
         let hideVPNIconChanged = hideVPNIcon != snapshot.hideVPNIcon
         let autoLatencyTestChanged = enableAutoLatencyTest != snapshot.enableAutoLatencyTest
         let logLevelChanged = logLevel != snapshot.logLevel
-        guard activeChanged || controllerChanged || loopbackChanged || hideVPNIconChanged || autoLatencyTestChanged || logLevelChanged else { return }
+        guard activeChanged || controllerChanged || loopbackChanged || loopbackOnlyChanged || hideVPNIconChanged || autoLatencyTestChanged || logLevelChanged else { return }
 
         try JSONFileStore.save(snapshot, to: path)
         isReplacing = true
         activeProfileID = snapshot.activeProfileID
         disableExternalController = snapshot.disableExternalController
         enableLocalDevVPNLoopback = snapshot.enableLocalDevVPNLoopback
+        loopbackOnlyMode = snapshot.loopbackOnlyMode
         hideVPNIcon = snapshot.hideVPNIcon
         enableAutoLatencyTest = snapshot.enableAutoLatencyTest
         logLevel = snapshot.logLevel
@@ -242,6 +296,7 @@ public final class RuntimeSettings {
         public var activeProfileID: UUID?
         public var disableExternalController: Bool
         public var enableLocalDevVPNLoopback: Bool
+        public var loopbackOnlyMode: Bool
         public var hideVPNIcon: Bool
         public var enableAutoLatencyTest: Bool
         public var logLevel: LogLevel
@@ -253,6 +308,7 @@ public final class RuntimeSettings {
             // metacubexd Web UI. Mirrored by libmihomo/settings.go.
             disableExternalController: true,
             enableLocalDevVPNLoopback: false,
+            loopbackOnlyMode: false,
             // Opt-in: the status bar VPN badge stays visible until the
             // user asks for the exclusion-route trick.
             hideVPNIcon: false,
@@ -266,13 +322,44 @@ public final class RuntimeSettings {
 }
 
 extension RuntimeSettings.Snapshot {
+    private enum CodingKeys: String, CodingKey {
+        case activeProfileID
+        case disableExternalController
+        case enableLocalDevVPNLoopback
+        case loopbackOnlyMode
+        case hideVPNIcon
+        case enableAutoLatencyTest
+        case logLevel
+    }
+
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         activeProfileID = try values.decodeIfPresent(UUID.self, forKey: .activeProfileID)
         disableExternalController = try values.decode(Bool.self, forKey: .disableExternalController)
         enableLocalDevVPNLoopback = try values.decodeIfPresent(Bool.self, forKey: .enableLocalDevVPNLoopback) ?? false
+        loopbackOnlyMode = try values.decodeIfPresent(Bool.self, forKey: .loopbackOnlyMode) ?? false
         hideVPNIcon = try values.decodeIfPresent(Bool.self, forKey: .hideVPNIcon) ?? false
         enableAutoLatencyTest = try values.decodeIfPresent(Bool.self, forKey: .enableAutoLatencyTest) ?? true
         logLevel = (try? values.decode(LogLevel.self, forKey: .logLevel)) ?? .warning
+    }
+
+    /// Omits `loopbackOnlyMode` from the encoded JSON while it is off.
+    ///
+    /// `ICloudBackupSnapshot.checksum(for:)` hashes the canonical JSON of
+    /// the backup content, so an added-but-defaulted key would change the
+    /// checksum and could create a conflict against the previously stored
+    /// `lastSyncedChecksum` on the first launch after upgrading. The other
+    /// keys stay unconditional so existing backups keep their checksum.
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(activeProfileID, forKey: .activeProfileID)
+        try container.encode(disableExternalController, forKey: .disableExternalController)
+        try container.encode(enableLocalDevVPNLoopback, forKey: .enableLocalDevVPNLoopback)
+        if loopbackOnlyMode {
+            try container.encode(loopbackOnlyMode, forKey: .loopbackOnlyMode)
+        }
+        try container.encode(hideVPNIcon, forKey: .hideVPNIcon)
+        try container.encode(enableAutoLatencyTest, forKey: .enableAutoLatencyTest)
+        try container.encode(logLevel, forKey: .logLevel)
     }
 }

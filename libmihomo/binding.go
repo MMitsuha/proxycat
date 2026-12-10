@@ -244,7 +244,7 @@ func Start() error {
 	if started.Load() {
 		return fmt.Errorf("mihomo already started")
 	}
-	sessionIOSLoopbackEnabled.Store(runtime.GOOS == "ios" && loadSettings().EnableLocalDevVPNLoopback)
+	sessionIOSLoopbackEnabled.Store(runtime.GOOS == "ios" && loopbackRequested(loadSettings()))
 
 	startOOMKiller()
 	if err := applyActiveConfig(); err != nil {
@@ -453,6 +453,13 @@ func applyTunFd(cfg *config.Config, fd int) {
 	cfg.General.Tun.RouteAddressSet = nil
 	cfg.General.Tun.RouteExcludeAddress = nil
 	cfg.General.Tun.RouteExcludeAddressSet = nil
+}
+
+// loopbackRequested reports whether a session must terminate connections
+// to the device's LocalDevVPN address (10.7.0.1) locally. Loopback-only
+// mode implies the route, so either switch is enough.
+func loopbackRequested(settings RuntimeSettings) bool {
+	return settings.EnableLocalDevVPNLoopback || settings.LoopbackOnlyMode
 }
 
 // applyIOSLoopbackAddress makes connections to the device's LocalDevVPN

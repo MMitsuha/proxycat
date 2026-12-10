@@ -70,6 +70,28 @@ func TestLoadSettingsHonorsLocalDevVPNLoopbackSetting(t *testing.T) {
 	}
 }
 
+// Loopback-only mode is a second opt-in switch over the same address; a
+// fresh install stores neither.
+func TestLoadSettingsDefaultsLoopbackOnlyModeDisabled(t *testing.T) {
+	resetSettingsPath(t)
+	if loadSettings().LoopbackOnlyMode {
+		t.Fatal("expected loopbackOnlyMode to default to false")
+	}
+}
+
+func TestLoadSettingsHonorsLoopbackOnlyModeOptIn(t *testing.T) {
+	resetSettingsPath(t)
+	path := filepath.Join(t.TempDir(), "runtime_settings.json")
+	payload := []byte(`{"loopbackOnlyMode":true}`)
+	if err := os.WriteFile(path, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	SetRuntimeSettingsPath(path)
+	if !loadSettings().LoopbackOnlyMode {
+		t.Fatal("expected explicit loopbackOnlyMode opt-in to be preserved")
+	}
+}
+
 func TestLoadSettingsDefaultsHideVPNIconDisabled(t *testing.T) {
 	resetSettingsPath(t)
 	if loadSettings().HideVPNIcon {

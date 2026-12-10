@@ -29,6 +29,11 @@ type RuntimeSettings struct {
 	// Opt-in LocalDevVPN address handling. Defaults off to avoid claiming
 	// 10.7.0.1 when it belongs to the user's LAN or another VPN.
 	EnableLocalDevVPNLoopback bool `json:"enableLocalDevVPNLoopback"`
+	// Opt-in loopback-only scope. The Swift tunnel provider installs only the
+	// 10.7.0.1 route and no DNS / IPv6 settings for such a session; the Go
+	// side still needs the loopback address, because connections to the
+	// device's LocalDevVPN address must terminate here. Defaults to false.
+	LoopbackOnlyMode bool `json:"loopbackOnlyMode"`
 	// Opt-in iOS status bar badge hiding. The Swift tunnel provider reads
 	// this directly and excludes 0.0.0.0/31 and ::/127 from the tunnel at
 	// startup; the Go side mirrors the field only so the JSON contract
@@ -49,6 +54,7 @@ func defaultSettings() RuntimeSettings {
 	return RuntimeSettings{
 		DisableExternalController: true,
 		EnableLocalDevVPNLoopback: false,
+		LoopbackOnlyMode:          false,
 		HideVPNIcon:               false,
 		EnableAutoLatencyTest:     true,
 		LogLevel:                  int(log.WARNING),

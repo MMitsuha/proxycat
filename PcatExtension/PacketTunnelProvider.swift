@@ -266,31 +266,54 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private func configureNetworkSettings() async throws {
         let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "127.0.0.1")
 
+        // Routing choices are fixed for this session: Network Extension
+        // installs them once, when the tunnel starts.
+        #if os(iOS)
+        // Runtime preferences are read straight from the App Group file;
+        // both switches below only take effect on the next session,
+        // because routes are installed at startup.
+        let runtime = RuntimeSettings.loadSnapshot(at: FilePath.runtimeSettingsFilePath)
+        let plan = TunnelNetworkPlan(
+            enableLocalDevVPNLoopback: runtime.enableLocalDevVPNLoopback,
+            loopbackOnlyMode: runtime.loopbackOnlyMode,
+            hideVPNIcon: runtime.hideVPNIcon
+        )
+        #else
+        let plan = TunnelNetworkPlan.fullTunnel
+        #endif
+
+        // The interface keeps 198.18.0.1/16 in every scope: mihomo's
+        // fd-mode stack expects that address, and the loopback rewrite
+        // delivers its replies to it. iOS therefore also routes the
+        // connected 198.18.0.0/16 into the tunnel, which is IANA's
+        // benchmarking range and carries no real traffic.
         let ipv4 = NEIPv4Settings(
             addresses: [AppConfiguration.tunnelIPv4Address],
             subnetMasks: [AppConfiguration.tunnelIPv4SubnetMask]
         )
-        ipv4.includedRoutes = [.default()]
-        #if os(iOS)
-        // Runtime preferences are read straight from the App Group file;
-        // both switches below only take effect on the next session,
-        // because Network Extension routes are installed at startup.
-        let runtime = RuntimeSettings.loadSnapshot(at: FilePath.runtimeSettingsFilePath)
+        // A loopback-only session leaves the default route with the
+        // system, so only LocalDevVPN traffic enters the tunnel.
+        var includedRoutes: [NEIPv4Route] = plan.includesDefaultIPv4Route ? [.default()] : []
         // This nonstandard address is an opt-in LocalDevVPN convention;
         // do not capture it for users whose LAN or another VPN owns it.
-        if runtime.enableLocalDevVPNLoopback {
-            ipv4.includedRoutes?.insert(
-                NEIPv4Route(destinationAddress: "10.7.0.1", subnetMask: "255.255.255.255"),
+        if plan.includesLocalDevVPNLoopbackRoute {
+            includedRoutes.insert(
+                NEIPv4Route(
+                    destinationAddress: TunnelNetworkPlan.localDevVPNLoopbackAddress,
+                    subnetMask: TunnelNetworkPlan.localDevVPNLoopbackSubnetMask
+                ),
                 at: 0
             )
         }
+        ipv4.includedRoutes = includedRoutes
+        #if os(iOS)
         // Excluding the two unspecified addresses makes iOS drop the
         // status bar VPN badge while the tunnel keeps carrying traffic.
         // The same narrow exclusion routes Shadowrocket and the sing-box
         // for iOS client use (v2ex t/787190, SagerNet/sing-box#1216);
         // 0.0.0.0/31 and ::/127 each cover only two addresses no real
         // service listens on, so nothing else changes.
-        if runtime.hideVPNIcon {
+        if plan.hidesVPNBadge {
             ipv4.excludedRoutes = [
                 NEIPv4Route(destinationAddress: "0.0.0.0", subnetMask: "255.255.255.254")
             ]
@@ -298,18 +321,27 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         #endif
         settings.ipv4Settings = ipv4
 
-        let ipv6 = NEIPv6Settings(addresses: ["fd00:7f::1"], networkPrefixLengths: [64])
-        ipv6.includedRoutes = [NEIPv6Route.default()]
-        #if os(iOS)
-        if runtime.hideVPNIcon {
-            ipv6.excludedRoutes = [NEIPv6Route(destinationAddress: "::", networkPrefixLength: 127)]
+        // A loopback-only session installs no IPv6 settings at all: the
+        // device keeps its own IPv6 route and never reaches the tunnel's
+        // fd00:7f::2 resolver.
+        if plan.installsIPv6Settings {
+            let ipv6 = NEIPv6Settings(addresses: ["fd00:7f::1"], networkPrefixLengths: [64])
+            ipv6.includedRoutes = [NEIPv6Route.default()]
+            #if os(iOS)
+            if plan.hidesVPNBadge {
+                ipv6.excludedRoutes = [NEIPv6Route(destinationAddress: "::", networkPrefixLength: 127)]
+            }
+            #endif
+            settings.ipv6Settings = ipv6
         }
-        #endif
-        settings.ipv6Settings = ipv6
 
-        let dns = NEDNSSettings(servers: ["198.18.0.2", "fd00:7f::2"])
-        dns.matchDomains = [""]
-        settings.dnsSettings = dns
+        // A loopback-only session leaves DNS to the system, so a resolver
+        // profile or another VPN keeps answering queries.
+        if plan.installsDNSSettings {
+            let dns = NEDNSSettings(servers: ["198.18.0.2", "fd00:7f::2"])
+            dns.matchDomains = [""]
+            settings.dnsSettings = dns
+        }
         settings.mtu = NSNumber(value: LibmihomoBridge.tunnelMTU)
 
         try await setTunnelNetworkSettings(settings)

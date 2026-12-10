@@ -203,12 +203,20 @@ public struct SettingsView: View {
                     )
                 }
                 .accessibilityIdentifier("settings.localDevVPNLoopback")
+                Toggle(isOn: $settings.loopbackOnlyMode) {
+                    settingsRowLabel(
+                        title: "Loopback-Only Mode",
+                        systemImage: "smallcircle.filled.circle",
+                        tint: .teal
+                    )
+                }
+                .accessibilityIdentifier("settings.loopbackOnlyMode")
                 #endif
             } header: {
                 Text("Advanced")
             } footer: {
                 #if os(iOS)
-                Text("Routes 10.7.0.1 to this device for local development tools such as SideStore. Leave this off if your network uses that address. Reconnect the VPN for changes to take effect.")
+                Text("Routes 10.7.0.1 to this device for local development tools such as SideStore. Leave this off if your network uses that address. Loopback-Only Mode carries only 10.7.0.1 through the tunnel: the default route, IPv6 and DNS settings stay with the system, so normal traffic and DNS profiles keep working, and LocalDevVPN Loopback turns on with it. Reconnect the VPN for changes to take effect.")
                 #else
                 EmptyView()
                 #endif

@@ -4464,6 +4464,35 @@
         }
       }
     },
+    "Loopback-Only Mode" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "وضع Loopback فقط"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ループバック専用モード"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Режим только петлевого адреса"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅回环模式"
+          }
+        }
+      }
+    },
     "Hide VPN Icon" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4493,31 +4522,31 @@
         }
       }
     },
-    "Routes 10.7.0.1 to this device for local development tools such as SideStore. Leave this off if your network uses that address. Reconnect the VPN for changes to take effect." : {
+    "Routes 10.7.0.1 to this device for local development tools such as SideStore. Leave this off if your network uses that address. Loopback-Only Mode carries only 10.7.0.1 through the tunnel: the default route, IPv6 and DNS settings stay with the system, so normal traffic and DNS profiles keep working, and LocalDevVPN Loopback turns on with it. Reconnect the VPN for changes to take effect." : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يوجّه 10.7.0.1 إلى هذا الجهاز لأدوات التطوير المحلية مثل SideStore. اتركه معطلًا إذا كانت شبكتك تستخدم هذا العنوان. أعد الاتصال بـ VPN لتسري التغييرات."
+            "value" : "يوجّه 10.7.0.1 إلى هذا الجهاز لأدوات التطوير المحلية مثل SideStore. اتركه معطلًا إذا كانت شبكتك تستخدم هذا العنوان. وضع Loopback فقط يمرّر 10.7.0.1 وحده عبر النفق: يبقى المسار الافتراضي وIPv6 وإعدادات DNS لدى النظام، لذا يستمر المرور العادي وملفات DNS في العمل، ويُفعّل LocalDevVPN Loopback معه. أعد الاتصال بـ VPN لتسري التغييرات."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "SideStore などのローカル開発ツール向けに 10.7.0.1 をこのデバイスへルーティングします。ネットワークでこのアドレスを使用している場合はオフのままにしてください。変更を反映するには VPN を再接続してください。"
+            "value" : "SideStore などのローカル開発ツール向けに 10.7.0.1 をこのデバイスへルーティングします。ネットワークでこのアドレスを使用している場合はオフのままにしてください。ループバック専用モードでは 10.7.0.1 だけをトンネルに通し、デフォルトルート・IPv6・DNS の設定はシステム側に残すため、通常の通信や DNS プロファイルはそのまま使えます。オンにすると LocalDevVPN ループバックも同時にオンになります。変更を反映するには VPN を再接続してください。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Маршрутизирует 10.7.0.1 на это устройство для локальных инструментов разработки, например SideStore. Оставьте выключенным, если ваша сеть использует этот адрес. Чтобы применить изменение, переподключите VPN."
+            "value" : "Маршрутизирует 10.7.0.1 на это устройство для локальных инструментов разработки, например SideStore. Оставьте выключенным, если ваша сеть использует этот адрес. Режим только петлевого адреса пропускает через туннель только 10.7.0.1: маршрут по умолчанию, IPv6 и настройки DNS остаются у системы, поэтому обычный трафик и DNS-профили продолжают работать, а петлевой адрес LocalDevVPN включается вместе с ним. Чтобы применить изменение, переподключите VPN."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "将 10.7.0.1 路由到本机，供 SideStore 等本地开发工具使用。如果你的网络使用此地址，请保持关闭。重新连接 VPN 后生效。"
+            "value" : "将 10.7.0.1 路由到本机，供 SideStore 等本地开发工具使用。如果你的网络使用此地址，请保持关闭。仅回环模式只把 10.7.0.1 送入隧道，默认路由、IPv6 与 DNS 设置仍由系统掌管，因此正常流量和 DNS 配置照常工作；开启时会同时开启 LocalDevVPN 回环。重新连接 VPN 后生效。"
           }
         }
       }

@@ -57,6 +57,7 @@ import Testing
             activeProfileID: id,
             disableExternalController: true,
             enableLocalDevVPNLoopback: false,
+            loopbackOnlyMode: false,
             hideVPNIcon: false,
             enableAutoLatencyTest: true,
             logLevel: .debug
@@ -114,6 +115,30 @@ import Testing
         let webEditor = try #require(object["webEditor"] as? [String: Any])
         #expect(webEditor["isEnabled"] as? Bool == true)
         #expect(webEditor["port"] as? Int == 9_000)
+    }
+
+    @Test func defaultLoopbackOnlyModeIsOmittedFromEncodedRuntimeSettings() throws {
+        let data = try ICloudBackupSnapshot.canonicalEncoder.encode(RuntimeSettings.Snapshot.defaults)
+        let object = try #require(
+            JSONSerialization.jsonObject(with: data) as? [String: Any]
+        )
+        // Older builds hashed this exact shape; emitting an extra
+        // "loopbackOnlyMode" key would change every backup checksum.
+        #expect(object["loopbackOnlyMode"] == nil)
+        #expect(object["enableLocalDevVPNLoopback"] != nil)
+    }
+
+    @Test func enabledLoopbackOnlyModeIsPersistedInRuntimeSettings() throws {
+        var settings = RuntimeSettings.Snapshot.defaults
+        settings.loopbackOnlyMode = true
+        let data = try ICloudBackupSnapshot.canonicalEncoder.encode(settings)
+        let object = try #require(
+            JSONSerialization.jsonObject(with: data) as? [String: Any]
+        )
+        #expect(object["loopbackOnlyMode"] as? Bool == true)
+
+        let decoded = try ICloudBackupSnapshot.decoder.decode(RuntimeSettings.Snapshot.self, from: data)
+        #expect(decoded == settings)
     }
 
     @Test func checksumTracksContentOnly() throws {

@@ -271,6 +271,109 @@ import Testing
     }
 }
 
+/// Loopback-only mode is a sub-option of the LocalDevVPN route: it keeps
+/// the default route, IPv6 and DNS with the system, so it only means
+/// anything while the address is routed. A fresh install has both off, and
+/// a file written before the switch existed decodes as off.
+@Suite struct LoopbackOnlyModeTests {
+    private func makeDirectory() throws -> URL {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+
+    @Test func freshInstallKeepsLoopbackOnlyModeOff() {
+        #expect(!RuntimeSettings.Snapshot.defaults.loopbackOnlyMode)
+    }
+
+    @Test @MainActor func missingRuntimeSettingsFileKeepsLoopbackOnlyModeOff() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let settings = RuntimeSettings(
+            path: directory.appendingPathComponent("runtime_settings.json").path
+        )
+
+        #expect(!settings.loopbackOnlyMode)
+        #expect(!settings.enableLocalDevVPNLoopback)
+    }
+
+    @Test func oldRuntimeSettingsDefaultLoopbackOnlyModeToOff() throws {
+        let json = #"{"activeProfileID":null,"disableExternalController":true,"logLevel":2}"#
+        let snapshot = try JSONDecoder().decode(RuntimeSettings.Snapshot.self, from: Data(json.utf8))
+        #expect(!snapshot.loopbackOnlyMode)
+    }
+
+    @Test func runtimeSettingsDecodeLoopbackOnlyOptIn() throws {
+        let json = #"{"activeProfileID":null,"disableExternalController":true,"enableLocalDevVPNLoopback":true,"loopbackOnlyMode":true,"logLevel":2}"#
+        let snapshot = try JSONDecoder().decode(RuntimeSettings.Snapshot.self, from: Data(json.utf8))
+        #expect(snapshot.loopbackOnlyMode)
+    }
+
+    @Test @MainActor func loopbackOnlyChoicePersistsWithItsRoute() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appendingPathComponent("runtime_settings.json").path
+        let settings = RuntimeSettings(path: path)
+
+        settings.loopbackOnlyMode = true
+
+        // Routing the address is the whole point of the mode, so the two
+        // switches always travel together and land in one write.
+        #expect(settings.loopbackOnlyMode)
+        #expect(settings.enableLocalDevVPNLoopback)
+        let stored = RuntimeSettings.loadSnapshot(at: path)
+        #expect(stored.loopbackOnlyMode)
+        #expect(stored.enableLocalDevVPNLoopback)
+    }
+
+    @Test @MainActor func droppingTheLoopbackRouteDropsTheMode() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appendingPathComponent("runtime_settings.json").path
+        let settings = RuntimeSettings(path: path)
+
+        settings.loopbackOnlyMode = true
+        settings.enableLocalDevVPNLoopback = false
+
+        #expect(!settings.loopbackOnlyMode)
+        #expect(!settings.enableLocalDevVPNLoopback)
+        #expect(!RuntimeSettings.loadSnapshot(at: path).loopbackOnlyMode)
+    }
+
+    @Test @MainActor func handEditedFileCannotHoldTheModeWithoutItsRoute() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("runtime_settings.json")
+        let json = #"{"activeProfileID":null,"disableExternalController":true,"enableLocalDevVPNLoopback":false,"loopbackOnlyMode":true,"logLevel":2}"#
+        try Data(json.utf8).write(to: file)
+
+        let settings = RuntimeSettings(path: file.path)
+
+        #expect(settings.loopbackOnlyMode)
+        #expect(settings.enableLocalDevVPNLoopback)
+    }
+
+    /// iCloud restore goes through `replace(with:)`, so a backup can't be
+    /// the one place that holds the mode without its route either.
+    @Test @MainActor func restoringABackupKeepsTheModeWithItsRoute() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appendingPathComponent("runtime_settings.json").path
+        let settings = RuntimeSettings(path: path)
+
+        var snapshot = settings.snapshot
+        snapshot.loopbackOnlyMode = true
+        try settings.replace(with: snapshot)
+
+        #expect(settings.loopbackOnlyMode)
+        #expect(settings.enableLocalDevVPNLoopback)
+        let stored = RuntimeSettings.loadSnapshot(at: path)
+        #expect(stored.loopbackOnlyMode)
+        #expect(stored.enableLocalDevVPNLoopback)
+    }
+}
+
 @Suite struct WebConfigHTTPResponseTests {
     @Test func jsonResponseIsSerializedWithContentLength() throws {
         let response = WebConfigHTTPResponse.json(["ok": true], status: 200)
