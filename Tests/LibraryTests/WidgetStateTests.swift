@@ -87,6 +87,57 @@ import Testing
         #expect(!legacy.hasRecentTransition(now: original.updatedAt.addingTimeInterval(61)))
     }
 
+    @Test func completedTransitionImmediatelyOffersTheOppositeAction() {
+        let now = Date()
+        var starting = makeSnapshot(state: .connecting, updatedAt: now)
+        starting.reconcile(activity: .running(since: now), now: now)
+        #expect(starting.state == .connected)
+        #expect(starting.state.isActive)
+
+        var stopping = makeSnapshot(state: .disconnecting, updatedAt: now)
+        stopping.reconcile(activity: .stopped, now: now)
+        #expect(stopping.state == .disconnected)
+        #expect(!stopping.state.isActive)
+        #expect(stopping.connections == 0)
+    }
+
+    @Test func unfinishedTransitionsKeepTheirOriginalDeadline() {
+        let tap = Date()
+        let deadline = tap.addingTimeInterval(60)
+        var starting = makeSnapshot(state: .connecting, updatedAt: tap)
+        starting.reconcile(activity: .stopped, now: tap)
+        #expect(starting.state == .connecting)
+        #expect(starting.transitionDeadline == deadline)
+        starting.reconcile(activity: .stopped, now: deadline)
+        #expect(starting.state == .disconnected)
+
+        let running = TunnelActivity.Status.running(since: tap.addingTimeInterval(-10))
+        var stopping = makeSnapshot(state: .disconnecting, updatedAt: tap)
+        stopping.reconcile(activity: running, now: tap)
+        #expect(stopping.state == .disconnecting)
+        stopping.reconcile(activity: running, now: deadline)
+        #expect(stopping.state == .connected)
+    }
+
+    @Test func backgroundReconnectDiscardsOnlyPreviousSessionMetrics() {
+        let start = Date()
+        let running = TunnelActivity.Status.running(since: start)
+        // The app slept through the entire reconnect, so even the old
+        // connected state agrees with the lock and the old sample is fresh.
+        var cached = makeSnapshot(updatedAt: start.addingTimeInterval(-1))
+        cached.recordState(.connected, at: start)
+        cached.reconcile(activity: running, now: start)
+        #expect(cached.state == .connected)
+        #expect(!cached.isLive)
+        #expect(cached.downloadSpeed == 0 && cached.uploadSpeed == 0)
+        #expect(cached.connections == 0 && cached.sessionTotal == 0)
+        #expect(cached.todayTotal == 300 && cached.profileName == "Test Profile")
+
+        var sampled = makeSnapshot(updatedAt: start)
+        sampled.reconcile(activity: running, now: start)
+        #expect(sampled.isLive && sampled.connections == 7 && sampled.sessionTotal == 700)
+    }
+
     @Test func byteTotalsClampNegatives() {
         #expect(WidgetStateSnapshot.addBytes(-5, 3) == 3)
         #expect(WidgetStateSnapshot.addBytes(Int64.max, 1) == Int64.max)

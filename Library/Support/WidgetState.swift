@@ -131,8 +131,34 @@ public struct WidgetStateSnapshot: Codable, Equatable, Sendable {
         stateChangedAt = date
     }
 
+    public var transitionDeadline: Date? {
+        guard state == .connecting || state == .disconnecting else { return nil }
+        return (stateChangedAt ?? updatedAt).addingTimeInterval(60)
+    }
+
     public func hasRecentTransition(now: Date = Date()) -> Bool {
-        (state == .connecting || state == .disconnecting) && now.timeIntervalSince(stateChangedAt ?? updatedAt) <= 60
+        transitionDeadline.map { now < $0 } ?? false
+    }
+
+    /// The lock settles a transition as soon as it reaches its requested state.
+    /// In the opposite direction the host may still be starting or stopping.
+    public mutating func reconcile(activity: TunnelActivity.Status, now: Date) {
+        // Legacy snapshots used the same timestamp for state and traffic.
+        if stateChangedAt == nil { stateChangedAt = updatedAt }
+        switch activity {
+        case .stopped:
+            if state != .connecting || !hasRecentTransition(now: now) { state = .disconnected }
+        case let .running(since: startedAt):
+            let hadSession = state != .disconnected
+            if state != .disconnecting || !hasRecentTransition(now: now) { state = .connected }
+            if hadSession && updatedAt >= startedAt { return }
+        }
+        downloadSpeed = 0
+        uploadSpeed = 0
+        connections = 0
+        sessionUpTotal = 0
+        sessionDownTotal = 0
+        updatedAt = .distantPast
     }
 
     public func isStale(now: Date = Date(), tolerance: TimeInterval = staleTolerance) -> Bool {

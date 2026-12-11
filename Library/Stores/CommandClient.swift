@@ -42,6 +42,7 @@ public final class CommandClient: ControllerTransport {
     public private(set) var lastDisconnectMessage: String?
     public private(set) var logs: [LogEntry] = []
     public private(set) var traffic: TrafficSnapshot = .zero
+    private(set) var trafficSampleDate: Date = .distantPast
     @ObservationIgnored var onTrafficSample: ((TrafficSnapshot, Date) -> Void)?
     /// Memory used by the *extension* process. Reported by the server in
     /// every Status frame so the host always reads the right process'
@@ -112,6 +113,7 @@ public final class CommandClient: ControllerTransport {
         // reads like the tunnel is still doing work even though it's
         // gone. Zero them on teardown; the next reconnect will repopulate
         // from a fresh frame.
+        trafficSampleDate = .distantPast
         traffic = .zero
         memory = .zero
         // CommandClient.Close() in Go calls wg.Wait() — gRPC stream
@@ -408,6 +410,7 @@ public final class CommandClient: ControllerTransport {
 
     func receiveTraffic(_ snapshot: TrafficSnapshot, at date: Date) {
         guard snapshot.upTotal >= 0, snapshot.downTotal >= 0 else { return }
+        trafficSampleDate = date
         traffic = snapshot
         onTrafficSample?(snapshot, date)
     }

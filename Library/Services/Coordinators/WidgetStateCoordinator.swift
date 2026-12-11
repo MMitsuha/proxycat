@@ -197,7 +197,7 @@ public final class WidgetStateCoordinator {
             sessionDownTotal: traffic.downTotal,
             day: dayKey,
             stateChangedAt: stateChangedAt,
-            updatedAt: now
+            updatedAt: commandClient.trafficSampleDate
         )
     }
 

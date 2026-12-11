@@ -18,7 +18,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private static let logger = ProxyCatLogger(subsystem: "io.proxycat.Pcat.PcatExtension", category: "PTP")
 
     #if os(iOS)
-    private var activityHandle: FileHandle?
+    private let activity = TunnelActivityPublisher()
     #endif
     private var memoryObserverToken: UUID?
     private lazy var pathMonitor = NetworkPathMonitor(logger: Self.logger)
@@ -31,19 +31,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         do {
             try await startTunnelImpl()
             #if os(iOS)
-            if #available(iOS 18.0, *), let url = TunnelActivity.fileURL {
-                do {
-                    activityHandle = try TunnelActivity.markRunning(at: url)
-                } catch {
-                    Self.logger.warning("Could not publish tunnel activity: \(error.localizedDescription)")
-                }
-                ControlCenter.shared.reloadControls(ofKind: TunnelActivity.controlKind)
+            if #available(iOS 18.0, *) {
+                await activity.start(onPublished: Self.reloadWidgets)
             }
-            // The host app may be dead (on-demand connect from the
-            // extension); nudge WidgetKit so the Home Screen widget
-            // picks the new state up instead of waiting for its next
-            // opportunistic refresh.
-            WidgetCenter.shared.reloadTimelines(ofKind: AppConfiguration.widgetKind)
             #endif
         } catch {
             Self.logger.error("startTunnel failed: \(error.localizedDescription)")
@@ -52,10 +42,18 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             // partial attempt created, otherwise a retry leaks the path
             // monitor / memory listener and may leave mihomo half-alive
             // with a stale TUN fd.
-            tearDownTunnelResources()
+            await tearDownTunnelResources()
             throw error
         }
     }
+
+    #if os(iOS)
+    @available(iOS 18.0, *)
+    private static func reloadWidgets() {
+        ControlCenter.shared.reloadControls(ofKind: TunnelActivity.controlKind)
+        WidgetCenter.shared.reloadTimelines(ofKind: AppConfiguration.widgetKind)
+    }
+    #endif
 
     private func startTunnelImpl() async throws {
         Self.logger.info("startTunnel")
@@ -155,19 +153,18 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     override func stopTunnel(with reason: NEProviderStopReason) async {
         Self.logger.info("stopTunnel reason=\(reason.rawValue)")
-        tearDownTunnelResources()
+        await tearDownTunnelResources()
     }
 
     /// Single teardown path shared by `stopTunnel` and a failed
     /// `startTunnel`. Every step is idempotent, so calling it after a
     /// partial start is safe.
-    private func tearDownTunnelResources() {
+    private func tearDownTunnelResources() async {
         #if os(iOS)
-        activityHandle = nil
         if #available(iOS 18.0, *) {
-            ControlCenter.shared.reloadControls(ofKind: TunnelActivity.controlKind)
+            await activity.stop()
+            Self.reloadWidgets()
         }
-        WidgetCenter.shared.reloadTimelines(ofKind: AppConfiguration.widgetKind)
         #endif
         pathMonitor.stop()
         // Flush before mihomo shuts down so the trailing "session ended"

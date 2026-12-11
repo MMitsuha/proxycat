@@ -45,52 +45,27 @@ struct ProxyCatWidgetProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (ProxyCatWidgetEntry) -> Void) {
-        completion(ProxyCatWidgetEntry(date: .now, snapshot: Self.publishedSnapshot()))
+        completion(entry(at: .now))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<ProxyCatWidgetEntry>) -> Void) {
-        let date = Date.now
-        let entry = ProxyCatWidgetEntry(date: date, snapshot: Self.publishedSnapshot())
-        completion(Timeline(entries: [entry], policy: .after(date.addingTimeInterval(Self.refreshInterval))))
+        let current = entry(at: .now)
+        let regularRefresh = current.date.addingTimeInterval(Self.refreshInterval)
+        let refresh = current.snapshot.transitionDeadline.flatMap { $0 > current.date ? $0 : nil } ?? regularRefresh
+        completion(Timeline(entries: [current], policy: .after(min(refresh, regularRefresh))))
     }
 
-    /// Reads the host-published snapshot and reconciles it against the
-    /// tunnel activity lock. The Network Extension holds the lock for
-    /// the tunnel's whole lifetime, so the widget reports the true
-    /// connection state even when the host app is suspended (an on-demand
-    /// connection started after the last publish) or terminated (the
-    /// tunnel died without the app observing it). Transient states are
-    /// left alone: the lock may not exist yet while connecting.
-    static func publishedSnapshot() -> WidgetStateSnapshot {
+    private func entry(at date: Date) -> ProxyCatWidgetEntry {
         var snapshot = WidgetState.load() ?? .empty
-        // Transitional states are only trustworthy for a short grace
-        // period: if the host app died mid-toggle, nothing will ever
-        // republish, so after the grace the lock decides.
-        if snapshot.state == .connecting || snapshot.state == .disconnecting {
-            if !snapshot.hasRecentTransition() {
-                var running = false
-                if let url = TunnelActivity.fileURL {
-                    running = (try? TunnelActivity.isRunning(at: url)) ?? false
-                }
-                snapshot.state = running ? .connected : .disconnected
-            }
-        } else if let url = TunnelActivity.fileURL,
-                  let running = try? TunnelActivity.isRunning(at: url) {
-            if !snapshot.state.isActive, running {
-                snapshot.state = .connected
-            } else if snapshot.state == .connected, !running {
-                snapshot.state = .disconnected
-            }
+        if let url = TunnelActivity.fileURL, let activity = try? TunnelActivity.status(at: url) {
+            snapshot.reconcile(activity: activity, now: date)
         }
-        // Day rollover: yesterday's totals must not keep being labeled
-        // "Today" while the host app stays suspended across midnight.
-        if let day = snapshot.day, day != WidgetStateSnapshot.dayKey(for: Date()) {
+        if let day = snapshot.day, day != WidgetStateSnapshot.dayKey(for: date) {
             snapshot.todayUp = 0
             snapshot.todayDown = 0
         }
-        return snapshot
+        return ProxyCatWidgetEntry(date: date, snapshot: snapshot)
     }
-
 }
 
 // MARK: - View
