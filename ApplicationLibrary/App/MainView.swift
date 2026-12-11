@@ -210,6 +210,9 @@ public struct ProxyCatEnvironment: ViewModifier {
             .environment(ProfileStore.shared)
             .environment(RuntimeSettings.shared)
             .environment(HostSettingsStore.shared)
+            #if os(macOS)
+            .environment(LoginItemController.shared)
+            #endif
             .environment(DailyUsageStore.shared)
             .environment(ICloudBackupStore.shared)
             // Custom highlights read Color.accentColor, while native controls use tint.

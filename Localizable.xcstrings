@@ -4,354 +4,6 @@
     "" : {
 
     },
-    "Select" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تحديد"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "選択"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Выбрать"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "选择"
-          }
-        }
-      }
-    },
-    "Merge" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "دمج"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "マージ"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Объединить"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "合并"
-          }
-        }
-      }
-    },
-    "Merged" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تم الدمج"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "マージ設定"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Объединённый профиль"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "合并配置"
-          }
-        }
-      }
-    },
-    "Selected Profiles" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "البروفايلات المحددة"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "選択した設定"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Выбранные профили"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已选配置"
-          }
-        }
-      }
-    },
-    "Merge Profiles" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "دمج البروفايلات"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "設定をマージ"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Объединить профили"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "合并配置"
-          }
-        }
-      }
-    },
-    "Combines proxies, proxy groups, proxy providers, MITM settings and routing rules from the selected profiles into a new local profile. Entries with duplicate names keep the first occurrence; MITM interception stays enabled if any selected profile enables it." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يجمع الوكلاء ومجموعات الوكيل ومزوّدي الوكيل وإعدادات MITM وقواعد التوجيه من البروفايلات المحددة في بروفايل محلي جديد. تحتفظ الإدخالات المكررة بالظهور الأول؛ ويبقى اعتراض MITM مفعّلًا إذا مكّنه أي بروفايل من البروفايلات المحددة."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "選択した設定のノード、プロキシグループ、プロキシプロバイダー、MITM 設定、ルーティングルールを新しいローカル設定にマージします。同名の項目は先に見つかったものを残し、選択した設定のいずれかで MITM が有効な場合、マージ結果でも有効なままになります。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Объединяет прокси, группы прокси, провайдеры прокси, настройки MITM и правила маршрутизации выбранных профилей в новый локальный профиль. При совпадении имён сохраняется первое вхождение; перехват MITM остаётся включённым, если его включён хотя бы один из выбранных профилей."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "将所选配置的节点、代理分组、代理提供者、MITM 设置与分流规则合并为一个新的本地配置。同名条目保留先出现者；任一所选配置启用 MITM 拦截时，合并结果保持启用。"
-          }
-        }
-      }
-    },
-    "Profile name cannot be empty." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "اسم البروفايل لا يمكن أن يكون فارغًا."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "設定名を空にすることはできません。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Название профиля не может быть пустым."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "配置名称不能为空。"
-          }
-        }
-      }
-    },
-    "Select at least two profiles to merge." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "حدد بروفايلين على الأقل للدمج."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "マージするには少なくとも 2 つの設定を選択してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Выберите для слияния не менее двух профилей."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请至少选择两个配置进行合并。"
-          }
-        }
-      }
-    },
-    "Merging produced an empty configuration." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "أنتج الدمج تكوينًا فارغًا."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "マージ結果が空の設定になりました。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Слияние дало пустую конфигурацию."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "合并结果为空配置。"
-          }
-        }
-      }
-    },
-    "Allowed Network Hosts" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "المضيفات المسموح بالاتصال بها"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "許可するネットワークホスト"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Разрешённые сетевые узлы"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "允许联网的主机"
-          }
-        }
-      }
-    },
-    "Binary Request JavaScript" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "JavaScript ثنائي للطلب"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "JavaScript でバイナリリクエストを変更"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Изменение двоичного запроса с помощью JavaScript"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "用 JavaScript 修改二进制请求"
-          }
-        }
-      }
-    },
-    "One host per line" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "مضيف واحد في كل سطر"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1 行に 1 つのホスト"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Один узел на строку"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每行一个主机名"
-          }
-        }
-      }
-    },
     "[truncated — showing last %lld of %lld bytes]\n\n" : {
       "comment" : "Banner prepended to a saved log file's body when only the tail is shown. %1$lld is the number of bytes shown; %2$lld is the file's full size.",
       "extractionState" : "manual",
@@ -579,6 +231,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld 毫秒"
+          }
+        }
+      }
+    },
+    "%lld new logs" : {
+      "comment" : "Jump-to-latest badge on the live log list. %lld is the number of entries that arrived after the user scrolled away from the bottom.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld سجل جديد"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しいログ %lld 件"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld новых записей"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 条新日志"
           }
         }
       }
@@ -959,6 +641,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "活动中"
+          }
+        }
+      }
+    },
+    "Active connections" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اتصالات نشطة"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アクティブな接続"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Активные соединения"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "活跃连接"
           }
         }
       }
@@ -1385,6 +1096,35 @@
         }
       }
     },
+    "All log levels are toggled off." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم إيقاف جميع مستويات السجل."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべてのログレベルがオフです。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Все уровни журналов отключены."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有日志级别均已关闭。"
+          }
+        }
+      }
+    },
     "Allow Script Notifications" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1439,6 +1179,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在设置中开启自动更新后，此配置也会自动更新。更新会替换已保存的 YAML。"
+          }
+        }
+      }
+    },
+    "Allowed Network Hosts" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المضيفات المسموح بالاتصال بها"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "許可するネットワークホスト"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Разрешённые сетевые узлы"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许联网的主机"
           }
         }
       }
@@ -2018,6 +1787,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "二进制正文"
+          }
+        }
+      }
+    },
+    "Binary Request JavaScript" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "JavaScript ثنائي للطلب"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "JavaScript でバイナリリクエストを変更"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Изменение двоичного запроса с помощью JavaScript"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 JavaScript 修改二进制请求"
           }
         }
       }
@@ -3037,6 +2835,35 @@
         }
       }
     },
+    "Combines proxies, proxy groups, proxy providers, MITM settings and routing rules from the selected profiles into a new local profile. Entries with duplicate names keep the first occurrence; MITM interception stays enabled if any selected profile enables it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يجمع الوكلاء ومجموعات الوكيل ومزوّدي الوكيل وإعدادات MITM وقواعد التوجيه من البروفايلات المحددة في بروفايل محلي جديد. تحتفظ الإدخالات المكررة بالظهور الأول؛ ويبقى اعتراض MITM مفعّلًا إذا مكّنه أي بروفايل من البروفايلات المحددة."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選択した設定のノード、プロキシグループ、プロキシプロバイダー、MITM 設定、ルーティングルールを新しいローカル設定にマージします。同名の項目は先に見つかったものを残し、選択した設定のいずれかで MITM が有効な場合、マージ結果でも有効なままになります。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Объединяет прокси, группы прокси, провайдеры прокси, настройки MITM и правила маршрутизации выбранных профилей в новый локальный профиль. При совпадении имён сохраняется первое вхождение; перехват MITM остаётся включённым, если его включён хотя бы один из выбранных профилей."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将所选配置的节点、代理分组、代理提供者、MITM 设置与分流规则合并为一个新的本地配置。同名条目保留先出现者；任一所选配置启用 MITM 拦截时，合并结果保持启用。"
+          }
+        }
+      }
+    },
     "Commit" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3469,64 +3296,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "连接参数"
-          }
-        }
-      }
-    },
-    "Active connections" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "اتصالات نشطة"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "アクティブな接続"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Активные соединения"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "活跃连接"
-          }
-        }
-      }
-    },
-    "Virtual IPv4 address" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "عنوان IPv4 افتراضي"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "仮想 IPv4 アドレス"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Виртуальный IPv4-адрес"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "虚拟 IPv4 地址"
           }
         }
       }
@@ -4087,35 +3856,6 @@
         }
       }
     },
-    "Data & Storage" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "البيانات والتخزين"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "データとストレージ"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Данные и хранилище"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "数据与存储"
-          }
-        }
-      }
-    },
     "Dashboard" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4141,6 +3881,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "仪表盘"
+          }
+        }
+      }
+    },
+    "Data & Storage" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "البيانات والتخزين"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "データとストレージ"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Данные и хранилище"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "数据与存储"
           }
         }
       }
@@ -4431,151 +4200,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "停用 Web 控制器"
-          }
-        }
-      }
-    },
-    "LocalDevVPN Loopback" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "LocalDevVPN Loopback"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "LocalDevVPN ループバック"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Петлевой адрес LocalDevVPN"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "LocalDevVPN 回环"
-          }
-        }
-      }
-    },
-    "Hide VPN Icon" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "إخفاء أيقونة VPN"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "VPN アイコンを非表示"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Скрыть значок VPN"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "隐藏 VPN 图标"
-          }
-        }
-      }
-    },
-    "Routes 10.7.0.1 to this device for local development tools such as SideStore. Leave this off if your network uses that address. Reconnect the VPN for changes to take effect." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يوجّه 10.7.0.1 إلى هذا الجهاز لأدوات التطوير المحلية مثل SideStore. اتركه معطلًا إذا كانت شبكتك تستخدم هذا العنوان. أعد الاتصال بـ VPN لتسري التغييرات."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SideStore などのローカル開発ツール向けに 10.7.0.1 をこのデバイスへルーティングします。ネットワークでこのアドレスを使用している場合はオフのままにしてください。変更を反映するには VPN を再接続してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Маршрутизирует 10.7.0.1 на это устройство для локальных инструментов разработки, например SideStore. Оставьте выключенным, если ваша сеть использует этот адрес. Чтобы применить изменение, переподключите VPN."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "将 10.7.0.1 路由到本机，供 SideStore 等本地开发工具使用。如果你的网络使用此地址，请保持关闭。重新连接 VPN 后生效。"
-          }
-        }
-      }
-    },
-    "Status Bar" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "شريط الحالة"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ステータスバー"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Строка состояния"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "状态栏"
-          }
-        }
-      }
-    },
-    "Hides the status bar VPN badge by excluding 0.0.0.0/31 and ::/127 from the tunnel; proxying is unaffected. The badge may reappear after an iOS update. Applies after reconnecting." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يخفي شارة VPN في شريط الحالة باستثناء 0.0.0.0/31 و::/127 من النفق؛ لا يتأثر التوكيل. قد تعود الشارة الظهور بعد تحديث iOS. يسري بعد إعادة الاتصال."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "0.0.0.0/31 と ::/127 をトンネルから除外してステータスバーの VPN バッジを非表示にします。プロキシ転送には影響しません。iOS のアップデート後にバッジが再表示される場合があります。VPN を再接続した後に反映されます。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Скрывает значок VPN в строке состояния, исключая 0.0.0.0/31 и ::/127 из туннеля; проксирование не затрагивается. После обновления iOS значок может вернуться. Применяется после переподключения VPN."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "把 0.0.0.0/31 与 ::/127 排除在隧道路由之外，隐藏状态栏的 VPN 徽标；代理转发不受影响。iOS 更新后徽标可能重新出现。重新连接 VPN 后生效。"
           }
         }
       }
@@ -5161,6 +4785,35 @@
         }
       }
     },
+    "Edit Remote Profile?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تحرير البروفايل البعيد؟"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リモートプロファイルを編集しますか？"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Редактировать удалённый профиль?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑远程配置？"
+          }
+        }
+      }
+    },
     "Edit this profile’s rules in the YAML editor." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5203,35 +4856,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已编辑"
-          }
-        }
-      }
-    },
-    "Edit Remote Profile?" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تحرير البروفايل البعيد؟"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "リモートプロファイルを編集しますか？"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Редактировать удалённый профиль?"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "编辑远程配置？"
           }
         }
       }
@@ -6146,6 +5770,36 @@
         }
       }
     },
+    "Hidden" : {
+      "comment" : "Accessibility value of a disabled log-level filter chip.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مخفي"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "非表示"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скрыт"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已隐藏"
+          }
+        }
+      }
+    },
     "Hide unavailable nodes" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -6200,6 +5854,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "隐藏值"
+          }
+        }
+      }
+    },
+    "Hide VPN Icon" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إخفاء أيقونة VPN"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VPN アイコンを非表示"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скрыть значок VPN"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏 VPN 图标"
+          }
+        }
+      }
+    },
+    "Hides the status bar VPN badge by excluding 0.0.0.0/31 and ::/127 from the tunnel; proxying is unaffected. The badge may reappear after an iOS update. Applies after reconnecting." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يخفي شارة VPN في شريط الحالة باستثناء 0.0.0.0/31 و::/127 من النفق؛ لا يتأثر التوكيل. قد تعود الشارة الظهور بعد تحديث iOS. يسري بعد إعادة الاتصال."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "0.0.0.0/31 と ::/127 をトンネルから除外してステータスバーの VPN バッジを非表示にします。プロキシ転送には影響しません。iOS のアップデート後にバッジが再表示される場合があります。VPN を再接続した後に反映されます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скрывает значок VPN в строке состояния, исключая 0.0.0.0/31 и ::/127 из туннеля; проксирование не затрагивается. После обновления iOS значок может вернуться. Применяется после переподключения VPN."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把 0.0.0.0/31 与 ::/127 排除在隧道路由之外，隐藏状态栏的 VPN 徽标；代理转发不受影响。iOS 更新后徽标可能重新出现。重新连接 VPN 后生效。"
           }
         }
       }
@@ -7248,6 +6960,64 @@
         }
       }
     },
+    "Launch at Login" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "البدء عند تسجيل الدخول"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ログイン時に起動"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запуск при входе в систему"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录时启动"
+          }
+        }
+      }
+    },
+    "Launch at Login registers ProxyCat with the system so it starts when you log in to your Mac. The registration lives in this Mac's login items database and is not synced by iCloud Backup." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يشغّل «البدء عند تسجيل الدخول» ProxyCat تلقائيًا بعد تسجيل الدخول إلى Mac عبر عنصر دخول نظامي. يبقى التسجيل في قاعدة عناصر الدخول على هذا الجهاز ولا يتزامن مع نسخة iCloud الاحتياطية."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「ログイン時に起動」をオンにすると、システム「ログインアイテム」経由で Mac へのログイン後に ProxyCat が起動します。登録はこの Mac のログインアイテムデータベースに保存され、iCloud バックアップでは同期されません。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Запуск при входе» регистрирует ProxyCat в системе, чтобы он запускался после входа в Mac. Запись хранится в базе элементов входа этого Mac и не синхронизируется с резервной копией iCloud."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「登录时启动」通过系统登录项让 ProxyCat 在登录 Mac 后自动启动。注册信息保存在本机的登录项数据库中，不随 iCloud 备份同步。"
+          }
+        }
+      }
+    },
     "Leave empty to match each header line." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7336,6 +7106,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "留空则匹配整个头部或正文。"
+          }
+        }
+      }
+    },
+    "Levels hidden" : {
+      "comment" : "Empty-state title when every log-level chip is toggled off.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المستويات مخفية"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "レベルが非表示です"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Уровни скрыты"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "级别已隐藏"
           }
         }
       }
@@ -7458,6 +7258,35 @@
         }
       }
     },
+    "LocalDevVPN Loopback" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LocalDevVPN Loopback"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LocalDevVPN ループバック"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Петлевой адрес LocalDevVPN"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LocalDevVPN 回环"
+          }
+        }
+      }
+    },
     "Logs" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7574,6 +7403,35 @@
         }
       }
     },
+    "macOS is waiting for approval. Open System Settings → General → Login Items and turn ProxyCat on." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ينتظر macOS الموافقة. افتح «إعدادات النظام → عام → عناصر الدخول» وفعّل ProxyCat."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS が承認を待っています。「システム設定 → 一般 → ログインアイテム」を開いて ProxyCat をオンにしてください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS ожидает подтверждения. Откройте «Системные настройки → Основные → Элементы входа» и включите ProxyCat."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 正在等待批准。请打开「系统设置 → 通用 → 登录项」并开启 ProxyCat。"
+          }
+        }
+      }
+    },
     "Manage Nodes" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7657,6 +7515,122 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "内存"
+          }
+        }
+      }
+    },
+    "Merge" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "دمج"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "マージ"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Объединить"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "合并"
+          }
+        }
+      }
+    },
+    "Merge Profiles" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "دمج البروفايلات"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定をマージ"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Объединить профили"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "合并配置"
+          }
+        }
+      }
+    },
+    "Merged" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم الدمج"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "マージ設定"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Объединённый профиль"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "合并配置"
+          }
+        }
+      }
+    },
+    "Merging produced an empty configuration." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أنتج الدمج تكوينًا فارغًا."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "マージ結果が空の設定になりました。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Слияние дало пустую конфигурацию."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "合并结果为空配置。"
           }
         }
       }
@@ -7745,6 +7719,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在 GitHub 查看 mihomo"
+          }
+        }
+      }
+    },
+    "Minimum Recording Level" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الحد الأدنى لمستوى التسجيل"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "記録する最低ログレベル"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Минимальный уровень записи"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最低记录级别"
           }
         }
       }
@@ -7977,35 +7980,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "MITM 端口 %@ 无效。"
-          }
-        }
-      }
-    },
-    "Minimum Recording Level" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "الحد الأدنى لمستوى التسجيل"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "記録する最低ログレベル"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Минимальный уровень записи"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最低记录级别"
           }
         }
       }
@@ -9334,6 +9308,35 @@
         }
       }
     },
+    "One host per line" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مضيف واحد في كل سطر"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 行に 1 つのホスト"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Один узел на строку"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每行一个主机名"
+          }
+        }
+      }
+    },
     "Only use the web editor on a trusted local network. It uses unencrypted HTTP; keep the access token private." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10116,6 +10119,35 @@
         }
       }
     },
+    "Profile name cannot be empty." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اسم البروفايل لا يمكن أن يكون فارغًا."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定名を空にすることはできません。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Название профиля не может быть пустым."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配置名称不能为空。"
+          }
+        }
+      }
+    },
     "Profiles" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10292,6 +10324,9 @@
           }
         }
       }
+    },
+    "ProxyCat" : {
+
     },
     "ProxyCat on GitHub" : {
       "extractionState" : "manual",
@@ -11624,6 +11659,35 @@
         }
       }
     },
+    "Routes 10.7.0.1 to this device for local development tools such as SideStore. Leave this off if your network uses that address. Reconnect the VPN for changes to take effect." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يوجّه 10.7.0.1 إلى هذا الجهاز لأدوات التطوير المحلية مثل SideStore. اتركه معطلًا إذا كانت شبكتك تستخدم هذا العنوان. أعد الاتصال بـ VPN لتسري التغييرات."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SideStore などのローカル開発ツール向けに 10.7.0.1 をこのデバイスへルーティングします。ネットワークでこのアドレスを使用している場合はオフのままにしてください。変更を反映するには VPN を再接続してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Маршрутизирует 10.7.0.1 на это устройство для локальных инструментов разработки, например SideStore. Оставьте выключенным, если ваша сеть использует этот адрес. Чтобы применить изменение, переподключите VPN."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将 10.7.0.1 路由到本机，供 SideStore 等本地开发工具使用。如果你的网络使用此地址，请保持关闭。重新连接 VPN 后生效。"
+          }
+        }
+      }
+    },
     "Routing" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -12277,6 +12341,93 @@
         }
       }
     },
+    "Select" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تحديد"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選択"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выбрать"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择"
+          }
+        }
+      }
+    },
+    "Select at least two profiles to merge." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حدد بروفايلين على الأقل للدمج."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "マージするには少なくとも 2 つの設定を選択してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выберите для слияния не менее двух профилей."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请至少选择两个配置进行合并。"
+          }
+        }
+      }
+    },
+    "Selected Profiles" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "البروفايلات المحددة"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選択した設定"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выбранные профили"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已选配置"
+          }
+        }
+      }
+    },
     "Server" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -12481,6 +12632,35 @@
         }
       }
     },
+    "Share failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "فشل المشاركة"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共有に失敗しました"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось поделиться"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分享失败"
+          }
+        }
+      }
+    },
     "Share File" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -12506,6 +12686,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "分享文件"
+          }
+        }
+      }
+    },
+    "Show all" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إظهار الكل"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべて表示"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показать все"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示全部"
           }
         }
       }
@@ -12592,6 +12801,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "显示值"
+          }
+        }
+      }
+    },
+    "Shown" : {
+      "comment" : "Accessibility value of an enabled log-level filter chip.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مُظهر"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "表示中"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показывается"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示中"
           }
         }
       }
@@ -12942,6 +13181,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "状态"
+          }
+        }
+      }
+    },
+    "Status Bar" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "شريط الحالة"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ステータスバー"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Строка состояния"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "状态栏"
           }
         }
       }
@@ -15032,6 +15300,35 @@
         }
       }
     },
+    "Virtual IPv4 address" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عنوان IPv4 افتراضي"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仮想 IPv4 アドレス"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Виртуальный IPv4-адрес"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "虚拟 IPv4 地址"
+          }
+        }
+      }
+    },
     "VPN configuration not loaded" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -15463,213 +15760,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "可以添加以下规则让推送服务也走代理："
-          }
-        }
-      }
-    },
-    "%lld new logs" : {
-      "comment" : "Jump-to-latest badge on the live log list. %lld is the number of entries that arrived after the user scrolled away from the bottom.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld سجل جديد"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "新しいログ %lld 件"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld новых записей"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 条新日志"
-          }
-        }
-      }
-    },
-    "Levels hidden" : {
-      "comment" : "Empty-state title when every log-level chip is toggled off.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "المستويات مخفية"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "レベルが非表示です"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Уровни скрыты"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "级别已隐藏"
-          }
-        }
-      }
-    },
-    "All log levels are toggled off." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تم إيقاف جميع مستويات السجل."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "すべてのログレベルがオフです。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Все уровни журналов отключены."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "所有日志级别均已关闭。"
-          }
-        }
-      }
-    },
-    "Show all" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "إظهار الكل"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "すべて表示"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Показать все"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "显示全部"
-          }
-        }
-      }
-    },
-    "Shown" : {
-      "comment" : "Accessibility value of an enabled log-level filter chip.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "مُظهر"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "表示中"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Показывается"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "显示中"
-          }
-        }
-      }
-    },
-    "Hidden" : {
-      "comment" : "Accessibility value of a disabled log-level filter chip.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "مخفي"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "非表示"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Скрыт"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已隐藏"
-          }
-        }
-      }
-    },
-    "Share failed" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "فشل المشاركة"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "共有に失敗しました"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Не удалось поделиться"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "分享失败"
           }
         }
       }

@@ -3,11 +3,15 @@ import SwiftUI
 
 public struct SettingsView: View {
     @Environment(\.self) private var colorEnvironment
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(RuntimeSettings.self) private var settings
     @Environment(HostSettingsStore.self) private var hostSettings
     @AppStorage(ProfileTip.visibilityKey) private var showProfileTips = true
     @AppStorage(ThemeColor.storageKey) private var themeColor = ThemeColor.system
     @AppStorage(DashboardLatencyView.visibilityKey) private var showWebsiteLatency = true
+    #if os(macOS)
+    @Environment(LoginItemController.self) private var loginItems
+    #endif
 
     public init() {}
 
@@ -48,10 +52,26 @@ public struct SettingsView: View {
                     )
                 }
                 .accessibilityIdentifier("settings.websiteLatencyTest")
+                #if os(macOS)
+                Toggle(isOn: launchAtLoginBinding) {
+                    settingsRowLabel(
+                        title: "Launch at Login",
+                        systemImage: "power",
+                        tint: .purple
+                    )
+                }
+                .accessibilityIdentifier("settings.launchAtLogin")
+                #endif
             } header: {
                 Text("General")
             } footer: {
                 Text("Auto Latency Test lets mihomo test node latency automatically at startup and on the intervals your profile configures. When off, only manual tests from the Proxies page run, and the choice applies immediately while connected. Website Latency Test shows or hides the latency card at the bottom of the dashboard, which periodically measures website latency. When off, the card is hidden and no measurements run.")
+                #if os(macOS)
+                Text("Launch at Login registers ProxyCat with the system so it starts when you log in to your Mac. The registration lives in this Mac's login items database and is not synced by iCloud Backup.")
+                if loginItems.state == .requiresApproval {
+                    Text("macOS is waiting for approval. Open System Settings → General → Login Items and turn ProxyCat on.")
+                }
+                #endif
             }
 
             Section("Appearance") {
@@ -238,7 +258,34 @@ public struct SettingsView: View {
         .proxyCatForm()
         .navigationTitle("Settings")
         .accessibilityIdentifier("screen.settings.root")
+        #if os(macOS)
+        .onAppear { loginItems.refresh() }
+        .onChange(of: scenePhase) { _, phase in
+            // The user can flip the login item in System Settings
+            // while the Settings window stays open; re-read the
+            // registration when the window regains focus.
+            guard phase == .active else { return }
+            loginItems.refresh()
+        }
+        .errorAlert(loginItemErrorBinding, title: "Launch at Login")
+        #endif
     }
+
+    #if os(macOS)
+    private var launchAtLoginBinding: Binding<Bool> {
+        Binding(
+            get: { loginItems.state != .disabled },
+            set: { loginItems.setEnabled($0) }
+        )
+    }
+
+    private var loginItemErrorBinding: Binding<String?> {
+        Binding(
+            get: { loginItems.lastError },
+            set: { if $0 == nil { loginItems.clearError() } }
+        )
+    }
+    #endif
 
     private var selectedColor: Binding<Color> {
         Binding {
