@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Privacy manifest for the ProxyCat app bundle.
+
+  ProxyCat stores no analytics, shows no ads, and runs no tracking
+  SDKs: nothing is collected and no domain is used for cross-app
+  tracking. The app itself and the libraries it ships read and write
+  per-device preferences through UserDefaults and inspect file
+  modification dates inside the app container (profile, log, and
+  backup files); the declarations below cover that usage so the
+  bundle validates against Apple's required-reason API rules.
+
+  Keep the reason codes in sync with the APIs actually used. Apple
+  documents the categories and codes at "Required reason APIs" in the
+  Xcode documentation.
+-->
+<plist version="1.0">
+<dict>
+	<key>NSPrivacyTrackingDomains</key>
+	<array/>
+	<key>NSPrivacyTracking</key>
+	<false/>
+	<key>NSPrivacyCollectedDataTypes</key>
+	<array/>
+	<key>NSPrivacyAccessedAPITypes</key>
+	<array>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>CA92.1</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>C617.1</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>
