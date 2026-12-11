@@ -45,3 +45,6 @@ __pycache__/
 
 # Log files
 dbg*.txt
+
+# Snapshot re-record marker, removed by tools/snapshots.sh
+Tests/SnapshotTests/.update-goldens

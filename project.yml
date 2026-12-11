@@ -275,3 +275,31 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]: "$(inherited) @executable_path/../Frameworks @loader_path/../Frameworks"
         PRODUCT_BUNDLE_IDENTIFIER: io.proxycat.LibraryTests
+
+  # Golden-image snapshot tests for the key localized components.
+  # iOS-only: the goldens record iPhone metrics; macOS layout can gain
+  # its own set later without touching these. Hosted inside the app: a
+  # hostless unit-test process reports Bundle.main as Xcode's xctest
+  # agent, which carries no string catalog, so localized views would
+  # render their English keys in every locale; the app bundle holds all
+  # five compiled catalogs.
+  SnapshotTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests/SnapshotTests
+        excludes:
+          - Goldens
+    dependencies:
+      - target: Pcat
+      - target: ApplicationLibrary
+      - target: Library
+    scheme:
+      testTargets:
+        - SnapshotTests
+    settings:
+      base:
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: io.proxycat.SnapshotTests
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/ProxyCat.app/ProxyCat"

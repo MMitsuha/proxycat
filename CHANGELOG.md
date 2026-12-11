@@ -60,6 +60,8 @@ ProxyCat 的所有重要变更都记录在本文件。格式参考 [Keep a Chang
 - 重拍 README 与文档站引用的界面截图，并同步正文说明：日志页的级别 chips、新增条数跳转与分享，iOS 回环开关在「设置 → 高级」中的位置，以及设置页按用途的新分组。模拟器环境无法建立 VPN 隧道，本轮截图呈现断连状态：代理、连接列表、连接详情与 MITM 日志详情四个画廊条目已从 README 与文档站移除，待可以补拍连接态截图时恢复；网页编辑器截图沿用现有图片，模拟器环境无法启动其服务。
 - 新增两个项目级 skill（`.claude/skills/`），均为自足的详细指南：`proxycat-usage` 覆盖应用使用（配置管理、订阅与合并、连接、节点与代理、日志、MITM、网页编辑器、平台集成及 App 覆盖的配置项），`proxycat-config` 覆盖 mihomo YAML 编写全参考（顶层字段、DNS、TUN、各协议 proxies、proxy-groups、providers、全部规则类型与 AND/OR/NOT、MITM 规则与 JavaScript、校验与常见坑），供 agent 回答本仓库的使用与配置问题时参考。`no-resolve` 的说明已按内核实际语义修正：供 IP-CIDR、GEOIP 等按目标 IP 匹配的规则避免为该规则触发 DNS 查询，不再是「域名规则在 redir-host 下常加」的写法，IP-CIDR 示例也补上了目标字段。
 - 为应用包与 Library / ApplicationLibrary 框架添加隐私清单（PrivacyInfo.xcprivacy）：声明实际用到的两类 Required Reason API——UserDefaults 偏好（CA92.1）与应用容器、App Group 容器、iCloud 容器内文件的时间戳和大小（C617.1）；无跟踪域名、不收集数据。清单随各自 bundle 打包，满足 App Store 提交校验。
+- 新增关键组件的黄金图片快照测试（SnapshotTests）：空状态、提示卡片、导航行与代理提供者卡片在五种语言（含阿拉伯语 RTL 布局）下离屏渲染，与提交的 PNG 对比，捕捉译文变长造成的截断、重叠与布局破坏。`tools/snapshots.sh` 按语言逐轮运行（应用的文案解析锁定在启动语言上，每轮只处理一种语言），`PROXYCAT_UPDATE_SNAPSHOTS=1` 重录。List/ScrollView 页面无法离屏渲染，其布局仍由按语言的 UI 测试守护。
+
 ### 修复
 
 - iOS 控制中心的 VPN 开关现在会在 App 首次读取连接状态、以及系统确认连接或断开时刷新，修复 VPN 扩展被系统终止后开关可能仍显示开启的问题。
