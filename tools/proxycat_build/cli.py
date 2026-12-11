@@ -24,6 +24,7 @@ Examples:
   python3 build.py project --team ABCDE12345
   python3 build.py sim
   python3 build.py build --team ABCDE12345
+  python3 build.py macos --install
   python3 build.py macos --team ABCDE12345
   python3 build.py doctor
 """
@@ -149,6 +150,9 @@ def _parser() -> argparse.ArgumentParser:
         "--adhoc", action="store_true", help="build an isolated preview of the desktop UI"
     )
     p.add_argument("--configuration", help="xcodebuild configuration")
+    p.add_argument(
+        "--install", action="store_true", help="build Release and install to /Applications/ProxyCat.app"
+    )
     p.add_argument("--run", action="store_true", help="open the built app")
 
     command("clean", "remove generated artifacts", lambda _: clean.clean())
@@ -211,12 +215,19 @@ def _build_simulator(args: argparse.Namespace) -> None:
 
 
 def _build_macos(args: argparse.Namespace) -> None:
+    configuration = args.configuration
+    if args.install:
+        if configuration and configuration != "Release":
+            raise BuildError("macos --install requires the Release configuration", exit_code=2)
+        configuration = "Release"
     if not mihomo.has_macos_slice():
         mihomo.initialize()
         mihomo.build()
     app = xcode.build_macos(
-        configuration=args.configuration, team=args.team, adhoc=args.adhoc
+        configuration=configuration, team=args.team, adhoc=args.adhoc
     )
+    if args.install:
+        app = xcode.install_macos_app(app)
     if args.run:
         xcode.open_macos_app(app)
 

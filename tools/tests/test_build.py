@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import io
 import plistlib
+import sys
 import tarfile
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from tools.proxycat_build import assets, mihomo, project, versions
+from tools.proxycat_build import assets, mihomo, project, versions, xcode
 from tools.proxycat_build.cli import _parser, main
 from tools.proxycat_build.config import BuildError
 
@@ -197,6 +198,37 @@ class ProjectGenerationTests(unittest.TestCase):
                 project_file.write_text("incomplete")
                 raise BuildError("generation failed")
             self.assertEqual(project_file.read_text(), "old")
+
+
+class MacOSInstallTests(unittest.TestCase):
+    def test_install_builds_release_and_runs_installed_copy(self) -> None:
+        product = Path("build/Release/ProxyCat.app")
+        installed = Path("/Applications/ProxyCat.app")
+        with (
+            patch.object(mihomo, "has_macos_slice", return_value=True),
+            patch.object(xcode, "build_macos", return_value=product) as build,
+            patch.object(xcode, "install_macos_app", return_value=installed) as install,
+            patch.object(xcode, "open_macos_app") as launch,
+        ):
+            self.assertEqual(main(["macos", "--install", "--run", "--team", "ABCDE12345"]), 0)
+        build.assert_called_once_with(configuration="Release", team="ABCDE12345", adhoc=False)
+        install.assert_called_once_with(product)
+        launch.assert_called_once_with(installed)
+
+    @unittest.skipUnless(sys.platform == "darwin", "requires macOS bundle copy and replacement")
+    def test_reinstall_replaces_entire_bundle(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "ProxyCat.app"
+            applications = Path(tmp) / "Applications"
+            source.mkdir()
+            applications.mkdir()
+            (source / "obsolete").touch()
+            installed = xcode.install_macos_app(source, applications)
+            self.assertTrue((installed / "obsolete").exists())
+            (source / "obsolete").unlink()
+            (source / "current").touch()
+            xcode.install_macos_app(source, applications)
+            self.assertEqual(list(installed.iterdir()), [installed / "current"])
 
 
 class CliParserTests(unittest.TestCase):

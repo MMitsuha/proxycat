@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import ctypes
+import errno
 import os
+import tempfile
 from pathlib import Path
 
 from .config import (
@@ -124,6 +127,29 @@ def build_macos(
     app = derived_data / "Build" / "Products" / configuration / "ProxyCat.app"
     print(f"==> {app}", flush=True)
     return app
+
+
+def install_macos_app(app: Path, applications: Path = Path("/Applications")) -> Path:
+    destination = applications / app.name
+    try:
+        with tempfile.TemporaryDirectory(dir=applications, prefix=".ProxyCat-") as temp:
+            staged = Path(temp) / app.name
+            run(["/usr/bin/ditto", app, staged])
+            try:
+                staged.rename(destination)
+            except OSError as error:
+                if error.errno not in (errno.EEXIST, errno.ENOTEMPTY):
+                    raise
+                # Swap complete bundles atomically. The old copy is now in temp.
+                rename_swap = 0x00000002  # RENAME_SWAP in Darwin's sys/stdio.h
+                renamex_np = ctypes.CDLL(None, use_errno=True).renamex_np
+                renamex_np.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
+                if renamex_np(os.fsencode(staged), os.fsencode(destination), rename_swap) != 0:
+                    raise OSError(os.strerror(ctypes.get_errno()))
+    except OSError as error:
+        raise BuildError(f"could not install {destination}: {error}") from error
+    print(f"==> Installed {destination}", flush=True)
+    return destination
 
 
 def open_macos_app(app: Path) -> None:
