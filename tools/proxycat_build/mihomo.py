@@ -28,6 +28,7 @@ BUILD_TARGETS = {
     "all": "ios,iossimulator,macos",
     "device": "ios",
     "sim": "iossimulator",
+    "mac": "macos",
 }
 
 _GARBLE_SHIM = """#!/usr/bin/env python3

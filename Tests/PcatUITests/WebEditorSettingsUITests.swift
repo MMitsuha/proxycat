@@ -12,8 +12,13 @@ final class WebEditorSettingsUITests: XCTestCase {
         XCTAssertTrue(settingsTab.waitForExistence(timeout: 20))
         settingsTab.tap()
 
+        // The Web UI section sits below the fold, and Form rows only
+        // materialize once they are close to the viewport. Later settings
+        // additions pushed the row out of the first screen, so scroll
+        // until it exists instead of assuming it is on screen.
         let webEditorRow = app.buttons["settings.webEditor"]
-        XCTAssertTrue(webEditorRow.waitForExistence(timeout: 10))
+        scrollUntilExists(webEditorRow, in: app)
+        XCTAssertTrue(webEditorRow.waitForExistence(timeout: 5))
         webEditorRow.tap()
 
         // Wait for the screen to mount instead of relying on a fixed sleep;
@@ -69,5 +74,21 @@ final class WebEditorSettingsUITests: XCTestCase {
         )
         wait(for: [updatedURL], timeout: 10)
         XCTAssertFalse(app.buttons["保存"].exists)
+    }
+
+    /// Swipes the settings list upward until `element` materializes. Form
+    /// rows below the fold do not exist in the hierarchy until scrolled
+    /// into view, and iOS 26 does not expose the settings Form as a
+    /// queryable scroll container, so the gesture is driven from window
+    /// coordinates instead of a table/scrollview element.
+    private func scrollUntilExists(_ element: XCUIElement, in app: XCUIApplication) {
+        let window = app.windows.firstMatch
+        for _ in 0..<12 {
+            if element.waitForExistence(timeout: 1) { return }
+            guard window.exists else { return }
+            let from = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72))
+            let to = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.28))
+            from.press(forDuration: 0.15, thenDragTo: to)
+        }
     }
 }

@@ -79,3 +79,102 @@ jobs:
           xcodebuild test -project ProxyCat.xcodeproj -scheme Library
           -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=latest'
           -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO
+
+  swift-macos:
+    name: Swift tests (macOS)
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # Project build numbers come from the commit count.
+          persist-credentials: false
+          submodules: recursive
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.10'
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: libmihomo/go.mod
+          cache-dependency-path: libmihomo/go.sum
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Install gomobile and gobind
+        working-directory: libmihomo
+        run: |
+          mobile_version=$(go list -m -f '{{.Version}}' golang.org/x/mobile)
+          go install "golang.org/x/mobile/cmd/gomobile@$mobile_version" "golang.org/x/mobile/cmd/gobind@$mobile_version"
+      - name: Fetch bundled assets
+        run: python3 build.py assets
+      - name: Build Libmihomo and generate Xcode project
+        run: |
+          python3 build.py libmihomo --target mac
+          python3 build.py project
+      - name: Build the macOS app and tunnel extension
+        run: >-
+          xcodebuild build -project ProxyCat.xcodeproj -scheme Pcat
+          -destination 'generic/platform=macOS'
+          -derivedDataPath build/ci-macos
+          -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO
+      - name: Test Library on macOS
+        run: >-
+          xcodebuild test -project ProxyCat.xcodeproj -scheme Library
+          -destination 'platform=macOS'
+          -derivedDataPath build/ci-macos
+          -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO
+      # The UI-test runner is a standalone .app; on Apple Silicon macOS an
+      # unsigned executable is killed before it can connect, so sign the
+      # preview build ad hoc the same way `build.py macos --adhoc` does.
+      - name: Run UI tests on macOS
+        run: >-
+          xcodebuild test -project ProxyCat.xcodeproj -scheme Pcat
+          -destination 'platform=macOS'
+          -only-testing:PcatUITests
+          -derivedDataPath build/ci-macos
+          -parallel-testing-enabled NO
+          CODE_SIGN_IDENTITY=- CODE_SIGN_ENTITLEMENTS=
+          PROXYCAT_MAC_BUNDLE_ID_SUFFIX=.Preview PROXYCAT_VPN_ENABLED=NO
+
+  swift-ui-tests:
+    name: UI tests (iOS Simulator)
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # Project build numbers come from the commit count.
+          persist-credentials: false
+          submodules: recursive
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.10'
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: libmihomo/go.mod
+          cache-dependency-path: libmihomo/go.sum
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Install gomobile and gobind
+        working-directory: libmihomo
+        run: |
+          mobile_version=$(go list -m -f '{{.Version}}' golang.org/x/mobile)
+          go install "golang.org/x/mobile/cmd/gomobile@$mobile_version" "golang.org/x/mobile/cmd/gobind@$mobile_version"
+      - name: Fetch bundled assets
+        run: python3 build.py assets
+      - name: Build Libmihomo and generate Xcode project
+        run: |
+          python3 build.py libmihomo --target sim
+          python3 build.py project
+      - name: Run PcatUITests on iPhone simulator
+        run: >-
+          xcodebuild test -project ProxyCat.xcodeproj -scheme Pcat
+          -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=latest'
+          -only-testing:PcatUITests
+          -derivedDataPath build/ci-ui
+          -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO
+      # One xcodebuild run per language; the suite skips every locale that
+      # does not match the simulator language set for that run.
+      - name: Run golden-image snapshots per language
+        run: tools/snapshots.sh
+        env:
+          PROXYCAT_SNAPSHOT_DERIVED_DATA: build/ci-ui

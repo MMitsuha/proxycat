@@ -53,7 +53,7 @@ ProxyCat 的所有重要变更都记录在本文件。格式参考 [Keep a Chang
 - 设置页按用途重新分组并补齐段落标题：自动连接与「显示配置提示」归入新的「通用」段；网页编辑器与「停用 Web 控制器」合并为「Web UI」段；iCloud 备份、存储、日志保留策略和统计（iOS）归入「数据与存储」段；MITM 证书、脚本任务与高级诊断放入「高级」段。各设置项本身与默认取值不变。
 - 仪表盘延迟卡片为最宽结果预留宽度，让数值与历史圆点对齐，并收紧卡片间距；横向放不下时改为两列网格。
 - 补充仓库协作约定（AGENTS.md）：修改 README 后重拍截图、每次提交更新「未发布」、打 tag 时归档版本。
-- 通过 GitHub Actions 在推送到 `main` 或更新面向 `main` 的拉取请求时，自动运行 Go、Python 构建脚本和 iOS 模拟器上的 Swift 单元测试。
+- 通过 GitHub Actions 在推送到 `main` 或更新面向 `main` 的拉取请求时，自动运行 Go、Python 构建脚本和 iOS 模拟器上的 Swift 单元测试；新增「Swift tests (macOS)」与「UI tests (iOS Simulator)」两个 job，覆盖 macOS 应用与隧道扩展构建、macOS 上的 Library 单元测试与 UI 测试、iPhone 模拟器上的 PcatUITests 以及按语言的黄金图片快照测试；构建脚本新增 `libmihomo --target mac` 单平台构建。同时修复 WebEditorSettingsUITests：设置页后续追加的行把「网页配置」行挤出首屏后，惰性列表不再生成该行，测试改为滚动至该行出现。
 - 生成的 Xcode 工程采用推荐构建设置，启用链接时移除未使用的代码、框架模块检查和资源符号生成，并在 macOS 自动签名时注册宿主与 VPN 扩展的共享 App Group。
 - 清理 libmihomo 的 Go 模块依赖：`metacubex/http` 已不再被直接引用，改为间接依赖，依赖列表与实际导入保持一致，运行行为不变。
 - 日志行的级别标记改为统一的彩色徽章样式，与 MITM 日志、已保存日志页保持一致。
