@@ -48,7 +48,7 @@ ProxyCat 直接使用 mihomo 的配置格式，常见的订阅链接、规则集
 - **网页配置**：在同一局域网内用电脑浏览器编辑 YAML，令牌保护，保存即校验。
 - **自动化与统计**：按 Wi-Fi、蜂窝网络或默认动作自动连接，7 / 14 / 30 天流量统计，iCloud 备份。
 - **多语言**：English、简体中文、日本語、Русский、العربية。
-- **系统集成**：iOS 18+ 控制中心 VPN 开关；iOS 还可在「设置 → 高级」可选启用通过 `10.7.0.1` 的 TCP 回环访问本机服务（默认关闭，VPN 重连后生效）；macOS 提供菜单栏控制与独立设置窗口。
+- **系统集成**：iOS 18+ 控制中心 VPN 开关；iOS 支持通过 YAML 配置 TCP 回环和隧道路由；macOS 提供菜单栏控制与独立设置窗口。
 
 ## 用法
 
@@ -66,6 +66,29 @@ ProxyCat 直接使用 mihomo 的配置格式，常见的订阅链接、规则集
 3. 粘贴 YAML 内容，或新建后在内置编辑器中编写。
 
 首次安装会自动创建一份「默认」配置，内容取自内置模板。配置即标准 mihomo YAML，可参考 [sample-profile.yaml](sample-profile.yaml)。
+
+### iOS 本机 TCP 回环（SideStore）
+
+**仅使用 SideStore** 时，在「配置」页点「＋ → 新建或粘贴 YAML」，用下面的完整配置替换编辑器内容，保存并选中它，再连接 VPN。iOS 只将 `10.7.0.1/32` 送入隧道，SideStore 可以通过这个地址访问本机配对服务。其他流量和 DNS 继续由系统处理。
+
+```yaml
+proxycat-ios-route-mode: profile
+tun:
+  route-address: [10.7.0.1/32]
+  loopback-address: [10.7.0.1]
+rules:
+  - MATCH,DIRECT
+```
+
+**同时使用日常代理和 SideStore** 时，把下面的顶层字段和回环地址合并到日常代理配置中。如果已有 `tun` 段，在其中补上 `loopback-address` 即可。
+
+```yaml
+proxycat-ios-route-mode: full
+tun:
+  loopback-address: [10.7.0.1]
+```
+
+`route-address` 选择进入隧道的 IPv4 或 IPv6 网段，`loopback-address` 选择回到本机的 TCP 目标。旧版已启用的回环设置会继续用于未指定模式的配置。要在某份配置中停用旧回环，显式设置 `full` 并移除对应的回环地址。更改路由或回环地址后需重新连接 VPN。
 
 ### 连接
 
@@ -100,17 +123,17 @@ iOS 和 macOS 启动 VPN 或由 App 重载当前配置时，会在内存中覆�
 | `external-controller-cors.allow-origins` | 保留 YAML 解析值 | 仅 `http://127.0.0.1:*`、`http://[::1]:*`、`http://localhost:*` |
 | `external-controller-cors.allow-private-network` | 保留 YAML 解析值 | `false` |
 
-**系统隧道与路由。** 扩展取得系统分配的 utun 文件描述符后，使用以下值接管隧道。系统安装 IPv4 和 IPv6 默认路由，并使用隧道内的 DNS 地址 `198.18.0.2` 和 `fd00:7f::2`。进入隧道后，`tun.dns-hijack` 仍按 YAML 匹配 DNS 请求，`rules` 仍决定连接的出口。
+**系统隧道与路由。** 扩展取得系统分配的 utun 文件描述符后，使用以下值接管隧道。全隧道模式下，系统安装 IPv4 和 IPv6 默认路由，并使用隧道内的 DNS 地址 `198.18.0.2` 和 `fd00:7f::2`。进入隧道后，`tun.dns-hijack` 仍按 YAML 匹配 DNS 请求，`rules` 仍决定连接的出口。
 
 | 字段 | App 使用的值 |
 |---|---|
 | `tun.enable`、`tun.file-descriptor`、`tun.device` | 分别为 `true`、本次 VPN 会话的文件描述符、空字符串。 |
 | `tun.stack`、`tun.mtu` | 分别为 `gvisor`、`1500` 字节。 |
 | `tun.recvmsgx`、`tun.processors-per-channel` | 分别为 `false`、`1`。 |
-| `tun.inet4-address`、`tun.inet6-address` | 分别为 `198.18.0.1/16`、`fd00:7f::1/64`。IPv4 地址是内核运行时字段，当前 YAML 只接受 IPv6 隧道地址输入。 |
+| `tun.inet4-address`、`tun.inet6-address` | 全隧道使用 `198.18.0.1/16` 和 `fd00:7f::1/64`。iOS 的 `profile` 模式仅配置有路由的地址族，使用 `/32` 或 `/128`。IPv4 地址是内核运行时字段，当前 YAML 只接受 IPv6 隧道地址输入。 |
 | `tun.auto-route`、`tun.auto-detect-interface`、`tun.auto-redirect`、`tun.strict-route` | 均为 `false`。 |
 | 顶层 `interface-name`、`routing-mark` | 分别为空字符串、`0`。 |
-| `tun.route-address`、`tun.route-address-set`、`tun.route-exclude-address`、`tun.route-exclude-address-set` | 全部清空。 |
+| `tun.route-address`、`tun.route-address-set`、`tun.route-exclude-address`、`tun.route-exclude-address-set` | iOS 的 `profile` 模式使用 `tun.route-address` 安装系统路由，仅支持显式包含的 CIDR。随后清空内核的路由字段。 |
 | `tun.inet4-route-address`、`tun.inet6-route-address`、`tun.inet4-route-exclude-address`、`tun.inet6-route-exclude-address` | 全部清空。 |
 
 **导入和保存时的校验。** App 同样将 `geodata-loader: standard` 改作 `memconservative` 解析。校验期间临时使用 `profile.store-fake-ip: false`，让 fake-IP 地址池只占用内存。若 YAML 选择了 `fake-ip`，其参数仍须通过校验，连接时才切换到 `redir-host`。

@@ -130,16 +130,17 @@ import Testing
         #expect(snapshot.enableLocalDevVPNLoopback)
     }
 
-    @Test @MainActor func localDevVPNLoopbackChoicePersists() throws {
+    @Test @MainActor func restoredLegacyLoopbackRetainsPreviewScope() throws {
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent("runtime_settings.json").path
         let settings = RuntimeSettings(path: path)
 
-        settings.enableLocalDevVPNLoopback = true
-
-        #expect(settings.enableLocalDevVPNLoopback)
-        #expect(RuntimeSettings.loadSnapshot(at: path).enableLocalDevVPNLoopback)
+        var old = settings.snapshot
+        old.enableLocalDevVPNLoopback = true
+        old.loopbackOnlyMode = true
+        try settings.replace(with: old)
+        #expect(RuntimeSettings(path: path).snapshot == old)
     }
 }
 

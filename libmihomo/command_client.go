@@ -333,6 +333,9 @@ func (c *CommandClient) Reload() error {
 		if status.Code(err) == codes.ResourceExhausted && len(trailer.Get(reloadMemoryTrailer)) > 0 {
 			return errReloadMemory
 		}
+		if status.Code(err) == codes.FailedPrecondition && grpcMessage(err) == errRoutesNeedReconnect.Error() {
+			return errRoutesNeedReconnect
+		}
 		return fmt.Errorf("%s", grpcMessage(err))
 	}
 	return nil
@@ -357,6 +360,9 @@ func (c *CommandClient) RefreshLogLevel() error {
 func IsReloadMemoryError(err error) bool {
 	return errors.Is(err, errReloadMemory)
 }
+
+// IsRouteReconnectError identifies a routing change the current session cannot hot-reload.
+func IsRouteReconnectError(err error) bool { return errors.Is(err, errRoutesNeedReconnect) }
 
 // ControllerRequest forwards one native-controller HTTP request through
 // the command server. `path` is an absolute, already-escaped request

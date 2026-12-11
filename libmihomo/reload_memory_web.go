@@ -64,11 +64,18 @@ func reloadFromController(body io.Reader, contentLength int64, force bool) (int,
 			}
 			yaml = data
 		}
-		raw, err := config.UnmarshalRawConfig(yaml)
+		profile, err := decodeMobileProfile(yaml)
 		if err != nil {
 			return nil, err
 		}
-		return parseReloadCandidate(raw, len(yaml))
+		settings := loadSettings()
+		if err := profile.checkSessionRoutes(settings); err != nil {
+			return nil, err
+		}
+		if runningSession != nil {
+			return prepareDecodedConfig(profile.RawConfig, len(yaml), settings)
+		}
+		return parseReloadCandidate(profile.RawConfig, len(yaml))
 	}, func(cfg *config.Config) {
 		executor.ApplyConfig(cfg, force)
 	})

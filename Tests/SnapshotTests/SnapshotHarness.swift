@@ -13,11 +13,8 @@ import UniformTypeIdentifiers
 /// both `String(localized:bundle:.main)` and SwiftUI's
 /// `Text(LocalizedStringKey)` — is locked to the language the host
 /// process launched with; runtime `AppleLanguages` writes and
-/// `.environment(\.locale, …)` do not move it. The launch language
-/// comes from the app's own defaults domain, so snapshots run **once
-/// per language**: `tools/snapshots.sh` presets that domain and invokes
-/// `xcodebuild` per locale, and every test skips locales that do not
-/// match the launch language.
+/// `.environment(\.locale, …)` do not move it. `tools/snapshots.sh` launches
+/// a separate test process per language.
 ///
 /// Goldens live under `Tests/SnapshotTests/Goldens` and are committed
 /// like any other test fixture. Set `PROXYCAT_UPDATE_SNAPSHOTS=1` to
@@ -26,24 +23,13 @@ import UniformTypeIdentifiers
 /// rendering.
 @MainActor
 enum Snapshot {
-    /// Per-channel tolerance and the maximum fraction of differing pixels
-    /// a snapshot may show before it fails. The tolerance absorbs
-    /// anti-aliasing drift between closely related OS builds; anything
-    /// structural (truncation, overlap, reflow) moves far more pixels.
+    /// Ignore small channel variations and measure differences against visible
+    /// content in either image. White padding must not dilute a missing label.
     nonisolated static let channelTolerance = 8
     nonisolated static let maxDiffFraction = 0.01
 
     nonisolated static var isUpdating: Bool {
-        if ProcessInfo.processInfo.environment["PROXYCAT_UPDATE_SNAPSHOTS"] == "1" {
-            return true
-        }
-        // Simulator test processes do not inherit the calling shell's
-        // environment, so tools/snapshots.sh drops this marker file next
-        // to the sources instead.
-        let marker = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .appendingPathComponent(".update-goldens")
-        return FileManager.default.fileExists(atPath: marker.path)
+        ProcessInfo.processInfo.environment["PROXYCAT_UPDATE_SNAPSHOTS"] == "1"
     }
 
     /// The languages the app ships. Each snapshot run processes exactly
@@ -62,11 +48,6 @@ enum Snapshot {
         }
         return preferred
     }()
-
-    /// True when the current run should compare/record `locale`.
-    nonisolated static func isActive(locale: String) -> Bool {
-        locale == launchLanguage
-    }
 
     // MARK: - Rendering
 
@@ -110,40 +91,34 @@ enum Snapshot {
         }
         let left = rgbaBuffer(candidate)
         let right = rgbaBuffer(reference)
+        var contentPixels = 0
         var different = 0
         var index = 0
         while index < left.count {
+            var hasContent = false
             var differs = false
-            for channel in 0..<3
-            where abs(Int(left[index + channel]) - Int(right[index + channel])) > channelTolerance {
-                differs = true
-                break
+            for channel in 0..<3 {
+                let a = Int(left[index + channel])
+                let b = Int(right[index + channel])
+                if min(a, b) < 255 - channelTolerance { hasContent = true }
+                if abs(a - b) > channelTolerance { differs = true }
             }
+            if hasContent { contentPixels += 1 }
             if differs { different += 1 }
             index += 4
         }
-        let fraction = Double(different) / Double(candidate.width * candidate.height)
+        let fraction = Double(different) / Double(max(contentPixels, 1))
         return Comparison(passed: fraction <= maxDiffFraction, diffFraction: fraction, sizeMismatch: false)
     }
 
     /// Flattens onto white and returns raw RGBA bytes so the comparison is
     /// independent of how the renderer blended transparency.
     nonisolated private static func rgbaBuffer(_ image: CGImage) -> [UInt8] {
-        var data = [UInt8](repeating: 0, count: image.width * image.height * 4)
-        let context = CGContext(
-            data: &data,
-            width: image.width,
-            height: image.height,
-            bitsPerComponent: 8,
-            bytesPerRow: image.width * 4,
-            space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        )!
-        let rectangle = CGRect(x: 0, y: 0, width: image.width, height: image.height)
-        context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
-        context.fill(rectangle)
-        context.draw(image, in: rectangle)
-        return data
+        let context = bitmapOnWhite(image)
+        return withExtendedLifetime(context) {
+            let bytes = UnsafeRawBufferPointer(start: context.data!, count: context.bytesPerRow * context.height)
+            return Array(bytes)
+        }
     }
 
     /// Writes `image` flattened onto white. Goldens stay opaque so they
@@ -158,7 +133,8 @@ enum Snapshot {
         ) else {
             throw SnapshotError.unwritable(url)
         }
-        CGImageDestinationAddImage(destination, flattenedOnWhite(image), nil)
+        guard let flattened = bitmapOnWhite(image).makeImage() else { throw SnapshotError.unwritable(url) }
+        CGImageDestinationAddImage(destination, flattened, nil)
         guard CGImageDestinationFinalize(destination) else {
             throw SnapshotError.unwritable(url)
         }
@@ -166,10 +142,9 @@ enum Snapshot {
 
     /// Flattens `image` onto an opaque white background so the PNG does not
     /// depend on how a viewer blends transparency.
-    nonisolated static func flattenedOnWhite(_ image: CGImage) -> CGImage {
-        var data = [UInt8](repeating: 255, count: image.width * image.height * 4)
+    nonisolated private static func bitmapOnWhite(_ image: CGImage) -> CGContext {
         let context = CGContext(
-            data: &data,
+            data: nil,
             width: image.width,
             height: image.height,
             bitsPerComponent: 8,
@@ -181,7 +156,7 @@ enum Snapshot {
         context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
         context.fill(rectangle)
         context.draw(image, in: rectangle)
-        return context.makeImage() ?? image
+        return context
     }
 
     static func loadPNG(_ url: URL) throws -> CGImage? {
@@ -203,10 +178,7 @@ enum Snapshot {
     // MARK: - Snapshot assertions
 
     /// Renders `content`, compares against the golden for `name`/`locale`,
-    /// and records a new golden when none exists or when updating. Locales
-    /// other than the launch language are skipped: this run cannot render
-    /// them (see the type documentation), and `tools/snapshots.sh` runs
-    /// one launch per locale.
+    /// and records a new golden when none exists or when updating.
     static func assertSnapshot<V: View>(
         named name: String,
         locale: String = "en",
@@ -214,7 +186,6 @@ enum Snapshot {
         file: StaticString = #filePath,
         @ViewBuilder content: () -> V
     ) throws {
-        guard isActive(locale: locale) else { return }
         let image = render(locale: locale, size: size, content: content)
         let golden = goldenURL(named: name, locale: locale, file: file)
         if isUpdating {
@@ -240,7 +211,7 @@ enum Snapshot {
             Issue.record(
                 """
                 Snapshot \(name) (\(locale)) is not deterministic: two identical renders \
-                differ by \(String(format: "%.2f", stability.diffFraction * 100))% of pixels.
+                differ by \(String(format: "%.2f", stability.diffFraction * 100))% of content pixels.
                 """
             )
             return
@@ -250,7 +221,7 @@ enum Snapshot {
             comparison.passed,
             """
             Snapshot \(name) (\(locale)) differs from the golden by \
-            \(String(format: "%.2f", comparison.diffFraction * 100))% of pixels\
+            \(String(format: "%.2f", comparison.diffFraction * 100))% of content pixels\
             \(comparison.sizeMismatch ? " (size mismatch)" : ""). \
             Review Tests/SnapshotTests/Goldens; re-record via tools/snapshots.sh with \
             PROXYCAT_UPDATE_SNAPSHOTS=1 if the change is intentional.

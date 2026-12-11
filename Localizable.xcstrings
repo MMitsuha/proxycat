@@ -1530,35 +1530,6 @@
         }
       }
     },
-    "Auto Latency Test lets mihomo test node latency automatically at startup and on the intervals your profile configures. When off, only manual tests from the Proxies page run, and the choice applies immediately while connected. Website Latency Test shows or hides the latency card at the bottom of the dashboard, which periodically measures website latency. When off, the card is hidden and no measurements run." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يتيح «اختبار زمن الاستجابة التلقائي» لـ mihomo قياس زمن استجابة العقد تلقائيًا عند البدء ووفق الفترات التي يضبطها البروفايل. عند التعطيل، تعمل قياسات يدوية فقط من صفحة «الوكلاء»، ويسري الاختيار فورًا أثناء الاتصال. يُظهر «اختبار زمن استجابة المواقع» بطاقة قياس زمن الاستجابة في أسفل لوحة التحكم أو يخفيها، وتقيس البطاقة زمن استجابة المواقع دوريًا. عند التعطيل، تُخفى البطاقة ولا تُجرى أي قياسات."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "「自動遅延テスト」は、mihomo によるノード遅延の自動テスト（起動時および設定された間隔）を許可します。オフにすると、「プロキシ」ページでの手動テストのみ実行され、接続中でもすぐに適用されます。「Webサイトの遅延テスト」は、ダッシュボード下部の遅延テストカードの表示または非表示を切り替えます。カードは定期的に Webサイトの遅延を測定します。オフにすると、カードは非表示になり、測定も実行されません。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "«Автопроверка задержки» позволяет mihomo автоматически проверять задержку узлов при запуске и с заданных в профиле интервалов. Когда выключено, выполняются только ручные тесты на странице «Прокси», и выбор применяется сразу во время соединения. «Проверка задержки сайтов» показывает или скрывает карточку проверки задержки внизу панели, которая периодически измеряет задержку сайтов. Когда выключено, карточка скрыта, а измерения не выполняются."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "「自动测速」允许 mihomo 在启动后及配置设定的间隔自动测试节点延迟。关闭后仅执行「代理」页的手动测速，已连接时切换立即生效。「网站延迟测试」显示或隐藏仪表盘底部的延迟测试卡片，卡片会定期测量网站延迟。关闭后卡片隐藏，不再发起测量。"
-          }
-        }
-      }
-    },
     "Automatic Updates" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7258,35 +7229,6 @@
         }
       }
     },
-    "LocalDevVPN Loopback" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "LocalDevVPN Loopback"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "LocalDevVPN ループバック"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Петлевой адрес LocalDevVPN"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "LocalDevVPN 回环"
-          }
-        }
-      }
-    },
     "Logs" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10941,6 +10883,35 @@
         }
       }
     },
+    "Reconnect the VPN to apply the new tunnel routes." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أعِد الاتصال بشبكة VPN لتطبيق مسارات النفق الجديدة."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しいトンネル経路を適用するには、VPN に再接続してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Переподключите VPN, чтобы применить новые маршруты туннеля."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请重新连接 VPN 以应用新的隧道路由。"
+          }
+        }
+      }
+    },
     "Removes the rule-provider cache, downloaded GeoIP / GeoSite databases, and the downloaded external UI. mihomo re-fetches them on next start. Bundled assets are preserved." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11655,35 +11626,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重写规则"
-          }
-        }
-      }
-    },
-    "Routes 10.7.0.1 to this device for local development tools such as SideStore. Leave this off if your network uses that address. Reconnect the VPN for changes to take effect." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يوجّه 10.7.0.1 إلى هذا الجهاز لأدوات التطوير المحلية مثل SideStore. اتركه معطلًا إذا كانت شبكتك تستخدم هذا العنوان. أعد الاتصال بـ VPN لتسري التغييرات."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SideStore などのローカル開発ツール向けに 10.7.0.1 をこのデバイスへルーティングします。ネットワークでこのアドレスを使用している場合はオフのままにしてください。変更を反映するには VPN を再接続してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Маршрутизирует 10.7.0.1 на это устройство для локальных инструментов разработки, например SideStore. Оставьте выключенным, если ваша сеть использует этот адрес. Чтобы применить изменение, переподключите VPN."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "将 10.7.0.1 路由到本机，供 SideStore 等本地开发工具使用。如果你的网络使用此地址，请保持关闭。重新连接 VPN 后生效。"
           }
         }
       }
@@ -12776,6 +12718,35 @@
         }
       }
     },
+    "Show the latency card on the dashboard and periodically test websites while it is visible." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اعرض بطاقة زمن الاستجابة على لوحة المعلومات واختبر مواقع الويب دوريًا أثناء ظهورها."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ダッシュボードに遅延カードを表示し、表示中はウェブサイトの応答時間を定期的に測定します。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показывать карточку задержки на панели управления и периодически проверять сайты, пока она видна."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在仪表盘显示延迟卡片，显示期间定期测量网站延迟。"
+          }
+        }
+      }
+    },
     "Show value" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13587,6 +13558,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "测试延迟"
+          }
+        }
+      }
+    },
+    "Test nodes at startup and at the interval set by the profile. Turn this off for manual testing in Proxies. Changes apply immediately." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اختبر العُقد عند بدء التشغيل وبالفاصل الزمني المحدد في ملف التعريف. أوقف هذا الخيار للاختبار يدويًا من صفحة الوكلاء. تسري التغييرات فورًا."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "起動時とプロファイルで指定した間隔でノードをテストします。オフにすると、「プロキシ」で手動テストできます。変更はすぐに反映されます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Проверять узлы при запуске и с интервалом из профиля. Отключите для ручной проверки в разделе «Прокси». Изменения применяются сразу."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启动时及配置指定的间隔自动测试节点延迟。关闭后可在「代理」页手动测速。更改立即生效。"
           }
         }
       }

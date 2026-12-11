@@ -62,7 +62,13 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
         // 1. Configure tunnel network settings *before* taking the fd. iOS
         //    materializes the utun device only after this completes.
-        try await configureNetworkSettings()
+        configureLibmihomoPaths()
+        #if os(iOS)
+        let plan = try LibmihomoBridge.prepareIOSNetworkPlan()
+        #else
+        let plan = TunnelNetworkPlan.full
+        #endif
+        try await configureNetworkSettings(plan)
 
         // 2. Acquire file descriptor for the packet flow. NEPacketTunnelFlow
         //    doesn't expose this publicly; we try several KVC paths used by
@@ -78,13 +84,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         // 3. Wire memory monitor *before* loading mihomo so we can already
         //    react if the bind itself spikes memory.
         startMemoryMonitor()
-
-        // 4. Tell the Go core where every shared file lives. After this
-        //    point Start / Reload re-read the active YAML and runtime
-        //    settings on their own — nothing flows through this
-        //    extension's options dictionary. Host commands (Reload,
-        //    ControllerRequest) ride the gRPC command service.
-        configureLibmihomoPaths()
 
         // 4a. Seed compile-time bundled geo databases and external UI
         //     into the working directory so mihomo finds them on first
@@ -263,53 +262,36 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     // MARK: - Network settings
 
-    private func configureNetworkSettings() async throws {
+    private func configureNetworkSettings(_ plan: TunnelNetworkPlan) async throws {
         let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "127.0.0.1")
 
-        let ipv4 = NEIPv4Settings(
-            addresses: [AppConfiguration.tunnelIPv4Address],
-            subnetMasks: [AppConfiguration.tunnelIPv4SubnetMask]
-        )
-        ipv4.includedRoutes = [.default()]
-        #if os(iOS)
-        // Runtime preferences are read straight from the App Group file;
-        // both switches below only take effect on the next session,
-        // because Network Extension routes are installed at startup.
-        let runtime = RuntimeSettings.loadSnapshot(at: FilePath.runtimeSettingsFilePath)
-        // This nonstandard address is an opt-in LocalDevVPN convention;
-        // do not capture it for users whose LAN or another VPN owns it.
-        if runtime.enableLocalDevVPNLoopback {
-            ipv4.includedRoutes?.insert(
-                NEIPv4Route(destinationAddress: "10.7.0.1", subnetMask: "255.255.255.255"),
-                at: 0
+        // Host masks in scoped mode avoid installing connected subnet routes.
+        if !plan.ipv4.isEmpty {
+            let ipv4 = NEIPv4Settings(
+                addresses: [AppConfiguration.tunnelIPv4Address],
+                subnetMasks: [plan.scoped ? "255.255.255.255" : AppConfiguration.tunnelIPv4SubnetMask]
             )
+            ipv4.includedRoutes = plan.ipv4.map { NEIPv4Route(destinationAddress: $0.address, subnetMask: $0.mask) }
+            if plan.hideBadge {
+                ipv4.excludedRoutes = [NEIPv4Route(destinationAddress: "0.0.0.0", subnetMask: "255.255.255.254")]
+            }
+            settings.ipv4Settings = ipv4
         }
-        // Excluding the two unspecified addresses makes iOS drop the
-        // status bar VPN badge while the tunnel keeps carrying traffic.
-        // The same narrow exclusion routes Shadowrocket and the sing-box
-        // for iOS client use (v2ex t/787190, SagerNet/sing-box#1216);
-        // 0.0.0.0/31 and ::/127 each cover only two addresses no real
-        // service listens on, so nothing else changes.
-        if runtime.hideVPNIcon {
-            ipv4.excludedRoutes = [
-                NEIPv4Route(destinationAddress: "0.0.0.0", subnetMask: "255.255.255.254")
-            ]
+        if !plan.ipv6.isEmpty {
+            let ipv6 = NEIPv6Settings(addresses: ["fd00:7f::1"], networkPrefixLengths: [plan.scoped ? 128 : 64])
+            ipv6.includedRoutes = plan.ipv6.map {
+                NEIPv6Route(destinationAddress: $0.address, networkPrefixLength: NSNumber(value: $0.bits))
+            }
+            if plan.hideBadge {
+                ipv6.excludedRoutes = [NEIPv6Route(destinationAddress: "::", networkPrefixLength: 127)]
+            }
+            settings.ipv6Settings = ipv6
         }
-        #endif
-        settings.ipv4Settings = ipv4
-
-        let ipv6 = NEIPv6Settings(addresses: ["fd00:7f::1"], networkPrefixLengths: [64])
-        ipv6.includedRoutes = [NEIPv6Route.default()]
-        #if os(iOS)
-        if runtime.hideVPNIcon {
-            ipv6.excludedRoutes = [NEIPv6Route(destinationAddress: "::", networkPrefixLength: 127)]
+        if !plan.scoped {
+            let dns = NEDNSSettings(servers: ["198.18.0.2", "fd00:7f::2"])
+            dns.matchDomains = [""]
+            settings.dnsSettings = dns
         }
-        #endif
-        settings.ipv6Settings = ipv6
-
-        let dns = NEDNSSettings(servers: ["198.18.0.2", "fd00:7f::2"])
-        dns.matchDomains = [""]
-        settings.dnsSettings = dns
         settings.mtu = NSNumber(value: LibmihomoBridge.tunnelMTU)
 
         try await setTunnelNetworkSettings(settings)

@@ -144,6 +144,10 @@ public final class CommandClient: ControllerTransport {
             try await Task.detached { try client.reload() }.value
         } catch where LibmihomoIsReloadMemoryError(error as NSError) {
             throw ReloadMemoryError()
+        } catch where LibmihomoIsRouteReconnectError(error as NSError) {
+            throw NSError(domain: "ProxyCat.TunnelRouting", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: String(localized: "Reconnect the VPN to apply the new tunnel routes.", bundle: .main)
+            ])
         }
     }
 

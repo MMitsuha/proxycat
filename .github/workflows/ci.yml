@@ -172,8 +172,6 @@ jobs:
           -only-testing:PcatUITests
           -derivedDataPath build/ci-ui
           -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO
-      # One xcodebuild run per language; the suite skips every locale that
-      # does not match the simulator language set for that run.
       - name: Run golden-image snapshots per language
         run: tools/snapshots.sh
         env:

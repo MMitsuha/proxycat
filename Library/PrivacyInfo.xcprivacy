@@ -6,7 +6,8 @@
   Library reads and writes user preferences through UserDefaults
   (ProxiesStore) and inspects file modification dates inside the app
   container to order and detect changes of profile, log, and backup
-  files (ProfileStore, ICloudBackupStore, StorageMaintenance). No data
+  files (ProfileStore, ICloudBackupStore, StorageMaintenance). The linked
+  Go runtime uses mach_absolute_time for elapsed time and timers. No data
   leaves the device and nothing is used to track the user across apps
   or websites.
 
@@ -38,6 +39,14 @@
 			<key>NSPrivacyAccessedAPITypeReasons</key>
 			<array>
 				<string>C617.1</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategorySystemBootTime</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>35F9.1</string>
 			</array>
 		</dict>
 	</array>

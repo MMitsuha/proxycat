@@ -16,6 +16,15 @@ public enum LoginItemState: Equatable, Sendable {
     case requiresApproval
 }
 
+@MainActor
+protocol LoginItemService {
+    var status: SMAppService.Status { get }
+    func register() throws
+    func unregister() throws
+}
+
+extension SMAppService: LoginItemService {}
+
 /// Wraps `SMAppService.mainApp` so the Settings UI can read and mutate
 /// the login item. The system registration database is the single
 /// source of truth: nothing is persisted here and the setting stays
@@ -23,14 +32,17 @@ public enum LoginItemState: Equatable, Sendable {
 /// toggle without the user asking for it there.
 @MainActor @Observable
 public final class LoginItemController {
-    public static let shared = LoginItemController()
+    public static let shared = LoginItemController(service: SMAppService.mainApp)
 
     public private(set) var state: LoginItemState = .disabled
     /// Last register/unregister failure, cleared by the next attempt or
     /// by the UI dismissing the error alert.
     public private(set) var lastError: String?
 
-    private init() {
+    private let service: any LoginItemService
+
+    init(service: any LoginItemService) {
+        self.service = service
         refresh()
     }
 
@@ -38,7 +50,7 @@ public final class LoginItemController {
     /// System Settings while the app is running, so the Settings view
     /// calls this whenever it appears and regains focus.
     public func refresh() {
-        state = Self.state(for: SMAppService.mainApp.status)
+        state = Self.state(for: service.status)
     }
 
     /// Registers or unregisters the login item. On failure the error is
@@ -48,20 +60,22 @@ public final class LoginItemController {
         lastError = nil
         do {
             if enabled {
-                try SMAppService.mainApp.register()
+                try service.register()
             } else {
-                try SMAppService.mainApp.unregister()
+                try service.unregister()
             }
         } catch {
             lastError = error.localizedDescription
             refresh()
             return
         }
-        // The system may take a moment to move the registration to
-        // .enabled, or to .requiresApproval when the bundle needs
-        // approval; show the requested state immediately and let the
-        // next refresh converge on the real one.
-        state = enabled ? .enabled : .disabled
+        refresh()
+        // ServiceManagement can publish the new status after the call returns.
+        // Read it again while Settings is still open, including pending approval.
+        Task { @MainActor [weak self] in
+            try await Task.sleep(for: .milliseconds(500))
+            self?.refresh()
+        }
     }
 
     public func clearError() {

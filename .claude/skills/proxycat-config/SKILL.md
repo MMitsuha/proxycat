@@ -135,6 +135,8 @@ ProxyCat 注意：`enhanced-mode` 运行时被固定为 `redir-host`，上游仍
 
 ## TUN
 
+iOS 的顶层 `proxycat-ios-route-mode` 可设为 `full` 或 `profile`。`full` 接管双栈默认路由与 DNS，并为 `tun.loopback-address` 安装主机路由。`profile` 只接管 `tun.route-address` 明列的 IPv4/IPv6 CIDR，DNS 由系统处理，仅为有路由的地址族配置接口。`profile` 需要至少一个 CIDR，仅支持显式包含路由。省略此项时，旧配置继续按全隧道运行。更改会话路由后需重连 VPN。
+
 可写字段（App 覆盖项见「基础事实」）：`enable`、`device`、`stack`（`gvisor` / `system`）、`dns-mode`、`dns-hijack`（如 `any:53`、`tcp://any:53`）、`auto-route`、`auto-detect-interface`、`mtu`、`gso`、`gso-max-size`、`inet6-address`、`iproute2-table-index`、`iproute2-rule-index`、`auto-redirect` 及其 mark 变体、`loopback-address`、`strict-route`、`route-address` / `route-address-set` / `route-exclude-address` / `route-exclude-address-set`、`include-interface` / `exclude-interface`、`include-uid` / `exclude-uid`（及 range 变体）、`exclude-src-port` / `exclude-dst-port`（及 range 变体）、`include-package` / `exclude-package`、`include-mac-address` / `exclude-mac-address`、`endpoint-independent-nat`、`udp-timeout`、`icmp-timeout`、`disable-icmp-forwarding`、`congestion-controller`、`recvmsgx`、`sendmsgx`、`processors-per-channel`。
 
 iOS / macOS 的 ProxyCat 配置：保持 `tun.enable: true`，**不要**手写 `tun.file-descriptor`（Network Extension 运行时接管 fd 与路由）。

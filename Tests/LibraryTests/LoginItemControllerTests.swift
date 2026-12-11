@@ -4,9 +4,16 @@ import ServiceManagement
 import Testing
 @testable import Library
 
-/// The system registration database lives outside the test process, so
-/// these cover the pure status → UI mapping the controller exposes.
 @Suite struct LoginItemControllerTests {
+    @MainActor @Test func registrationPublishesPendingApproval() {
+        let service = ApprovalRequiredService()
+        let controller = LoginItemController(service: service)
+        controller.setEnabled(true)
+        #expect(controller.state == .requiresApproval)
+        controller.setEnabled(false)
+        #expect(controller.state == .disabled)
+    }
+
     @Test func enabledStatusRendersAsOn() {
         #expect(LoginItemController.state(for: .enabled) == .enabled)
     }
@@ -19,5 +26,11 @@ import Testing
         #expect(LoginItemController.state(for: .notRegistered) == .disabled)
         #expect(LoginItemController.state(for: .notFound) == .disabled)
     }
+}
+
+@MainActor private final class ApprovalRequiredService: LoginItemService {
+    var status: SMAppService.Status = .notRegistered
+    func register() throws { status = .requiresApproval }
+    func unregister() throws { status = .notRegistered }
 }
 #endif

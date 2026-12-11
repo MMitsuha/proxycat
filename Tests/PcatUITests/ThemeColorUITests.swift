@@ -9,6 +9,7 @@ final class ThemeColorUITests: XCTestCase {
         let settingsTab = app.tabBars.buttons["Settings"]
         XCTAssertTrue(settingsTab.waitForExistence(timeout: 15))
         settingsTab.tap()
+        app.buttons["settings.appearance"].tap()
 
         let picker = app.buttons["settings.themeColor"]
         let reset = app.buttons["settings.resetThemeColor"]
@@ -33,6 +34,7 @@ final class ThemeColorUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(settingsTab.waitForExistence(timeout: 15))
         settingsTab.tap()
+        app.buttons["settings.appearance"].tap()
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         XCTAssertEqual(picker.value as? String, selectedColor)
 

@@ -25,26 +25,20 @@ import Testing
 ///
 /// then review the images under `Tests/SnapshotTests/Goldens` and commit.
 @Suite @MainActor struct KeyViewsSnapshotTests {
-    /// `nonisolated` so the `@Test(arguments:)` macro can read it outside
-    /// the suite's actor context.
-    nonisolated static let locales = Snapshot.locales
+    let locale: String
 
-    @Test func launchLanguageIsAShippedLocale() {
-        #expect(
-            Self.locales.contains(Snapshot.launchLanguage),
-            """
-            The snapshot host launched in \(Snapshot.launchLanguage), which is not one of \
-            the shipped locales \(Self.locales). Goldens would all skip silently; check the \
-            simulator language set by tools/snapshots.sh.
-            """
-        )
+    init() throws {
+        // Direct Xcode runs use the host language. The script supplies the
+        // requested language independently of what the host actually loaded.
+        locale = ProcessInfo.processInfo.environment["PROXYCAT_SNAPSHOT_LANGUAGE"] ?? Snapshot.launchLanguage
+        try #require(Snapshot.locales.contains(locale))
+        try #require(locale == Snapshot.launchLanguage, "Expected \(locale), host loaded \(Snapshot.launchLanguage)")
     }
 
     // MARK: - Components
 
-    @Test("Empty state", arguments: Self.locales)
-    func emptyState(locale: String) throws {
-        guard Snapshot.isActive(locale: locale) else { return }
+    @Test("Empty state")
+    func emptyState() throws {
         try Snapshot.assertSnapshot(
             named: "ProxyCatEmptyState", locale: locale, size: CGSize(width: 390, height: 420)
         ) {
@@ -56,9 +50,8 @@ import Testing
         }
     }
 
-    @Test("Tip card", arguments: Self.locales)
-    func tipCard(locale: String) throws {
-        guard Snapshot.isActive(locale: locale) else { return }
+    @Test("Tip card")
+    func tipCard() throws {
         try Snapshot.assertSnapshot(
             named: "ProfileTipRow", locale: locale, size: CGSize(width: 390, height: 240)
         ) {
@@ -67,9 +60,8 @@ import Testing
         }
     }
 
-    @Test("Navigation row", arguments: Self.locales)
-    func navigationRow(locale: String) throws {
-        guard Snapshot.isActive(locale: locale) else { return }
+    @Test("Navigation row")
+    func navigationRow() throws {
         try Snapshot.assertSnapshot(
             named: "ProxyCatNavigationRow", locale: locale, size: CGSize(width: 390, height: 120)
         ) {
@@ -80,11 +72,20 @@ import Testing
         }
     }
 
+    @Test func missingNavigationTitleFailsComparison() {
+        func row(title: LocalizedStringKey) -> CGImage {
+            Snapshot.render(locale: locale, size: CGSize(width: 390, height: 120)) {
+                ProxyCatNavigationRow(title: title, systemImage: "wifi.circle", tint: .blue) { EmptyView() }
+                    .padding()
+            }
+        }
+        #expect(!Snapshot.compare(row(title: ""), row(title: "Auto Connect")).passed)
+    }
+
     /// The provider name and summary are the longest localized strings a
     /// card carries, so this doubles as the width-stress case.
-    @Test("Provider card", arguments: Self.locales)
-    func providerCard(locale: String) throws {
-        guard Snapshot.isActive(locale: locale) else { return }
+    @Test("Provider card")
+    func providerCard() throws {
         let store = ProxiesStore(
             transport: StubTransport(),
             defaults: UserDefaults(suiteName: "io.proxycat.snapshots.\(UUID().uuidString)")!

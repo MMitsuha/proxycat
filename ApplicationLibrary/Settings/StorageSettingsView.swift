@@ -2,13 +2,15 @@ import Library
 import SwiftUI
 
 struct StorageSettingsView: View {
+    @Environment(HostSettingsStore.self) private var hostSettings
     @State private var cacheBytes: Int64 = 0
     @State private var showClearConfirm = false
     @State private var clearError: String?
     @State private var isClearing = false
 
     var body: some View {
-        Form {
+        @Bindable var hostSettings = hostSettings
+        return Form {
             Section {
                 LabeledContent("Cache size") {
                     Text(ByteFormatter.fileSize(cacheBytes))
@@ -29,6 +31,19 @@ struct StorageSettingsView: View {
                 .disabled(cacheBytes == 0 || isClearing)
             } footer: {
                 Text("Removes the rule-provider cache, downloaded GeoIP / GeoSite databases, and the downloaded external UI. mihomo re-fetches them on next start. Bundled assets are preserved.")
+            }
+
+            Section {
+                Picker("Retention", selection: $hostSettings.logRetention) {
+                    Text("Forever").tag(LogRetention.keepAll)
+                    Text("Keep last 10 sessions").tag(LogRetention.last10)
+                    Text("Keep last 50 sessions").tag(LogRetention.last50)
+                    Text("Keep last 100 sessions").tag(LogRetention.last100)
+                }
+            } header: {
+                Text("Saved Logs")
+            } footer: {
+                Text("Caps how many tunnel sessions are kept under Saved Logs. The current session is always preserved. Older files are removed when this setting changes, when the app foregrounds, and when the Saved Logs list is opened.")
             }
         }
         .proxyCatForm()

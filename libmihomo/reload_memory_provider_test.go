@@ -31,11 +31,11 @@ func TestCachedProviderBytesUsesCoreNumericPaths(t *testing.T) {
 				t.Fatal(err)
 			}
 			yaml := fmt.Sprintf("%s-providers:\n  example: {%s}\n", tc.kind, tc.fields)
-			raw, err := unmarshalMobileConfig([]byte(yaml))
+			profile, err := decodeMobileProfile([]byte(yaml))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := cachedProviderBytes(raw); got != 7 {
+			if got := cachedProviderBytes(profile.RawConfig); got != 7 {
 				t.Fatalf("provider cache size = %d, want 7", got)
 			}
 		})

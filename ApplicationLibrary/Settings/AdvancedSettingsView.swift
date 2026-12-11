@@ -40,7 +40,7 @@ struct AdvancedSettingsView: View {
             bundledAssetsSection
         }
         .proxyCatForm()
-        .navigationTitle("Advanced")
+        .navigationTitle("Diagnostics")
     }
 
     @ViewBuilder

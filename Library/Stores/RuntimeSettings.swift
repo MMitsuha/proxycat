@@ -20,9 +20,8 @@ import Observation
 ///     path (gRPC Reload RPC) that re-reads runtime_settings.json and
 ///     rebuilds the config. Defaults to `true`: a fresh install binds
 ///     neither mihomo's loopback HTTP controller nor the bundled Web UI.
-///   * `enableLocalDevVPNLoopback` — opts into routing 10.7.0.1 to the
-///     device for local development tools. Takes effect on the next tunnel
-///     session, because the Network Extension route is installed at startup.
+///   * `enableLocalDevVPNLoopback` — retained for existing installations and
+///     backup checksums. Explicit iOS profile routing takes precedence.
 ///   * `hideVPNIcon` — iOS only. Adds `0.0.0.0/31` and `::/127` to the
 ///     tunnel's excluded routes, which makes iOS drop the status bar VPN
 ///     badge while the tunnel keeps working. Takes effect on the next
@@ -72,20 +71,10 @@ public final class RuntimeSettings {
         }
     }
 
-    /// Disabled by default because 10.7.0.1 may belong to the user's LAN
-    /// or another VPN. The route is installed at tunnel startup, so changes
-    /// take effect after reconnecting.
-    public var enableLocalDevVPNLoopback: Bool {
-        didSet {
-            guard loaded, !isReplacing, enableLocalDevVPNLoopback != oldValue else { return }
-            guard persist() else {
-                isReplacing = true
-                enableLocalDevVPNLoopback = oldValue
-                isReplacing = false
-                return
-            }
-        }
-    }
+    // Preserve both legacy on-disk shapes, including backups from the preview.
+    // An absent optional key leaves existing canonical backup checksums intact.
+    private var enableLocalDevVPNLoopback: Bool
+    private var loopbackOnlyMode: Bool?
 
     /// Hides the iOS status bar VPN badge by excluding the two
     /// unspecified addresses (`0.0.0.0/31` and `::/127`) from the
@@ -147,6 +136,7 @@ public final class RuntimeSettings {
             activeProfileID: activeProfileID,
             disableExternalController: disableExternalController,
             enableLocalDevVPNLoopback: enableLocalDevVPNLoopback,
+            loopbackOnlyMode: loopbackOnlyMode,
             hideVPNIcon: hideVPNIcon,
             enableAutoLatencyTest: enableAutoLatencyTest,
             logLevel: logLevel
@@ -176,6 +166,7 @@ public final class RuntimeSettings {
         self.activeProfileID = stored.activeProfileID
         self.disableExternalController = stored.disableExternalController
         self.enableLocalDevVPNLoopback = stored.enableLocalDevVPNLoopback
+        self.loopbackOnlyMode = stored.loopbackOnlyMode
         self.hideVPNIcon = stored.hideVPNIcon
         self.enableAutoLatencyTest = stored.enableAutoLatencyTest
         self.logLevel = stored.logLevel
@@ -188,6 +179,7 @@ public final class RuntimeSettings {
             activeProfileID: activeProfileID,
             disableExternalController: disableExternalController,
             enableLocalDevVPNLoopback: enableLocalDevVPNLoopback,
+            loopbackOnlyMode: loopbackOnlyMode,
             hideVPNIcon: hideVPNIcon,
             enableAutoLatencyTest: enableAutoLatencyTest,
             logLevel: logLevel
@@ -207,7 +199,7 @@ public final class RuntimeSettings {
     public func replace(with snapshot: Snapshot) throws {
         let activeChanged = activeProfileID != snapshot.activeProfileID
         let controllerChanged = disableExternalController != snapshot.disableExternalController
-        let loopbackChanged = enableLocalDevVPNLoopback != snapshot.enableLocalDevVPNLoopback
+        let loopbackChanged = enableLocalDevVPNLoopback != snapshot.enableLocalDevVPNLoopback || loopbackOnlyMode != snapshot.loopbackOnlyMode
         let hideVPNIconChanged = hideVPNIcon != snapshot.hideVPNIcon
         let autoLatencyTestChanged = enableAutoLatencyTest != snapshot.enableAutoLatencyTest
         let logLevelChanged = logLevel != snapshot.logLevel
@@ -218,6 +210,7 @@ public final class RuntimeSettings {
         activeProfileID = snapshot.activeProfileID
         disableExternalController = snapshot.disableExternalController
         enableLocalDevVPNLoopback = snapshot.enableLocalDevVPNLoopback
+        loopbackOnlyMode = snapshot.loopbackOnlyMode
         hideVPNIcon = snapshot.hideVPNIcon
         enableAutoLatencyTest = snapshot.enableAutoLatencyTest
         logLevel = snapshot.logLevel
@@ -242,6 +235,7 @@ public final class RuntimeSettings {
         public var activeProfileID: UUID?
         public var disableExternalController: Bool
         public var enableLocalDevVPNLoopback: Bool
+        var loopbackOnlyMode: Bool? = nil
         public var hideVPNIcon: Bool
         public var enableAutoLatencyTest: Bool
         public var logLevel: LogLevel
@@ -271,6 +265,7 @@ extension RuntimeSettings.Snapshot {
         activeProfileID = try values.decodeIfPresent(UUID.self, forKey: .activeProfileID)
         disableExternalController = try values.decode(Bool.self, forKey: .disableExternalController)
         enableLocalDevVPNLoopback = try values.decodeIfPresent(Bool.self, forKey: .enableLocalDevVPNLoopback) ?? false
+        loopbackOnlyMode = try values.decodeIfPresent(Bool.self, forKey: .loopbackOnlyMode)
         hideVPNIcon = try values.decodeIfPresent(Bool.self, forKey: .hideVPNIcon) ?? false
         enableAutoLatencyTest = try values.decodeIfPresent(Bool.self, forKey: .enableAutoLatencyTest) ?? true
         logLevel = (try? values.decode(LogLevel.self, forKey: .logLevel)) ?? .warning

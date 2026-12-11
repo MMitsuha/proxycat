@@ -12,19 +12,25 @@ final class ProfileTipsUITests: XCTestCase {
         let settings = app.tabBars.buttons.element(boundBy: 3)
         let tip = app.staticTexts["提示"]
 
-        XCTAssertTrue(profiles.waitForExistence(timeout: 15))
+        func openPreferences() {
+            XCTAssertTrue(settings.waitForExistence(timeout: 15))
+            settings.tap()
+            app.buttons["settings.profiles"].tap()
+        }
+
+        let toggle = app.switches["settings.showProfileTips"]
+        openPreferences()
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        let startedEnabled = toggle.value as? String == "1"
+        if !startedEnabled { tapSwitchControl(toggle) }
         profiles.tap()
         assertTipIsVisible(in: app)
 
+        // Each tab keeps its navigation stack while the app is running.
         settings.tap()
-        let toggle = app.switches["settings.showProfileTips"]
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        XCTAssertEqual(toggle.value as? String, "1")
         tapSwitchControl(toggle)
         XCTAssertEqual(toggle.value as? String, "0")
-
         profiles.tap()
-        XCTAssertTrue(app.navigationBars["配置"].waitForExistence(timeout: 5))
         XCTAssertFalse(tip.exists)
 
         app.terminate()
@@ -33,13 +39,15 @@ final class ProfileTipsUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["配置"].waitForExistence(timeout: 5))
         XCTAssertFalse(tip.exists)
 
-        settings.tap()
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        openPreferences()
         XCTAssertEqual(toggle.value as? String, "0")
         tapSwitchControl(toggle)
-
         profiles.tap()
         assertTipIsVisible(in: app)
+        if !startedEnabled {
+            settings.tap()
+            tapSwitchControl(toggle)
+        }
     }
 
     private func assertTipIsVisible(in app: XCUIApplication) {

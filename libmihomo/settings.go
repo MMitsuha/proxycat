@@ -26,9 +26,9 @@ type RuntimeSettings struct {
 	// missing / unreadable runtime_settings.json — starts with no
 	// browser-facing listener. Mirrors the Swift Snapshot default.
 	DisableExternalController bool `json:"disableExternalController"`
-	// Opt-in LocalDevVPN address handling. Defaults off to avoid claiming
-	// 10.7.0.1 when it belongs to the user's LAN or another VPN.
+	// Legacy preferences for profiles that predate explicit iOS routing.
 	EnableLocalDevVPNLoopback bool `json:"enableLocalDevVPNLoopback"`
+	LoopbackOnlyMode          bool `json:"loopbackOnlyMode,omitempty"`
 	// Opt-in iOS status bar badge hiding. The Swift tunnel provider reads
 	// this directly and excludes 0.0.0.0/31 and ::/127 from the tunnel at
 	// startup; the Go side mirrors the field only so the JSON contract

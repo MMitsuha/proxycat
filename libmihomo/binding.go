@@ -25,7 +25,6 @@ import (
 	"path/filepath"
 	"runtime"
 	runtimeDebug "runtime/debug"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -47,18 +46,14 @@ const TunnelMTU = 1500
 // NEPacketTunnelNetworkSettings configured by PacketTunnelProvider so
 // gvisor's netstack recognises incoming packets as locally addressed.
 var (
-	tunInet4           = netip.MustParsePrefix("198.18.0.1/16")
-	tunInet6           = netip.MustParsePrefix("fd00:7f::1/64")
-	iosLoopbackAddress = netip.MustParseAddr("10.7.0.1")
+	tunInet4 = netip.MustParsePrefix("198.18.0.1/16")
+	tunInet6 = netip.MustParsePrefix("fd00:7f::1/64")
 )
 
 var (
 	startMu   sync.Mutex
 	started   atomic.Bool
 	pendingFd int32
-	// Fixed for a tunnel session so changes take effect only after reconnect,
-	// including across unrelated hot reloads.
-	sessionIOSLoopbackEnabled atomic.Bool
 
 	homeDir              atomicString
 	socketPath           atomicString
@@ -244,11 +239,20 @@ func Start() error {
 	if started.Load() {
 		return fmt.Errorf("mihomo already started")
 	}
-	sessionIOSLoopbackEnabled.Store(runtime.GOOS == "ios" && loadSettings().EnableLocalDevVPNLoopback)
-
 	startOOMKiller()
-	if err := applyActiveConfig(); err != nil {
-		sessionIOSLoopbackEnabled.Store(false)
+	var err error
+	if session := pendingSession; session != nil {
+		pendingSession = nil
+		plan := session.plan // Do not retain the decoded YAML through an interior pointer.
+		runningSession = &plan
+		err = buildAndApplyConfig(session.initialBytes, func() (*config.Config, error) {
+			return prepareDecodedConfig(session.profile.RawConfig, session.size, session.settings)
+		}, hub.ApplyConfig)
+	} else {
+		err = applyActiveConfig()
+	}
+	if err != nil {
+		runningSession = nil
 		stopOOMKiller()
 		return err
 	}
@@ -331,19 +335,26 @@ func buildAndApplyConfig(before int64, build func() (*config.Config, error), app
 // The caller drives the actual hub.ApplyConfig.
 func prepareConfig(yamlConfig []byte, settings RuntimeSettings) (*config.Config, error) {
 	applyHomeDir()
-	// The auto-latency-test switch gates the core's own scheduled probes,
-	// so it has to be in place before the new providers initialise.
-	provider.SetAutoLatencyTestEnabled(settings.EnableAutoLatencyTest)
-
-	raw, err := unmarshalMobileConfig(yamlConfig)
+	profile, err := decodeMobileProfile(yamlConfig)
 	if err != nil {
 		return nil, err
 	}
+	if runtime.GOOS == "darwin" && atomic.LoadInt32(&pendingFd) > 0 && profile.RouteMode == "profile" {
+		return nil, errors.New("this profile requests scoped iOS tunnel routes")
+	}
+	if err := profile.checkSessionRoutes(settings); err != nil {
+		return nil, err
+	}
+	return prepareDecodedConfig(profile.RawConfig, len(yamlConfig), settings)
+}
+
+func prepareDecodedConfig(raw *config.RawConfig, size int, settings RuntimeSettings) (*config.Config, error) {
+	provider.SetAutoLatencyTestEnabled(settings.EnableAutoLatencyTest)
 	// The extension uses mapping mode. Selecting it here avoids constructing
 	// fake-IP pools and domain filters that would never serve a query.
 	raw.DNS.EnhancedMode = C.DNSMapping
 	raw.LogLevel = log.LogLevel(settings.LogLevel)
-	cfg, err := parseReloadCandidate(raw, len(yamlConfig))
+	cfg, err := parseReloadCandidate(raw, size)
 	if err != nil {
 		return nil, err
 	}
@@ -354,20 +365,6 @@ func prepareConfig(yamlConfig []byte, settings RuntimeSettings) (*config.Config,
 		applyTunFd(cfg, int(fd))
 	}
 	return cfg, nil
-}
-
-// A desktop profile can request the standard loader, which decodes the entire
-// GeoIP/GeoSite database for a single lookup. Select the on-disk, per-list
-// implementation before ParseRawConfig loads the rules.
-func unmarshalMobileConfig(yamlConfig []byte) (*config.RawConfig, error) {
-	raw, err := config.UnmarshalRawConfig(yamlConfig)
-	if err != nil {
-		return nil, err
-	}
-	if raw.GeodataLoader == "standard" {
-		raw.GeodataLoader = "memconservative"
-	}
-	return raw, nil
 }
 
 // applyIOSDefaults asserts the few cfg fields that the YAML must not be
@@ -440,8 +437,18 @@ func applyTunFd(cfg *config.Config, fd int) {
 	cfg.General.RoutingMark = 0
 	cfg.General.Tun.Inet4Address = []netip.Prefix{tunInet4}
 	cfg.General.Tun.Inet6Address = []netip.Prefix{tunInet6}
-	if runtime.GOOS == "ios" && sessionIOSLoopbackEnabled.Load() {
-		applyIOSLoopbackAddress(cfg, true)
+	if plan := runningSession; plan != nil {
+		cfg.General.Tun.LoopbackAddress = plan.loopback
+		if plan.Scoped {
+			cfg.General.Tun.Inet4Address = nil
+			cfg.General.Tun.Inet6Address = nil
+			if len(plan.IPv4) > 0 {
+				cfg.General.Tun.Inet4Address = []netip.Prefix{netip.PrefixFrom(tunInet4.Addr(), 32)}
+			}
+			if len(plan.IPv6) > 0 {
+				cfg.General.Tun.Inet6Address = []netip.Prefix{netip.PrefixFrom(tunInet6.Addr(), 128)}
+			}
+		}
 	}
 	// User-supplied route filters from the YAML are usually about
 	// kernel routing on Linux/macOS — irrelevant in fd-mode.
@@ -455,27 +462,15 @@ func applyTunFd(cfg *config.Config, fd int) {
 	cfg.General.Tun.RouteExcludeAddressSet = nil
 }
 
-// applyIOSLoopbackAddress makes connections to the device's LocalDevVPN
-// address terminate on the device when the iOS session opted in.
-// Upstream mihomo's loopback-address support handles TCP in the gvisor
-// stack; UDP behavior is unchanged.
-func applyIOSLoopbackAddress(cfg *config.Config, enabled bool) {
-	if !enabled {
-		return
-	}
-	addresses := cfg.General.Tun.LoopbackAddress
-	if !slices.Contains(addresses, iosLoopbackAddress) {
-		cfg.General.Tun.LoopbackAddress = append(addresses, iosLoopbackAddress)
-	}
-}
-
 // Stop halts mihomo cleanly. Safe to call multiple times.
 func Stop() {
 	startMu.Lock()
 	defer startMu.Unlock()
 
+	pendingSession = nil
+	runningSession = nil
 	if !started.Load() {
-		sessionIOSLoopbackEnabled.Store(false)
+		atomic.StoreInt32(&pendingFd, 0)
 		return
 	}
 	StopCommandServer()
@@ -492,7 +487,6 @@ func Stop() {
 	// stale fd silently drops every packet.
 	atomic.StoreInt32(&pendingFd, 0)
 	started.Store(false)
-	sessionIOSLoopbackEnabled.Store(false)
 	if coreReloadGuard != nil {
 		coreReloadGuard.lastBuildBytes = 0
 	}
@@ -528,10 +522,14 @@ func Validate(yamlConfig []byte) error {
 	finishMatchers := geodata.BeginMatcherUpdate()
 	defer finishMatchers(false)
 
-	raw, err := unmarshalMobileConfig(yamlConfig)
+	profile, err := decodeMobileProfile(yamlConfig)
 	if err != nil {
 		return err
 	}
+	if _, err := profile.networkPlan(RuntimeSettings{}); err != nil {
+		return err
+	}
+	raw := profile.RawConfig
 	// Validation runs in the host app. Use in-memory fake-IP pools so the
 	// parser cannot hold the tunnel's cache.db lock when iOS suspends us.
 	raw.Profile.StoreFakeIP = false

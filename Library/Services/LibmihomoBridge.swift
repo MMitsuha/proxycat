@@ -13,6 +13,13 @@ import Libmihomo
 public enum LibmihomoBridge {
     public static let tunnelMTU = Int(LibmihomoTunnelMTU)
 
+    public static func prepareIOSNetworkPlan() throws -> TunnelNetworkPlan {
+        var error: NSError?
+        let json = LibmihomoPrepareIOSNetworkPlan(&error)
+        if let error { throw error }
+        return try JSONDecoder().decode(TunnelNetworkPlan.self, from: Data(json.utf8))
+    }
+
     public static func start() throws {
         var err: NSError?
         let ok = LibmihomoStart(&err)
