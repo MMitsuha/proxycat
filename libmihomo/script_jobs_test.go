@@ -1,11 +1,14 @@
 package libmihomo
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/metacubex/mihomo/component/scriptjob"
 )
 
 func TestScriptJobsFollowCoreLifecycle(t *testing.T) {
@@ -46,14 +49,16 @@ func TestScriptJobsFollowCoreLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer Stop()
-	if got := listScriptJobs(); got != `[{"name":"echo","cron":"0 0 1 1 *"}]` {
+	var jobs []scriptjob.Info
+	if got := listScriptJobs(); json.Unmarshal([]byte(got), &jobs) != nil || len(jobs) != 1 ||
+		jobs[0].Name != "echo" || jobs[0].Cron != "0 0 1 1 *" || jobs[0].ID == "" {
 		t.Fatalf("active jobs %s", got)
 	}
 	write(path, strings.Replace(profile, "0 0 1 1 *", "61 0 1 1 *", 1))
 	if err := Reload(); err == nil {
 		t.Fatal("invalid cron accepted")
 	}
-	if got, err := runScriptJob(t.Context(), "echo", " text"); err != nil || got != "manual text" {
+	if got, err := runScriptJob(t.Context(), jobs[0].Name, jobs[0].ID, " text"); err != nil || got != "manual text" {
 		t.Fatalf("failed reload displaced active job: %q %v", got, err)
 	}
 	write(path, strings.Replace(profile, "enable: true", "enable: false", 1))

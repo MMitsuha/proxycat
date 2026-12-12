@@ -405,5 +405,95 @@ import Testing
         #expect(WebConfigRouter.status(for: ProfileValidationError(message: "bad yaml")) == 400)
         #expect(WebConfigRouter.status(for: CocoaError(.fileWriteNoPermission)) == 500)
         #expect(WebConfigRouter.status(for: ProfileError.profileDeleted) == 404)
+        #expect(WebConfigRouter.status(for: ProfileError.contentChanged) == 409)
+    }
+
+    @Test func webEditsRequireTheRevisionOfBothYAMLAndName() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = ProfileStore(root: root, runtime: RuntimeSettings(path: root.appendingPathComponent("runtime").path))
+        let router = WebConfigRouter(store: store)
+        let yaml = "mixed-port: 7890\r\n"
+        let profile = try await store.importYAML(.init(content: yaml), name: "A")
+        func call(_ method: String, _ fields: [String: String] = [:]) async throws -> WebConfigHTTPResponse {
+            let request = WebConfigHTTPRequest(
+                method: method, path: "/api/profiles/\(profile.id)", query: ["token": "test"], headers: [:],
+                body: try JSONEncoder().encode(fields)
+            )
+            return await router.respond(to: request, token: "test")
+        }
+        struct Revision: Decodable { let revision: String }
+        let opened = try await call("GET")
+        let original = try JSONDecoder().decode(Revision.self, from: opened.body).revision
+        let renamed = try await call("PUT", ["name": "B", "yaml": yaml, "revision": original])
+        let next = try JSONDecoder().decode(Revision.self, from: renamed.body).revision
+        #expect(next != original)
+        let staleRename = try await call("PUT", ["name": "C", "yaml": yaml, "revision": original])
+        #expect(staleRename.status == 409)
+        let saved = try await call("PUT", ["name": "B", "yaml": "mixed-port: 7891\n", "revision": next])
+        #expect(saved.status == 200)
+        let staleContent = try await call("PUT", ["name": "C", "yaml": yaml, "revision": next])
+        #expect(staleContent.status == 409)
+        let missing = try await call("PUT", ["name": "D", "yaml": yaml])
+        #expect(missing.status == 409)
+        #expect(store.active?.name == "B")
+        let file = root.appendingPathComponent("Profiles").appendingPathComponent(profile.fileName)
+        #expect(try String(contentsOf: file, encoding: .utf8) == "mixed-port: 7891\n")
+    }
+
+    @Test func deletingFromAnOldBrowserTabPreservesTheNewerRevision() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = ProfileStore(root: root, runtime: RuntimeSettings(path: root.appendingPathComponent("runtime").path))
+        let original = ValidatedProfileYAML(content: "mixed-port: 7890\n")
+        let profile = try await store.importYAML(original, name: "Initial")
+        let router = WebConfigRouter(store: store)
+        func request(_ method: String, revision: String? = nil) async -> WebConfigHTTPResponse {
+            let headers = revision.map { ["if-match": "\"\($0)\""] } ?? [:]
+            let req = WebConfigHTTPRequest(method: method, path: "/api/profiles/\(profile.id)", query: ["token": "test"],
+                                           headers: headers, body: Data())
+            return await router.respond(to: req, token: "test")
+        }
+        struct Detail: Decodable { let revision: String }
+        func currentRevision() async throws -> String {
+            let response = await request("GET")
+            return try JSONDecoder().decode(Detail.self, from: response.body).revision
+        }
+        let first = try await currentRevision()
+        try await store.updateContent(of: profile, validatedYAML: original, name: "Renamed")
+        #expect(await request("DELETE", revision: first).status == 409)
+        #expect(await request("DELETE").status == 409)
+        let second = try await currentRevision()
+        let renamed = try #require(store.active)
+        try await store.updateContent(of: renamed, validatedYAML: .init(content: "mixed-port: 7891\n"))
+        #expect(await request("DELETE", revision: second).status == 409)
+        #expect(store.active?.name == "Renamed")
+        let latest = try await currentRevision()
+        #expect(await request("DELETE", revision: latest).status == 204)
+        #expect(store.profiles.isEmpty)
+    }
+
+    @Test func activationReportsReloadFailureAndCanRetryTheSelectedProfile() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = ProfileStore(root: root, runtime: RuntimeSettings(path: root.appendingPathComponent("runtime").path))
+        let yaml = ValidatedProfileYAML(content: "mixed-port: 7890\n")
+        _ = try await store.importYAML(yaml, name: "A")
+        let second = try await store.importYAML(yaml, name: "B")
+        var attempts = 0
+        let settings = SettingsChangeCoordinator(center: NotificationCenter(), availability: { .ready }, refreshLogLevel: {}) {
+            attempts += 1
+            if attempts == 1 { throw ReloadMemoryError() }
+        }
+        let router = WebConfigRouter(store: store, settings: settings)
+        let request = WebConfigHTTPRequest(method: "POST", path: "/api/profiles/\(second.id)/activate",
+                                           query: ["token": "test"], headers: [:], body: Data())
+        struct Result: Decodable { let application: String }
+        let failed = await router.respond(to: request, token: "test")
+        #expect(store.active == second)
+        #expect(try JSONDecoder().decode(Result.self, from: failed.body).application == "failed")
+        let retried = await router.respond(to: request, token: "test")
+        #expect(try JSONDecoder().decode(Result.self, from: retried.body).application == "applied")
+        #expect(attempts == 2)
     }
 }

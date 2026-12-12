@@ -3,6 +3,260 @@ import Testing
 @testable import Library
 
 @Suite struct ICloudBackupTests {
+    @MainActor @Test(arguments: [false, true])
+    func firstSyncPreservesDifferentCloudBackup(restoreFromCloud: Bool) async throws {
+        let fixture = try SyncFixture()
+        defer { fixture.cleanUp() }
+        let local = try await fixture.profiles.importYAML(.init(content: "mixed-port: 7890\n"), name: "Default")
+        let cloud = try fixture.writeCloudBackup(names: ["Older", "Archive"])
+        let store = fixture.makeStore()
+
+        await store.syncNow()
+
+        #expect(store.phase == .conflict)
+        #expect(store.lastBackup?.profileCount == 2)
+        #expect(store.lastSyncedAt == nil)
+        #expect(fixture.profiles.profiles == [local])
+        #expect(try await ICloudBackupStore.readSnapshotIfExists(at: fixture.cloudURL) == cloud)
+
+        if restoreFromCloud {
+            await store.restoreNow()
+            #expect(fixture.profiles.profiles == cloud.content.profiles.map(\.profile))
+            #expect(try await ICloudBackupStore.readSnapshotIfExists(at: fixture.cloudURL) == cloud)
+        } else {
+            let confirmation = try #require(await store.backUpNow())
+            #expect(confirmation.backup.id == cloud.id)
+            await store.backUpNow(replacing: confirmation)
+            let uploaded = try await ICloudBackupStore.readSnapshotIfExists(at: fixture.cloudURL)
+            #expect(uploaded?.content.profiles.map(\.profile) == [local])
+        }
+        #expect(store.phase == .ready)
+    }
+
+    @MainActor @Test func automaticSyncPreservesProfileEditedDuringCloudRead() async throws {
+        let fixture = try SyncFixture()
+        defer { fixture.cleanUp() }
+        let local = try await fixture.profiles.importYAML(.init(content: "mixed-port: 7890\n"), name: "Local")
+        let initial = fixture.makeStore()
+        await initial.backUpNow()
+        try #require(initial.phase == .ready)
+        let cloud = try fixture.writeCloudBackup(names: ["Cloud"])
+        let gate = SyncGate()
+        let store = fixture.makeStore(readSnapshot: { url in
+            await gate.pause()
+            return try await ICloudBackupStore.readSnapshotIfExists(at: url)
+        })
+
+        let editedYAML = "mixed-port: 7891\n"
+        try await withPausedSync(store, at: gate) {
+            try await fixture.profiles.updateContent(of: local, validatedYAML: .init(content: editedYAML))
+        }
+
+        #expect(store.phase == .conflict)
+        #expect(fixture.profiles.active?.id == local.id)
+        #expect(try String(contentsOf: fixture.profileDirectory.appendingPathComponent(local.fileName), encoding: .utf8) == editedYAML)
+        #expect(try await ICloudBackupStore.readSnapshotIfExists(at: fixture.cloudURL) == cloud)
+    }
+
+    @MainActor @Test func automaticSyncPreservesSettingEditedDuringRestoreValidation() async throws {
+        let fixture = try SyncFixture()
+        defer { fixture.cleanUp() }
+        let local = try await fixture.profiles.importYAML(.init(content: "mixed-port: 7890\n"), name: "Local")
+        let initial = fixture.makeStore()
+        await initial.backUpNow()
+        try #require(initial.phase == .ready)
+        let cloud = try fixture.writeCloudBackup(names: ["Cloud"])
+        let gate = SyncGate()
+        let store = fixture.makeStore(validateRestoreYAML: { yaml in
+            await gate.pause()
+            _ = try await ProfileStore.validateYAML(yaml)
+        })
+
+        try await withPausedSync(store, at: gate) {
+            fixture.runtime.hideVPNIcon = true
+        }
+
+        #expect(store.phase == .conflict)
+        #expect(fixture.runtime.hideVPNIcon)
+        #expect(fixture.runtime.activeProfileID == local.id)
+        #expect(fixture.profiles.profiles == [local])
+        #expect(try await ICloudBackupStore.readSnapshotIfExists(at: fixture.cloudURL) == cloud)
+    }
+
+    @MainActor @Test(arguments: [false, true])
+    func unreadableLocalCatalogPreservesCloudBackup(coldStart: Bool) async throws {
+        let fixture = try SyncFixture()
+        defer { fixture.cleanUp() }
+        _ = try await fixture.profiles.importYAML(.init(content: "mixed-port: 7890\n"), name: "Local")
+        let initial = fixture.makeStore()
+        await initial.backUpNow()
+        try #require(initial.phase == .ready)
+        let cloudData = try Data(contentsOf: fixture.cloudURL)
+        let stateData = try Data(contentsOf: URL(fileURLWithPath: fixture.statePath))
+        try Data("[".utf8).write(to: fixture.profileDirectory.appendingPathComponent(AppConfiguration.profileIndexFileName))
+        let profiles = coldStart ? ProfileStore(root: fixture.root, runtime: fixture.runtime) : fixture.profiles
+        let store = fixture.makeStore(profiles: profiles)
+
+        await store.syncNow()
+        #expect(store.phase == .error(ICloudBackupError.unreadableProfileCatalog.localizedDescription))
+        #expect(try Data(contentsOf: fixture.cloudURL) == cloudData)
+        #expect(try Data(contentsOf: URL(fileURLWithPath: fixture.statePath)) == stateData)
+
+        #expect(await store.backUpNow() == nil)
+        #expect(store.phase == .error(ICloudBackupError.unreadableProfileCatalog.localizedDescription))
+        #expect(try Data(contentsOf: fixture.cloudURL) == cloudData)
+        #expect(try Data(contentsOf: URL(fileURLWithPath: fixture.statePath)) == stateData)
+    }
+
+    @MainActor @Test(arguments: [false, true])
+    func automaticUploadPreservesBackupWrittenAfterRead(initialBackup: Bool) async throws {
+        let fixture = try SyncFixture()
+        defer { fixture.cleanUp() }
+        let local = try await fixture.profiles.importYAML(.init(content: "mixed-port: 7890\n"), name: "Local")
+        if initialBackup {
+            let initial = fixture.makeStore()
+            await initial.backUpNow()
+            try #require(initial.phase == .ready)
+            try await fixture.profiles.updateContent(of: local, validatedYAML: .init(content: "mixed-port: 7891\n"))
+        }
+        let stateData = try Data(contentsOf: URL(fileURLWithPath: fixture.statePath))
+        let gate = SyncGate()
+        let store = fixture.makeStore(readSnapshot: { url in
+            let snapshot = try await ICloudBackupStore.readSnapshotIfExists(at: url)
+            await gate.pause()
+            return snapshot
+        })
+        let other = try SyncFixture(cloudURL: fixture.cloudURL)
+        defer { other.cleanUp() }
+        _ = try await other.profiles.importYAML(.init(content: "mixed-port: 7900\n"), name: "Other")
+        let otherStore = other.makeStore()
+        var uploaded: ICloudBackupSnapshot?
+
+        try await withPausedSync(store, at: gate) {
+            if let confirmation = await otherStore.backUpNow() {
+                await otherStore.backUpNow(replacing: confirmation)
+            }
+            try #require(otherStore.phase == .ready)
+            uploaded = try await ICloudBackupStore.readSnapshotIfExists(at: fixture.cloudURL)
+            try #require(uploaded != nil)
+        }
+
+        #expect(store.phase == .conflict)
+        #expect(store.lastBackup?.id == uploaded?.id)
+        #expect(try await ICloudBackupStore.readSnapshotIfExists(at: fixture.cloudURL) == uploaded)
+        #expect(try Data(contentsOf: URL(fileURLWithPath: fixture.statePath)) == stateData)
+    }
+
+    @MainActor @Test func manualBackupConfirmsTheObservedCloudVersion() async throws {
+        let fixture = try SyncFixture()
+        defer { fixture.cleanUp() }
+        let local = try await fixture.profiles.importYAML(.init(content: "mixed-port: 7890\n"), name: "Local")
+        let store = fixture.makeStore()
+        await store.backUpNow()
+        try #require(store.phase == .ready)
+        let other = try fixture.writeCloudBackup(names: ["Other"])
+
+        await store.refreshStatus()
+        #expect(store.phase == .ready)
+        #expect(store.lastBackup?.id == other.id)
+        let confirmation = try #require(await store.backUpNow())
+        #expect(confirmation.backup.id == other.id)
+        #expect(store.phase == .conflict)
+        #expect(try await ICloudBackupStore.readSnapshotIfExists(at: fixture.cloudURL) == other)
+
+        let newer = try fixture.writeCloudBackup(names: ["Newer"])
+        let updated = try #require(await store.backUpNow(replacing: confirmation))
+        #expect(updated.backup.id == newer.id)
+        #expect(try await ICloudBackupStore.readSnapshotIfExists(at: fixture.cloudURL) == newer)
+
+        #expect(await store.backUpNow(replacing: updated) == nil)
+        #expect(store.phase == .ready)
+        let uploaded = try await ICloudBackupStore.readSnapshotIfExists(at: fixture.cloudURL)
+        #expect(uploaded?.content.profiles.map(\.profile) == [local])
+    }
+
+    @MainActor @Test(arguments: [false, true])
+    func restoreRollsBackWhenSettingsCannotBeWritten(hostFailure: Bool) async throws {
+        var pruned: [LogRetention] = []
+        let fixture = try SyncFixture(pruneSavedLogs: { pruned.append($0) })
+        defer { fixture.cleanUp() }
+        let local = try await fixture.profiles.importYAML(.init(content: "mixed-port: 7890\n"), name: "Local")
+        fixture.host.automaticallyUpdatesProfiles = false
+        let oldHost = fixture.host.snapshot
+        let oldRuntime = fixture.runtime.snapshot
+        let store = fixture.makeStore()
+        await store.backUpNow()
+        try #require(store.phase == .ready)
+        let stateData = try Data(contentsOf: URL(fileURLWithPath: fixture.statePath))
+        let indexURL = fixture.profileDirectory.appendingPathComponent(AppConfiguration.profileIndexFileName)
+        let oldIndex = try Data(contentsOf: indexURL)
+        let blockedURL = hostFailure ? fixture.hostURL : fixture.runtimeURL
+        let writableURL = hostFailure ? fixture.runtimeURL : fixture.hostURL
+        let writableFile = try Data(contentsOf: writableURL)
+        let previousFile = try Data(contentsOf: blockedURL)
+        try FileManager.default.removeItem(at: blockedURL)
+        try FileManager.default.createDirectory(at: blockedURL, withIntermediateDirectories: false)
+        var host = HostSettings.defaults
+        host.autoConnect.enabled = true
+        host.logRetention = .last10
+        let cloud = try fixture.writeCloudBackup(names: ["Restored"], host: host)
+
+        await store.restoreNow()
+
+        if case .error = store.phase {} else { Issue.record("Restore should report a settings write error") }
+        #expect(fixture.profiles.profiles == [local])
+        #expect(fixture.profiles.active?.id == local.id)
+        #expect(fixture.runtime.snapshot == oldRuntime)
+        #expect(fixture.host.snapshot == oldHost)
+        #expect(pruned.isEmpty)
+        #expect(try Data(contentsOf: indexURL) == oldIndex)
+        #expect(try Data(contentsOf: writableURL) == writableFile)
+        #expect(try blockedURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true)
+        #expect(try Data(contentsOf: URL(fileURLWithPath: fixture.statePath)) == stateData)
+        #expect(try await ICloudBackupStore.readSnapshotIfExists(at: fixture.cloudURL) == cloud)
+
+        try FileManager.default.removeItem(at: blockedURL)
+        try previousFile.write(to: blockedURL)
+        #expect(RuntimeSettings.loadSnapshot(at: fixture.runtimeURL.path) == oldRuntime)
+        #expect(HostSettingsStore(path: fixture.hostURL.path).snapshot == oldHost)
+
+        await store.restoreNow()
+        #expect(store.phase == .ready)
+        #expect(RuntimeSettings.loadSnapshot(at: fixture.runtimeURL.path) == cloud.content.runtimeSettings)
+        var restoredHost = host
+        restoredHost.automaticallyUpdatesProfiles = oldHost.automaticallyUpdatesProfiles
+        #expect(HostSettingsStore(path: fixture.hostURL.path).snapshot == restoredHost)
+        #expect(pruned == [.last10])
+    }
+
+    @MainActor @Test func changingHideVPNIconSchedulesBackupWithoutReload() async throws {
+        let fixture = try SyncFixture()
+        defer { fixture.cleanUp() }
+        _ = try await fixture.profiles.importYAML(.init(content: "mixed-port: 7890\n"), name: "Local")
+        let store = fixture.makeStore()
+        store.startAutoSync()
+        defer { store.isEnabled = false }
+        try #require(await waitUntil { store.lastSyncedAt != nil && !store.isSyncing })
+        let initialID = try #require(store.lastBackup?.id)
+        let reloads = NotificationCounter()
+        let token = NotificationCenter.default.addObserver(forName: AppConfiguration.runtimeSettingsDidChange, object: nil, queue: nil) { _ in
+            reloads.record()
+        }
+        fixture.runtime.hideVPNIcon = true
+        NotificationCenter.default.removeObserver(token)
+        #expect(reloads.count == 0)
+
+        try #require(await waitUntil { store.lastBackup?.id != initialID && !store.isSyncing })
+        let uploaded = try await ICloudBackupStore.readSnapshotIfExists(at: fixture.cloudURL)
+        #expect(uploaded?.content.runtimeSettings.hideVPNIcon == true)
+    }
+
+    @Test func waitingForSyncGateEndsWhenOperationFinishesEarly() async {
+        let gate = SyncGate()
+        await gate.resume()
+        #expect(await gate.waitUntilPaused() == false)
+    }
+
     @Test func coordinatedReadWaitsForPresentedBackup() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: url) }
@@ -172,6 +426,129 @@ import Testing
         } catch {
             Issue.record("Unexpected error: \(error)")
         }
+    }
+}
+
+@MainActor private struct SyncFixture {
+    let root: URL
+    let runtime: RuntimeSettings
+    let profiles: ProfileStore
+    let host: HostSettingsStore
+    let cloudURL: URL
+    let statePath: String
+    var profileDirectory: URL { root.appendingPathComponent("Profiles", isDirectory: true) }
+    var hostURL: URL { root.appendingPathComponent("host.json") }
+    var runtimeURL: URL { root.appendingPathComponent("runtime.json") }
+
+    init(cloudURL: URL? = nil, pruneSavedLogs: @escaping @MainActor (LogRetention) -> Void = { _ in }) throws {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        runtime = RuntimeSettings(path: root.appendingPathComponent("runtime.json").path)
+        profiles = ProfileStore(root: root, runtime: runtime)
+        host = HostSettingsStore(path: root.appendingPathComponent("host.json").path, pruneSavedLogs: pruneSavedLogs)
+        self.cloudURL = cloudURL ?? root.appendingPathComponent("backup.json")
+        statePath = root.appendingPathComponent("sync.json").path
+        try Data("""
+        {"isEnabled": true, "deviceID": "\(UUID().uuidString)"}
+        """.utf8).write(to: URL(fileURLWithPath: statePath))
+    }
+
+    func makeStore(
+        profiles: ProfileStore? = nil,
+        readSnapshot: @escaping @MainActor (URL) async throws -> ICloudBackupSnapshot? = ICloudBackupStore.readSnapshotIfExists(at:),
+        validateRestoreYAML: @escaping @Sendable (String) async throws -> Void = { _ = try await ProfileStore.validateYAML($0) }
+    ) -> ICloudBackupStore {
+        ICloudBackupStore(
+            statePath: statePath, profileDirectory: profileDirectory, profiles: profiles ?? self.profiles,
+            runtime: runtime, host: host, backupURL: { cloudURL }, readSnapshot: readSnapshot,
+            validateRestoreYAML: validateRestoreYAML
+        )
+    }
+
+    func writeCloudBackup(names: [String], host: HostSettings = .defaults) throws -> ICloudBackupSnapshot {
+        let entries = names.map { name in
+            ICloudBackupProfile(profile: Profile(name: name, fileName: "\(name).yaml"), yaml: "mixed-port: 7900\n")
+        }
+        var runtime = RuntimeSettings.Snapshot.defaults
+        runtime.activeProfileID = entries.first?.profile.id
+        let snapshot = ICloudBackupSnapshot(
+            createdAt: Date(timeIntervalSince1970: 1_700_000_000), sourceDeviceID: UUID(), appVersion: nil,
+            content: .init(runtimeSettings: runtime, hostSettings: host, profiles: entries)
+        )
+        try ICloudBackupSnapshot.fileEncoder.encode(snapshot).write(to: cloudURL)
+        return snapshot
+    }
+
+    func cleanUp() {
+        try? FileManager.default.removeItem(at: root)
+    }
+}
+
+@MainActor private func withPausedSync(
+    _ store: ICloudBackupStore,
+    at gate: SyncGate,
+    _ whilePaused: () async throws -> Void
+) async throws {
+    let sync = Task {
+        await store.syncNow()
+        await gate.resume()
+    }
+    do {
+        try #require(await gate.waitUntilPaused())
+        try await whilePaused()
+    } catch {
+        sync.cancel()
+        await gate.resume()
+        await sync.value
+        throw error
+    }
+    await gate.resume()
+    await sync.value
+}
+
+@MainActor private func waitUntil(_ predicate: () -> Bool) async -> Bool {
+    let deadline = ContinuousClock.now + .seconds(5)
+    while !predicate() {
+        guard ContinuousClock.now < deadline, !Task.isCancelled else { return false }
+        try? await Task.sleep(for: .milliseconds(20))
+    }
+    return true
+}
+
+private actor SyncGate {
+    private var paused: CheckedContinuation<Void, Never>?
+    private var released = false
+
+    func pause() async {
+        guard !released else { return }
+        await withCheckedContinuation { continuation in
+            paused = continuation
+        }
+    }
+
+    func waitUntilPaused() async -> Bool {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while paused == nil, !released {
+            guard ContinuousClock.now < deadline, !Task.isCancelled else { return false }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        return paused != nil
+    }
+
+    func resume() {
+        released = true
+        paused?.resume()
+        paused = nil
+    }
+}
+
+private final class NotificationCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var total = 0
+
+    var count: Int { lock.withLock { total } }
+
+    func record() {
+        lock.withLock { total += 1 }
     }
 }
 

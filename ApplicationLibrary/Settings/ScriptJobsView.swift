@@ -92,7 +92,7 @@ private struct ScriptJobRunView: View {
                     Task {
                         defer { isRunning = false }
                         do {
-                            output = try await client.runScriptJob(name: job.name, input: input)
+                            output = try await client.runScriptJob(job, input: input)
                         } catch {
                             failure = error.localizedDescription
                         }

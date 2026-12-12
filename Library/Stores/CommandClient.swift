@@ -7,9 +7,17 @@ import Observation
 @preconcurrency import Libmihomo
 
 public struct ScriptJobInfo: Decodable, Identifiable, Sendable {
+    public let id: String
     public let name: String
     public let cron: String?
-    public var id: String { name }
+}
+
+private enum ScriptJobError: LocalizedError {
+    case unavailable
+
+    var errorDescription: String? {
+        String(localized: "This script job is no longer available. Go back and refresh the job list.", bundle: .main)
+    }
 }
 
 public enum CommandConnectionState: Equatable, Sendable {
@@ -188,9 +196,13 @@ public final class CommandClient: ControllerTransport {
         return try JSONDecoder().decode([ScriptJobInfo].self, from: data)
     }
 
-    public func runScriptJob(name: String, input: String) async throws -> String {
+    public func runScriptJob(_ job: ScriptJobInfo, input: String) async throws -> String {
         guard let client = goClient else { throw ControllerIPCError.notConnected }
-        return try await Task.detached { try client.runScriptJob(name, input: input).output }.value
+        return try await Task.detached {
+            let result = try client.runScriptJob(job.name, id_: job.id, input: input)
+            guard !result.unavailable else { throw ScriptJobError.unavailable }
+            return result.output
+        }.value
     }
 
     /// Turn on log buffering. Subsequent log frames from the extension

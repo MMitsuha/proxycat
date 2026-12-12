@@ -1,0 +1,231 @@
+package libmihomo
+
+import (
+	"errors"
+	"fmt"
+	"reflect"
+	"slices"
+	"strings"
+
+	C "github.com/metacubex/mihomo/constant"
+	"go.yaml.in/yaml/v3"
+)
+
+type mitmScope struct {
+	Enable bool                     `yaml:"enable"`
+	Domain []string                 `yaml:"domain"`
+	Ports  []uint16                 `yaml:"ports"`
+	Policy C.MitmEncryptedSNIPolicy `yaml:"encrypted-sni-policy"`
+}
+
+type mitmPortScope struct {
+	allDomains bool
+	domains    map[string]bool
+	policy     C.MitmEncryptedSNIPolicy
+}
+
+func mergedMitmScope(roots []*yaml.Node) (mitmScope, error) {
+	var combined mitmScope
+	byPort := map[uint16]*mitmPortScope{}
+	domains := map[string]bool{}
+	allDomains := false
+	var fallback mitmScope
+	scopes := make([]mitmScope, len(roots))
+	disabledBlocks := make([]*yaml.Node, len(roots))
+	incompatible := errors.New("the selected profiles' MITM interception scopes cannot be represented by one domain list, port list and encrypted SNI policy")
+	for i, root := range roots {
+		block := sectionValue(root, "mitm")
+		if block == nil {
+			continue
+		}
+		if block.Kind != yaml.MappingNode && !(i == 0 && block.Kind == yaml.AliasNode) {
+			return mitmScope{}, fmt.Errorf("profile %d: mitm must be a mapping", i+1)
+		}
+		if hasMergeKey(block) {
+			return mitmScope{}, inheritedMergeFieldError(i, "mitm block")
+		}
+		var scope mitmScope
+		if err := block.Decode(&scope); err != nil {
+			return mitmScope{}, fmt.Errorf("profile %d: invalid mitm settings: %w", i+1, err)
+		}
+		if !scope.Enable {
+			disabledBlocks[i] = block
+			continue
+		}
+		if !fallback.Enable {
+			fallback = scope
+		}
+		if len(scope.Ports) == 0 {
+			continue
+		}
+		scopes[i] = scope
+		combined.Enable = true
+		policy := scope.Policy
+		if len(scope.Domain) == 0 {
+			allDomains = true
+			policy = C.MitmEncryptedSNIMitm
+		}
+		for _, selector := range scope.Domain {
+			if !domains[selector] {
+				domains[selector] = true
+				combined.Domain = append(combined.Domain, selector)
+			}
+		}
+		for _, port := range scope.Ports {
+			current, ok := byPort[port]
+			if !ok {
+				current = &mitmPortScope{domains: map[string]bool{}}
+				byPort[port] = current
+				combined.Ports = append(combined.Ports, port)
+			}
+			if policy != C.MitmEncryptedSNISkip {
+				if current.policy != C.MitmEncryptedSNISkip && current.policy != policy {
+					return mitmScope{}, incompatible
+				}
+				current.policy = policy
+			}
+			if len(scope.Domain) == 0 {
+				current.allDomains = true
+			}
+			for _, selector := range scope.Domain {
+				current.domains[selector] = true
+			}
+		}
+	}
+	if fallback.Enable {
+		for i, block := range disabledBlocks {
+			if block != nil {
+				if err := checkDisabledMitmEntries(block, i); err != nil {
+					return mitmScope{}, err
+				}
+			}
+		}
+	}
+	if !combined.Enable {
+		return fallback, nil
+	}
+
+	// A single MITM block applies exactly the same domain selectors and
+	// encrypted SNI policy to each port. Compare selector sets conservatively:
+	// provider-backed and wildcard selectors can overlap in general.
+	combined.Policy = byPort[combined.Ports[0]].policy
+	for _, scope := range byPort {
+		if scope.allDomains != allDomains || (!allDomains && len(scope.domains) != len(domains)) || scope.policy != combined.Policy {
+			return mitmScope{}, incompatible
+		}
+	}
+	if allDomains {
+		combined.Domain = nil
+		combined.Policy = fallback.Policy
+	} else if err := checkMitmScopeProviders(roots, scopes); err != nil {
+		return mitmScope{}, err
+	}
+	return combined, nil
+}
+
+func checkDisabledMitmEntries(block *yaml.Node, index int) error {
+	type entry struct {
+		Enabled *bool `yaml:"enabled"`
+	}
+	var activity struct {
+		Rules []entry `yaml:"rules"`
+		Jobs  []entry `yaml:"jobs"`
+	}
+	if err := block.Decode(&activity); err != nil {
+		return fmt.Errorf("profile %d: invalid MITM rules or jobs: %w", index+1, err)
+	}
+	for _, section := range []struct {
+		name    string
+		entries []entry
+	}{{"rules", activity.Rules}, {"jobs", activity.Jobs}} {
+		for row, entry := range section.entries {
+			if entry.Enabled == nil || *entry.Enabled {
+				return fmt.Errorf("profile %d: merging would activate mitm.%s[%d] from a disabled MITM profile", index+1, section.name, row)
+			}
+		}
+	}
+	return nil
+}
+
+func checkMitmScopeProviders(roots []*yaml.Node, scopes []mitmScope) error {
+	for i, scope := range scopes {
+		for _, selector := range scope.Domain {
+			kind, names, _ := strings.Cut(selector, ":")
+			if !strings.EqualFold(kind, "rule-set") {
+				continue
+			}
+			names, _, _ = strings.Cut(names, ":")
+			for name := range strings.SplitSeq(names, ",") {
+				source, _ := mappingValue(sectionValue(roots[i], "rule-providers"), name)
+				for _, earlier := range roots[:i] {
+					previous, exists := mappingValue(sectionValue(earlier, "rule-providers"), name)
+					if !exists {
+						continue
+					}
+					// Named merging keeps the first definition across profiles.
+					var previousValue, sourceValue any
+					if source == nil || source.Decode(&sourceValue) != nil || previous.Decode(&previousValue) != nil ||
+						!reflect.DeepEqual(sourceValue, previousValue) {
+						return fmt.Errorf("profile %d: the MITM interception scope references rule provider %q with a different earlier definition", i+1, name)
+					}
+					break
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func (m *profileMerger) applyMitmScope(scope mitmScope) error {
+	block := sectionValue(m.base, "mitm")
+	var existing mitmScope
+	if block != nil {
+		if err := block.Decode(&existing); err != nil {
+			return fmt.Errorf("the first profile's mitm settings are invalid: %w", err)
+		}
+	}
+	for _, field := range []struct {
+		key       string
+		value     any
+		unchanged bool
+	}{
+		{"enable", scope.Enable, existing.Enable == scope.Enable},
+		{"domain", scope.Domain, slices.Equal(existing.Domain, scope.Domain)},
+		{"ports", scope.Ports, slices.Equal(existing.Ports, scope.Ports)},
+		{"encrypted-sni-policy", scope.Policy, existing.Policy == scope.Policy},
+	} {
+		if field.unchanged {
+			continue
+		}
+		block, err := m.baseMapping("mitm")
+		if err != nil {
+			return err
+		}
+		var replacement yaml.Node
+		if err := replacement.Encode(field.value); err != nil {
+			return fmt.Errorf("could not encode mitm.%s: %w", field.key, err)
+		}
+		current, exists := mappingValue(block, field.key)
+		if !exists {
+			block.Content = append(block.Content, proxyString(field.key), &replacement)
+			continue
+		}
+		if err := checkMergeable(current, "mitm."+field.key, 0); err != nil {
+			return err
+		}
+		if replacement.Kind == yaml.SequenceNode && current.Kind == yaml.SequenceNode {
+			replacement.Style = current.Style
+			for i, value := range replacement.Content {
+				for _, previous := range current.Content {
+					if previous.Kind == value.Kind && previous.Value == value.Value {
+						replacement.Content[i] = previous
+						break
+					}
+				}
+			}
+		}
+		replacement.HeadComment, replacement.LineComment, replacement.FootComment = current.HeadComment, current.LineComment, current.FootComment
+		*current = replacement
+	}
+	return nil
+}

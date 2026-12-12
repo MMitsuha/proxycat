@@ -9,7 +9,7 @@ import Observation
 /// CoreData / GRDB dependency to keep the binary small.
 @MainActor @Observable
 public final class ProfileStore {
-    public static let shared = ProfileStore()
+    public static let shared = ProfileStore(requiresProfile: { ExtensionProfile.shared.requiresActiveProfile })
 
     /// Posted whenever the active profile selection changes, or the
     /// active profile's YAML on disk is rewritten. Picked up by
@@ -32,6 +32,7 @@ public final class ProfileStore {
 
     @ObservationIgnored private let root: URL
     @ObservationIgnored private let runtime: RuntimeSettings
+    @ObservationIgnored private let requiresProfile: @MainActor () -> Bool
     private var directory: URL { root.appendingPathComponent("Profiles", isDirectory: true) }
     private var indexURL: URL { directory.appendingPathComponent(AppConfiguration.profileIndexFileName) }
     @ObservationIgnored private let logger = ProxyCatLogger(
@@ -44,9 +45,11 @@ public final class ProfileStore {
     @ObservationIgnored private var catalogLoaded = false
     @ObservationIgnored private var isSeeding = false
 
-    init(root: URL = FilePath.sharedDirectory, runtime: RuntimeSettings = .shared) {
+    init(root: URL = FilePath.sharedDirectory, runtime: RuntimeSettings = .shared,
+         requiresProfile: @escaping @MainActor () -> Bool = { false }) {
         self.root = root
         self.runtime = runtime
+        self.requiresProfile = requiresProfile
         reload()
     }
 
@@ -60,24 +63,11 @@ public final class ProfileStore {
             logger.error("Could not access profile directory: \(error.localizedDescription)")
             return
         }
-        if FileManager.default.fileExists(atPath: indexURL.path) {
-            // A present-but-undecodable index is a transient / corruption
-            // problem, not "the user has no profiles". Treating it as an
-            // empty catalog would also clear RuntimeSettings' active id
-            // and leave the tunnel without a config, so keep the last
-            // known-good catalog instead.
-            guard let data = try? Data(contentsOf: indexURL) else {
-                logger.error("Could not read profile index at \(indexURL.path)")
-                return
-            }
-            guard let decoded = try? JSONDecoder().decode([Profile].self, from: data),
-                  (try? Self.validateProfileIdentities(decoded)) != nil else {
-                logger.error("Could not decode profile index at \(indexURL.path)")
-                return
-            }
-            profiles = decoded
-        } else {
-            profiles = []
+        do {
+            profiles = try readCatalog() ?? []
+        } catch {
+            logger.error("Could not read profile index at \(indexURL.path): \(error.localizedDescription)")
+            return
         }
         // RuntimeSettings is the single source of truth across host /
         // extension. Repair it when the stored id is missing from the
@@ -100,6 +90,33 @@ public final class ProfileStore {
         return profiles.first(where: { $0.id == id })
     }
 
+    func hasReadableCatalog() -> Bool {
+        guard catalogLoaded else { return false }
+        do {
+            if let catalog = try readCatalog() {
+                return catalog == profiles
+            }
+            let entries = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            return profiles.isEmpty && !entries.contains {
+                $0.lastPathComponent == indexURL.lastPathComponent || ["yaml", "yml"].contains($0.pathExtension.lowercased())
+            }
+        } catch {
+            return false
+        }
+    }
+
+    private func readCatalog() throws -> [Profile]? {
+        let data: Data
+        do {
+            data = try Data(contentsOf: indexURL)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return nil
+        }
+        let catalog = try JSONDecoder().decode([Profile].self, from: data)
+        try Self.validateProfileIdentities(catalog)
+        return catalog
+    }
+
     private func checkWritable() throws {
         guard !isRestoring else { throw CancellationError() }
         if !catalogLoaded { reload() }
@@ -107,18 +124,35 @@ public final class ProfileStore {
     }
 
     public func setActive(_ profile: Profile) throws {
+        guard try select(profile) else { return }
+        NotificationCenter.default.post(name: Self.activeContentDidChange, object: self)
+    }
+
+    /// Callers that await a reload directly must not also queue a notification-driven reload.
+    @discardableResult
+    func select(_ profile: Profile) throws -> Bool {
         try checkWritable()
         guard profiles.contains(where: { $0.id == profile.id }) else { throw ProfileError.profileDeleted }
-        guard activeProfileID != profile.id else { return }
+        guard activeProfileID != profile.id else { return false }
         try runtime.setActiveProfileID(profile.id)
         activeProfileID = profile.id
-        NotificationCenter.default.post(name: Self.activeContentDidChange, object: self)
+        NotificationCenter.default.post(name: Self.catalogDidChange, object: self)
+        return true
     }
 
     /// Reads a profile's YAML off the main actor. Editor surfaces call
     /// this instead of reimplementing the detached-read dance.
     public nonisolated static func readYAML(of profile: Profile) async throws -> String {
-        let url = FilePath.profileURL(named: profile.fileName)
+        try await readYAML(at: FilePath.profileURL(named: profile.fileName))
+    }
+
+    func readCurrentYAML(of profile: Profile) async throws -> String {
+        let yaml = try await Self.readYAML(at: directory.appendingPathComponent(profile.fileName))
+        guard profiles.contains(profile) else { throw ProfileError.contentChanged }
+        return yaml
+    }
+
+    private nonisolated static func readYAML(at url: URL) async throws -> String {
         return try await Task.detached(priority: .userInitiated) {
             try String(contentsOf: url, encoding: .utf8)
         }.value
@@ -142,8 +176,10 @@ public final class ProfileStore {
         try await saveContent(validated, of: profile, name: name, generation: generation, expectedYAML: expectedYAML)
     }
 
-    public func updateContent(of profile: Profile, validatedYAML: ValidatedProfileYAML, name: String? = nil) async throws {
-        try await saveContent(validatedYAML, of: profile, name: name, generation: restoreGeneration)
+    public func updateContent(of profile: Profile, validatedYAML: ValidatedProfileYAML, name: String? = nil,
+                              expectedYAML: String? = nil) async throws {
+        try await saveContent(validatedYAML, of: profile, name: name, generation: restoreGeneration,
+                              expectedYAML: expectedYAML)
     }
 
     private func saveContent(
@@ -151,6 +187,7 @@ public final class ProfileStore {
         skipUnchanged: Bool = false, expectedYAML: String? = nil
     ) async throws {
         let before = try profiles[currentIndex(for: profile, generation: generation)]
+        if name != nil, before.name != profile.name { throw ProfileError.contentChanged }
         let destination = directory.appendingPathComponent(profile.fileName)
         var item = StagedItem()
         let staging = item.url
@@ -369,6 +406,7 @@ public final class ProfileStore {
         try checkWritable()
         guard let current = profiles.first(where: { $0.id == profile.id }) else { return }
         let remaining = profiles.filter { $0.id != current.id }
+        if remaining.isEmpty, requiresProfile() { throw ProfileError.tunnelRequiresProfile }
         let selection = Self.repairedActiveProfileID(profiles: remaining, storedID: activeProfileID)
         try writeIndex(remaining, active: selection)
         try? FileManager.default.removeItem(at: directory.appendingPathComponent(current.fileName))
@@ -399,7 +437,7 @@ public final class ProfileStore {
     }
 
     /// A staged YAML, index, or profile directory on the same APFS volume as its destination.
-    private struct StagedItem {
+    struct StagedItem {
         let url: URL
         private var containsOnlyBackup = false
 
@@ -440,6 +478,24 @@ public final class ProfileStore {
         contentsByID: [UUID: String],
         activeProfileID requestedActiveProfileID: UUID?
     ) async throws {
+        try await replaceAll(
+            with: profiles,
+            contentsByID: contentsByID,
+            activeProfileID: requestedActiveProfileID,
+            validateYAML: { _ = try await Self.validateYAML($0) },
+            beforeInstall: {},
+            commitSettings: { try runtime.setActiveProfileID($0) }
+        )
+    }
+
+    func replaceAll(
+        with profiles: [Profile],
+        contentsByID: [UUID: String],
+        activeProfileID requestedActiveProfileID: UUID?,
+        validateYAML: @escaping @Sendable (String) async throws -> Void,
+        beforeInstall: () throws -> Void,
+        commitSettings: (UUID?) throws -> Void
+    ) async throws {
         guard !isRestoring else { throw CancellationError() }
         isRestoring = true
         restoreGeneration += 1
@@ -452,16 +508,18 @@ public final class ProfileStore {
             try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: false)
             for profile in restored {
                 guard let content = contentsByID[profile.id] else { throw ProfileRestoreError.missingContent(profile.name) }
-                _ = try await Self.validateYAML(content)
+                try await validateYAML(content)
                 try Data(content.utf8).write(to: staging.appendingPathComponent(profile.fileName))
             }
             // Write the manifest last so interrupted staging cannot look complete.
             try JSONFileStore.save(restored, to: staging.appendingPathComponent(AppConfiguration.profileIndexFileName).path)
         }.value
         try Task.checkCancellation()
+        try beforeInstall()
+        if restored.isEmpty, requiresProfile() { throw ProfileError.tunnelRequiresProfile }
         let selection = Self.repairedActiveProfileID(profiles: restored, storedID: requestedActiveProfileID)
         try item.install(at: directory) {
-            try runtime.setActiveProfileID(selection)
+            try commitSettings(selection)
         }
         catalogLoaded = true
         publish(restored, active: selection, reloadActive: true)

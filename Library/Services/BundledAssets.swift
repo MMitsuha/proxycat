@@ -1,3 +1,4 @@
+import CryptoKit
 import Darwin
 import Foundation
 
@@ -155,19 +156,70 @@ public enum BundledAssets {
         return true
     }
 
-    /// Directories are installed whole. If another process won the race,
-    /// `rename` reports EEXIST / ENOTEMPTY and we keep the winner.
-    private static func installDirectory(_ asset: BundledAsset, at dest: URL, fm: FileManager) throws -> Bool {
-        if fm.fileExists(atPath: dest.path) { return false }
-        let temp = temporaryInstallURL(for: dest)
-        try fm.copyItem(at: asset.bundleURL, to: temp)
-        if rename(temp.path, dest.path) != 0 {
-            let code = errno
-            try? fm.removeItem(at: temp)
-            if code == EEXIST || code == ENOTEMPTY {
-                return false
+    static let legacyUIBackup = ".ui-before-upgrade"
+    private static let uiMarker = ".proxycat-installed-sha256"
+
+    /// A content fingerprint also catches same-size changes to scripts or styles.
+    private static func fingerprint(_ directory: URL, fm: FileManager) throws -> Data {
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey]
+        let entries = try fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys))
+        var manifest = Data()
+        for entry in entries.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+            let name = entry.lastPathComponent
+            if name == uiMarker || name == ".gitkeep" { continue }
+            let values = try entry.resourceValues(forKeys: keys)
+            guard values.isSymbolicLink != true else { throw CocoaError(.fileReadUnknown) }
+            manifest.append(contentsOf: SHA256.hash(data: Data(name.utf8)))
+            if values.isDirectory == true {
+                manifest.append(1)
+                manifest.append(try fingerprint(entry, fm: fm))
+            } else if values.isRegularFile == true {
+                manifest.append(0)
+                let data = try Data(contentsOf: entry, options: .mappedIfSafe)
+                manifest.append(contentsOf: SHA256.hash(data: data))
+            } else {
+                throw CocoaError(.fileReadUnknown)
             }
-            throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+        }
+        return Data(SHA256.hash(data: manifest))
+    }
+
+    static func installDirectory(_ asset: BundledAsset, at dest: URL, fm: FileManager) throws -> Bool {
+        let index = asset.bundleURL.appendingPathComponent("index.html")
+        guard (try index.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) > 0 else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        let bundled = try fingerprint(asset.bundleURL, fm: fm)
+        let exists = fm.fileExists(atPath: dest.path)
+        var legacy = false
+        if exists {
+            let marker = dest.appendingPathComponent(uiMarker)
+            let recorded = try? Data(contentsOf: marker)
+            if recorded == bundled { return false }
+            let current = try fingerprint(dest, fm: fm)
+            if let recorded {
+                guard recorded == current else { return false }
+            } else if current != bundled {
+                // Only migrate old stock panels. Keep the old directory in
+                // case an installation from before the marker was customized.
+                guard fm.fileExists(atPath: dest.appendingPathComponent(".gitkeep").path),
+                      let html = try? String(contentsOf: dest.appendingPathComponent("index.html"), encoding: .utf8),
+                      html.contains("<title>MetaCubeXD</title>") else { return false }
+                legacy = true
+            }
+        }
+        let temp = temporaryInstallURL(for: dest)
+        defer { try? fm.removeItem(at: temp) }
+        try fm.copyItem(at: asset.bundleURL, to: temp)
+        try bundled.write(to: temp.appendingPathComponent(uiMarker), options: .atomic)
+        if legacy {
+            let backup = dest.deletingLastPathComponent().appendingPathComponent(legacyUIBackup)
+            guard !fm.fileExists(atPath: backup.path) else { return false }
+            try fm.copyItem(at: dest, to: backup)
+        }
+        guard renamex_np(temp.path, dest.path, UInt32(exists ? RENAME_SWAP : RENAME_EXCL)) == 0 else {
+            if errno == EEXIST { return false }
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
         return true
     }

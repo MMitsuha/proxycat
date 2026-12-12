@@ -10,7 +10,9 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 from .config import (
     DEFAULT_GEO_BASE,
@@ -122,14 +124,55 @@ def _clear_directory(destination: Path) -> None:
             child.unlink()
 
 
-def _sync_directory(destination: Path, source: Path) -> None:
-    _clear_directory(destination)
-    for child in source.iterdir():
-        target = destination / child.name
-        if child.is_dir() and not child.is_symlink():
-            shutil.copytree(child, target, symlinks=True)
+class _PanelEntry(HTMLParser):
+    def __init__(self, root: Path) -> None:
+        super().__init__()
+        self.root = root.resolve()
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attributes = dict(attrs)
+        if tag == "script":
+            ref = attributes.get("src")
+        elif tag == "link" and attributes.get("rel") in ("stylesheet", "modulepreload"):
+            ref = attributes.get("href")
         else:
-            shutil.copy2(child, target, follow_symlinks=False)
+            return
+        if not ref:
+            return
+        parts = urlsplit(ref)
+        if parts.scheme or parts.netloc:
+            return
+        asset = (self.root / unquote(parts.path).lstrip("/")).resolve()
+        if self.root not in asset.parents or not asset.is_file() or not asset.stat().st_size:
+            raise BuildError(f"external UI is missing a required asset: {ref}")
+
+
+def _sync_directory(destination: Path, source: Path) -> None:
+    # Stage on the destination volume. Never clean the live UI before copying.
+    try:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=destination.parent, prefix=".ui-") as tmp:
+            staged = Path(tmp) / "staged"
+            shutil.copytree(source, staged)
+            index = staged / "index.html"
+            if not index.is_file() or index.stat().st_size == 0:
+                raise BuildError("external UI is missing a non-empty index.html")
+            entry = _PanelEntry(staged)
+            entry.feed(index.read_text(encoding="utf-8"))
+            entry.close()
+            if (destination / ".gitkeep").exists():
+                (staged / ".gitkeep").touch()
+            previous = Path(tmp) / "previous"
+            if destination.exists():
+                destination.rename(previous)
+            try:
+                staged.rename(destination)
+            except BaseException:
+                if previous.exists():
+                    previous.rename(destination)
+                raise
+    except (OSError, ValueError) as error:
+        raise BuildError(f"could not install external UI: {error}") from error
 
 
 def fetch_ui() -> None:

@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"slices"
+	"strings"
 
 	"github.com/metacubex/mihomo/common/yaml"
 	"github.com/metacubex/mihomo/component/age"
@@ -28,6 +29,21 @@ func decodeMobileProfile(data []byte) (*mobileProfile, error) {
 	p := &mobileProfile{RawConfig: config.DefaultRawConfig()}
 	if err := yaml.Unmarshal(data, p); err != nil {
 		return nil, err
+	}
+	// Match the TUN listener's supported modes and DNS hijack addresses.
+	switch p.Tun.DNSMode {
+	case "", "disabled", "native", "hijack":
+	default:
+		return nil, fmt.Errorf("tun.dns-mode: unsupported mode %q", p.Tun.DNSMode)
+	}
+	for _, entry := range p.Tun.DNSHijack {
+		address := entry
+		if _, after, found := strings.Cut(address, "://"); found {
+			address = after
+		}
+		if _, err := netip.ParseAddrPort(strings.Replace(address, "any", "0.0.0.0", 1)); err != nil {
+			return nil, fmt.Errorf("tun.dns-hijack: invalid address %q: %w", entry, err)
+		}
 	}
 	if p.GeodataLoader == "standard" {
 		p.GeodataLoader = "memconservative"
@@ -134,6 +150,9 @@ func PrepareIOSNetworkPlan() (string, error) {
 	defer startMu.Unlock()
 	if started.Load() {
 		return "", fmt.Errorf("tunnel is already running")
+	}
+	if stopDone != nil {
+		return "", errMihomoStopping
 	}
 	pendingSession = nil
 	initialBytes := MemoryUsage()

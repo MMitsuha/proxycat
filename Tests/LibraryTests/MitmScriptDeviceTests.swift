@@ -89,8 +89,12 @@ final class MitmScriptDeviceTests: XCTestCase {
         try client.connect(socket)
         defer { client.close() }
         let jobs = try JSONDecoder().decode([[String: String]].self, from: client.listScriptJobs())
-        XCTAssertEqual(jobs, [["name": "echo", "cron": "* * * * *"]])
-        XCTAssertEqual(try client.runScriptJob("echo", input: "猫").output, "ack:manual猫")
+        XCTAssertEqual(jobs.count, 1)
+        XCTAssertEqual(jobs.first?["name"], "echo")
+        XCTAssertEqual(jobs.first?["cron"], "* * * * *")
+        let id = try XCTUnwrap(jobs.first?["id"])
+        XCTAssertFalse(id.isEmpty)
+        XCTAssertEqual(try client.runScriptJob("echo", id_: id, input: "猫").output, "ack:manual猫")
         wait(for: [cron], timeout: 75)
     }
 

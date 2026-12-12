@@ -25,9 +25,11 @@ final class SavedLogFileViewModel {
             document = loaded
         } catch is CancellationError {
         } catch let readError as SavedLogFileReadError {
+            document = nil
             loadErrorIsRetryable = false
             loadError = readError.localizedDescription
         } catch {
+            document = nil
             loadError = error.localizedDescription
         }
         isLoading = false

@@ -2,10 +2,13 @@ package libmihomo
 
 import (
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/metacubex/mihomo/config"
+	C "github.com/metacubex/mihomo/constant"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -84,10 +87,9 @@ rules:
   - DOMAIN-SUFFIX,example.com,Beta
   - MATCH,Select
 mitm:
-  enable: false
+  enable: true
   domain:
     - a.example
-    - b.example
   ports:
     - 80
     - 443
@@ -241,8 +243,8 @@ func TestMergeProfilesCombinesEverything(t *testing.T) {
 	if enabled, ok := mitm["enable"].(bool); !ok || !enabled {
 		t.Errorf("mitm.enable = %#v, want true (any profile enabling wins)", mitm["enable"])
 	}
-	if domain := stringList(t, mitm["domain"]); !equalStrings(domain, []string{"a.example", "b.example"}) {
-		t.Errorf("mitm.domain = %v, want [a.example b.example]", domain)
+	if domain := stringList(t, mitm["domain"]); !equalStrings(domain, []string{"a.example"}) {
+		t.Errorf("mitm.domain = %v, want [a.example]", domain)
 	}
 	if ports := stringList(t, mitm["ports"]); !equalStrings(ports, []string{"443", "80"}) {
 		t.Errorf("mitm.ports = %v, want [443 80]", ports)
@@ -254,7 +256,7 @@ func TestMergeProfilesCombinesEverything(t *testing.T) {
 }
 
 func TestMergeProfilesDeduplicatesIdenticalMITMRules(t *testing.T) {
-	a := "mitm:\n  rules:\n    - url: \"https://same.example/r.js\"\n      action: reject\n"
+	a := "mitm:\n  enable: true\n  rules:\n    - url: \"https://same.example/r.js\"\n      action: reject\n"
 	b := "mitm:\n  enable: true\n  rules:\n    - url: \"https://same.example/r.js\"\n      action: reject\n"
 	merged := mergeProfiles(t, a, b)
 	root := mergedRoot(t, merged)
@@ -282,16 +284,125 @@ func TestMergeProfilesEnablesMITMWhenOnlyLaterProfileDoes(t *testing.T) {
 }
 
 func TestMergeProfilesKeepsFirstMITMDomainsWhenLaterDisables(t *testing.T) {
-	a := "mitm:\n  enable: true\n  domain: [a.example]\n"
-	b := "mitm:\n  enable: false\n  domain: [b.example]\n"
-	merged := mergeProfiles(t, a, b)
-	root := mergedRoot(t, merged)
-	mitm := root["mitm"].(map[string]any)
-	if enabled, _ := mitm["enable"].(bool); !enabled {
-		t.Error("mitm.enable should stay true")
+	a := "mitm: {enable: true, domain: [a.example], ports: [443]}"
+	b := "mitm: {enable: false, domain: [b.example], ports: [8443], encrypted-sni-policy: reject}"
+	for _, pair := range [][]string{{a, b}, {b, a}} {
+		merged := mergeProfiles(t, pair...)
+		raw, err := config.UnmarshalRawConfig([]byte(merged))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !raw.Mitm.Enable || !equalStrings(raw.Mitm.Domain, []string{"a.example"}) ||
+			len(raw.Mitm.Ports) != 1 || raw.Mitm.Ports[0] != 443 || raw.Mitm.EncryptedSNIPolicy.String() != "skip" {
+			t.Fatalf("unexpected combined MITM scope:\n%s", merged)
+		}
 	}
-	if domain := stringList(t, mitm["domain"]); !equalStrings(domain, []string{"a.example", "b.example"}) {
-		t.Errorf("mitm.domain = %v, want both profiles' domains", domain)
+}
+
+func TestMergeProfilesPreservesMITMScope(t *testing.T) {
+	const a443 = "mitm: {enable: true, domain: [a.example], ports: [443]}"
+	const b8443 = "mitm: {enable: true, domain: [b.example], ports: [8443]}"
+	const all443 = "mitm: {enable: true, domain: [], ports: [443]}"
+	const a8443 = "mitm: {enable: true, domain: [a.example], ports: [8443]}"
+	const b443 = "mitm: {enable: true, domain: [b.example], ports: [443]}"
+	const noPorts = "mitm: {enable: true, domain: [b.example]}"
+	const disabledPorts = "mitm: {enable: false, domain: [b.example], ports: [8443]}"
+	const rejectECH = "mitm: {enable: true, domain: [a.example], ports: [8443], encrypted-sni-policy: reject}"
+	const providerA = "rule-providers: {sites: {type: inline, behavior: domain, payload: [a.example]}}\nmitm: {enable: true, domain: ['rule-set:sites'], ports: [443]}"
+	const providerB = "rule-providers: {sites: {type: inline, behavior: domain, payload: [b.example]}}\nmitm: {enable: true, domain: ['rule-set:sites'], ports: [443]}"
+	for _, tc := range []struct {
+		name    string
+		sources []string
+		want    map[string]bool
+	}{
+		{"different domains and ports", []string{a443, b8443}, nil},
+		{"all domains on one port only", []string{all443, a8443}, nil},
+		{"different encrypted SNI policies per port", []string{a443, rejectECH}, nil},
+		{"different definitions of a MITM rule provider", []string{providerA, providerB}, nil},
+		{"matching domains", []string{a443, a8443}, map[string]bool{"a.example:443": true, "a.example:8443": true}},
+		{"matching ports", []string{a443, b443}, map[string]bool{"a.example:443": true, "b.example:443": true}},
+		{"all domains on a shared port", []string{all443, a443}, map[string]bool{"a.example:443": true, "b.example:443": true, "other.example:443": true}},
+		{"complete rectangle", []string{a443, b8443, a8443, b443}, map[string]bool{"a.example:443": true, "b.example:443": true, "a.example:8443": true, "b.example:8443": true}},
+		{"enabled with no ports", []string{noPorts, a443}, map[string]bool{"a.example:443": true}},
+		{"enabled no ports and disabled with ports", []string{noPorts, disabledPorts}, map[string]bool{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sources := append([]string(nil), tc.sources...)
+			for attempt := 0; attempt < 2; attempt++ {
+				if attempt == 1 {
+					slices.Reverse(sources)
+				}
+				input, err := json.Marshal(sources)
+				if err != nil {
+					t.Fatal(err)
+				}
+				merged, err := MergeProfiles(input)
+				if tc.want == nil {
+					if err == nil || !strings.Contains(err.Error(), "MITM interception scope") {
+						t.Fatalf("expected incompatible scope error, got %v\n%s", err, merged)
+					}
+					continue
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				raw, err := config.UnmarshalRawConfig(merged)
+				if err != nil {
+					t.Fatal(err)
+				}
+				parsed, err := config.ParseRawConfig(raw)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, domain := range []string{"a.example", "b.example", "other.example"} {
+					for _, port := range []uint16{443, 8443} {
+						address := domain + ":" + strconv.Itoa(int(port))
+						got := parsed.Mitm.ShouldHandle(port) && parsed.Mitm.ShouldHandleDomain(domain)
+						if got != tc.want[address] {
+							t.Errorf("intercepts %s = %t, want %t\n%s", address, got, tc.want[address], merged)
+						}
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestMergeProfilesRejectsActivatingDisabledMITMEntries(t *testing.T) {
+	const active = "mitm: {enable: true, domain: [a.example], ports: [443]}"
+	const disabled = "mitm:\n  enable: false\n  domain: [a.example]\n  ports: [443]\n"
+	for field, entries := range map[string]string{
+		"rules": "  rules: [{url: 'https://a.example/', action: reject}]\n",
+		"jobs":  "  jobs: [{name: sample, cron: '0 * * * *', script: 'function main() {}'}]\n",
+	} {
+		t.Run(field, func(t *testing.T) {
+			for _, source := range []string{disabled, strings.Replace(disabled, "  enable: false\n", "", 1)} {
+				for _, pair := range [][]string{{active, source + entries}, {source + entries, active}} {
+					input, err := json.Marshal(pair)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if merged, err := MergeProfiles(input); err == nil || !strings.Contains(err.Error(), "mitm."+field) {
+						t.Fatalf("expected refusal to activate mitm.%s, got %v\n%s", field, err, merged)
+					}
+				}
+			}
+		})
+	}
+	const disabledEntries = disabled + "  rules: [{url: 'https://a.example/', action: reject, enabled: false}]\n  jobs: [{name: sample, enabled: false}]\n"
+	for _, pair := range [][]string{{active, disabledEntries}, {disabledEntries, active}} {
+		merged := mergeProfiles(t, pair...)
+		raw, err := config.UnmarshalRawConfig([]byte(merged))
+		if err != nil {
+			t.Fatal(err)
+		}
+		parsed, err := config.ParseRawConfig(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if parsed.Mitm.Rules.SearchInRequest(func(C.Rewrite) bool { return true }) || len(parsed.ScriptJobs) != 0 {
+			t.Fatalf("individually disabled entries became active:\n%s", merged)
+		}
 	}
 }
 
@@ -335,7 +446,7 @@ proxy-groups:
     type: select
     proxies: [Beta]
 rules:
-  - GEOIP,CN,DIRECT
+  - DOMAIN-SUFFIX,example.org,DIRECT
   - MATCH,Select
 mitm:
   enable: true
@@ -393,6 +504,26 @@ func TestMergeProfilesRejectsAnchoredBaseSection(t *testing.T) {
 	_, err := MergeProfiles(input)
 	if err == nil || !strings.Contains(err.Error(), "anchor") {
 		t.Errorf("error = %v, want the anchored base list rejected", err)
+	}
+}
+
+func TestMergeProfilesRejectsInheritedMergedFields(t *testing.T) {
+	for _, tc := range []struct{ inherited, explicit string }{
+		{"defaults: &defaults {rules: ['DOMAIN,example.org,REJECT']}\n<<: *defaults", "rules: ['MATCH,DIRECT']"},
+		{"mitm: {<<: {enable: true, domain: [a.example], ports: [443]}}", "mitm: {enable: true, domain: [b.example], ports: [8443]}"},
+		{"proxy-groups: [{name: Pick, type: select, <<: {proxies: [REJECT]}}]", "proxy-groups: [{name: Pick, type: select, proxies: [DIRECT]}]"},
+		{"rule-providers: {<<: {sites: {type: inline, behavior: domain, payload: [example.org]}}}", "rule-providers: {other: {type: inline, behavior: domain, payload: [other.example]}}"},
+	} {
+		for _, pair := range [][]string{{tc.inherited, tc.explicit}, {tc.explicit, tc.inherited}} {
+			input, err := json.Marshal(pair)
+			if err != nil {
+				t.Fatal(err)
+			}
+			merged, err := MergeProfiles(input)
+			if err == nil || !strings.Contains(err.Error(), "YAML merge keys") {
+				t.Errorf("expected explicit rejection of YAML inheritance, got %v\n%s", err, merged)
+			}
+		}
 	}
 }
 

@@ -63,8 +63,8 @@
     const isActive = profiles.some((profile) => profile.id === current?.id && profile.isActive);
     nameInput.readOnly = yamlInput.readOnly = tokenInput.readOnly = busy;
     newBtn.disabled = refreshBtn.disabled = $("tokenBtn").disabled = busy;
-    activateBtn.disabled = busy || !current || isActive;
-    activateBtn.textContent = isActive ? "Active" : "Activate";
+    activateBtn.disabled = busy || !current || dirty;
+    activateBtn.textContent = isActive ? "Reapply" : "Activate";
     deleteBtn.disabled = busy || !current;
     for (const row of profileList.querySelectorAll("button")) {
       row.setAttribute("aria-disabled", String(busy));
@@ -155,7 +155,7 @@
       const meta = document.createElement("span");
       meta.className = "profile-meta";
       const source = profile.hasRemote ? "Remote" : "Local";
-      meta.textContent = profile.isActive ? "Active · " + source : source;
+      meta.textContent = profile.isActive ? "Selected · " + source : source;
 
       label.append(name, meta);
       row.append(icon, label);
@@ -195,7 +195,7 @@
       !current || nameInput.value !== current.name || yamlInput.value !== current.yaml
     );
     dirtyIndicator.hidden = !dirty;
-    updateSaveButton();
+    updateControls();
   }
 
   function setDocument(profile, draft = null) {
@@ -289,11 +289,11 @@
       const summary = await api(current ? profilePath(current.id) : "/api/profiles", {
         method: current ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, yaml }),
+        body: JSON.stringify({ name, yaml, revision: current?.revision }),
       });
 
       updateProfileSummary(summary);
-      current = { id: summary.id, name: summary.name, yaml };
+      current = { id: summary.id, name: summary.name, yaml, revision: summary.revision };
       nameInput.value = current.name;
       updateDirtyState();
       renderProfiles();
@@ -307,7 +307,15 @@
       const active = await api(profilePath(current.id) + "/activate", { method: "POST" });
       updateProfileSummary(active);
       renderProfiles();
-      showFeedback("Profile activated.");
+      if (active.application === "failed") {
+        showFeedback("Profile selected, but the tunnel could not reload. Reapply or reconnect the VPN.", true);
+      } else if (active.application === "applied") {
+        showFeedback("Profile applied to the running VPN.");
+      } else if (active.application === "pending") {
+        showFeedback("Profile selected. Tunnel reload pending.");
+      } else {
+        showFeedback("Profile selected for the next VPN connection.");
+      }
     });
   });
 
@@ -315,7 +323,10 @@
     if (!current || busy || !window.confirm('Delete profile "' + current.name + '"?')) return;
     run(async () => {
       const id = current.id;
-      await api(profilePath(id), { method: "DELETE" });
+      await api(profilePath(id), {
+        method: "DELETE",
+        headers: { "If-Match": '"' + current.revision + '"' },
+      });
       profiles = profiles.filter((profile) => profile.id !== id);
       showEmpty();
       profiles = await api("/api/profiles");

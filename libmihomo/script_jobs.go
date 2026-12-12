@@ -15,6 +15,6 @@ func listScriptJobs() string {
 }
 
 // runScriptJob runs a configured job in the tunnel process and returns its text result.
-func runScriptJob(ctx context.Context, name, input string) (string, error) {
-	return scriptjob.Active.Run(ctx, name, input)
+func runScriptJob(ctx context.Context, name, id, input string) (string, error) {
+	return scriptjob.Active.Run(ctx, name, id, input)
 }

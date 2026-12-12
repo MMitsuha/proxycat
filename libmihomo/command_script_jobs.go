@@ -5,17 +5,28 @@ import (
 	"errors"
 	"time"
 
+	"github.com/metacubex/mihomo/component/scriptjob"
 	pb "github.com/proxycat/libmihomo/proto/command"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 )
+
+const scriptJobIDHeader = "proxycat-script-job-id"
 
 func (*commandServiceImpl) ListScriptJobs(context.Context, *pb.ListScriptJobsRequest) (*pb.ListScriptJobsResponse, error) {
 	return &pb.ListScriptJobsResponse{JobsJson: []byte(listScriptJobs())}, nil
 }
 
 func (*commandServiceImpl) RunScriptJob(ctx context.Context, req *pb.RunScriptJobRequest) (*pb.RunScriptJobResponse, error) {
-	output, err := runScriptJob(ctx, req.Name, req.Input)
+	ids := metadata.ValueFromIncomingContext(ctx, scriptJobIDHeader)
+	if len(ids) != 1 || ids[0] == "" {
+		return nil, status.Error(codes.FailedPrecondition, "script job identity is required")
+	}
+	output, err := runScriptJob(ctx, req.Name, ids[0], req.Input)
+	if errors.Is(err, scriptjob.ErrUnavailable) {
+		return nil, status.Error(codes.NotFound, err.Error())
+	}
 	if err != nil {
 		return nil, status.Error(codes.FailedPrecondition, err.Error())
 	}
@@ -37,19 +48,24 @@ func (c *CommandClient) ListScriptJobs() ([]byte, error) {
 	return reply.JobsJson, nil
 }
 
-// ScriptJobResult also represents a successful execution with empty output.
+// ScriptJobResult distinguishes a missing or replaced job from empty output.
 type ScriptJobResult struct {
-	Output string
+	Output      string
+	Unavailable bool
 }
 
-func (c *CommandClient) RunScriptJob(name, input string) (*ScriptJobResult, error) {
+func (c *CommandClient) RunScriptJob(name, id, input string) (*ScriptJobResult, error) {
 	cli := c.grpcClient()
 	if cli == nil {
 		return nil, errors.New("command IPC is not connected")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+	ctx = metadata.AppendToOutgoingContext(ctx, scriptJobIDHeader, id)
 	reply, err := cli.RunScriptJob(ctx, &pb.RunScriptJobRequest{Name: name, Input: input})
+	if status.Code(err) == codes.NotFound {
+		return &ScriptJobResult{Unavailable: true}, nil
+	}
 	if err != nil {
 		return nil, errors.New(grpcMessage(err))
 	}

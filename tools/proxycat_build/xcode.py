@@ -5,8 +5,10 @@ from __future__ import annotations
 import ctypes
 import errno
 import os
+import plistlib
 import tempfile
 from pathlib import Path
+from xml.parsers.expat import ExpatError
 
 from .config import (
     BUILD_DIR,
@@ -130,7 +132,18 @@ def build_macos(
 
 
 def install_macos_app(app: Path, applications: Path = Path("/Applications")) -> Path:
-    destination = applications / app.name
+    # Route by the actual product, including implicit ad hoc builds without a team.
+    try:
+        with (app / "Contents/Info.plist").open("rb") as plist:
+            identifier = plistlib.load(plist)["CFBundleIdentifier"]
+    except (OSError, plistlib.InvalidFileException, ExpatError, KeyError, TypeError) as error:
+        raise BuildError(f"could not identify {app}: {error}") from error
+    if identifier == "io.proxycat.Pcat.Preview":
+        destination = applications / "ProxyCat Preview.app"
+    elif identifier == "io.proxycat.Pcat":
+        destination = applications / "ProxyCat.app"
+    else:
+        raise BuildError(f"unexpected app identifier: {identifier}")
     try:
         with tempfile.TemporaryDirectory(dir=applications, prefix=".ProxyCat-") as temp:
             staged = Path(temp) / app.name

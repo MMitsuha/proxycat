@@ -251,6 +251,32 @@ import Testing
         }
     }
 
+    @Test(arguments: [MitmRewriteRule.Action.requestHeader, .responseHeader])
+    func headerRemovalCanBeEditedAndReenabled(action: MitmRewriteRule.Action) throws {
+        var yaml = """
+        mitm:
+          rules:
+            - url: example.com
+              action: \(action.rawValue)
+              old: '^X-Remove:.*$'
+        """
+        var draft = try MitmProfileConfigYAML.editableConfig(from: yaml)
+        #expect(draft.rules.count == 1)
+        #expect(draft.rules[0].new.isEmpty)
+        draft.rules[0].description = "Remove the example header"
+        yaml = try MitmProfileConfigYAML.replacingConfig(in: yaml, with: draft)
+
+        for enabled in [false, true] {
+            draft = try MitmProfileConfigYAML.editableConfig(from: yaml)
+            draft.rules[0].isEnabled = enabled
+            yaml = try MitmProfileConfigYAML.replacingConfig(in: yaml, with: draft)
+            let reopened = try MitmProfileConfigYAML.editableConfig(from: yaml)
+            #expect(reopened.rules == draft.rules)
+            #expect(!yaml.contains("new:"))
+            try LibmihomoBridge.validate(yaml: Data(yaml.utf8))
+        }
+    }
+
     @Test func editAndReopenMultilineJavaScriptRules() throws {
         let yaml = """
         mode: rule

@@ -49,9 +49,11 @@ public final class WebConfigServer {
     /// Kept for the lifetime of the host process so backgrounding and
     /// foregrounding does not invalidate an open browser tab.
     @ObservationIgnored private var sessionToken: String?
-    @ObservationIgnored private let router = WebConfigRouter()
+    @ObservationIgnored private let router: WebConfigRouter
 
-    public init() {}
+    public init(settings: SettingsChangeCoordinator? = nil) {
+        router = WebConfigRouter(settings: settings)
+    }
 
     struct URLs: Equatable, Sendable {
         let base: URL?

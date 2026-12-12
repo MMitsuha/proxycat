@@ -38,6 +38,7 @@ import Observation
 @MainActor @Observable
 public final class RuntimeSettings {
     public static let shared = RuntimeSettings()
+    static let startupPreferencesDidChange = Notification.Name("io.proxycat.RuntimeSettings.startupPreferencesDidChange")
 
     public private(set) var activeProfileID: UUID?
 
@@ -90,6 +91,7 @@ public final class RuntimeSettings {
                 isReplacing = false
                 return
             }
+            NotificationCenter.default.post(name: Self.startupPreferencesDidChange, object: self)
         }
     }
 
@@ -191,11 +193,7 @@ public final class RuntimeSettings {
         )
     }
 
-    /// Applies a whole snapshot as one transaction. The caller
-    /// (`ICloudBackupStore.apply`) has already replaced the profile
-    /// catalog and posted `activeContentDidChange`, so this only owns the
-    /// runtime preference fields: persist once, then notify the
-    /// consumers that actually care.
+    /// Persists a whole snapshot and notifies consumers of the changed preferences.
     public func replace(with snapshot: Snapshot) throws {
         let activeChanged = activeProfileID != snapshot.activeProfileID
         let controllerChanged = disableExternalController != snapshot.disableExternalController
@@ -221,6 +219,9 @@ public final class RuntimeSettings {
                 name: AppConfiguration.runtimeSettingsDidChange,
                 object: nil
             )
+        }
+        if hideVPNIconChanged || loopbackChanged {
+            NotificationCenter.default.post(name: Self.startupPreferencesDidChange, object: self)
         }
         if logLevelChanged {
             NotificationCenter.default.post(

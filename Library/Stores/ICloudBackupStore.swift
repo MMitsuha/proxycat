@@ -43,16 +43,57 @@ public final class ICloudBackupStore {
     /// that the user turned sync off (or off-and-on).
     @ObservationIgnored private var syncGeneration = 0
     @ObservationIgnored private var activeSyncGeneration: Int?
+    @ObservationIgnored private let statePath: String
+    @ObservationIgnored private let profileDirectory: URL
+    @ObservationIgnored private let profiles: ProfileStore
+    @ObservationIgnored private let runtime: RuntimeSettings
+    @ObservationIgnored private let host: HostSettingsStore
+    @ObservationIgnored private let backupURL: @MainActor () async throws -> URL
+    @ObservationIgnored private let readSnapshot: @MainActor (URL) async throws -> ICloudBackupSnapshot?
+    @ObservationIgnored private let validateRestoreYAML: @Sendable (String) async throws -> Void
 
     private enum SyncInterruption: Error {
         case disabled
+        case localDataChanged
+        case cloudBackupChanged(ICloudBackupSnapshot?)
+    }
+
+    public struct BackupConfirmation: Equatable, Sendable {
+        fileprivate let snapshot: ICloudBackupSnapshot
+        fileprivate let url: URL
+        fileprivate let generation: Int
+
+        public var backup: ICloudBackupSummary { ICloudBackupSummary(snapshot: snapshot) }
+    }
+
+    private struct LocalState: Equatable {
+        var profiles: [Profile]
+        var runtime: RuntimeSettings.Snapshot
+        var host: HostSettings
     }
     @ObservationIgnored private let logger = ProxyCatLogger(subsystem: "io.proxycat.Library", category: "ICloudBackupStore")
 
-    private init() {
+    init(
+        statePath: String = FilePath.iCloudSyncStateFilePath,
+        profileDirectory: URL = FilePath.profilesDirectory,
+        profiles: ProfileStore = .shared,
+        runtime: RuntimeSettings = .shared,
+        host: HostSettingsStore = .shared,
+        backupURL: @escaping @MainActor () async throws -> URL = { try await ICloudBackupStore.backupFileURL() },
+        readSnapshot: @escaping @MainActor (URL) async throws -> ICloudBackupSnapshot? = ICloudBackupStore.readSnapshotIfExists(at:),
+        validateRestoreYAML: @escaping @Sendable (String) async throws -> Void = { _ = try await ProfileStore.validateYAML($0) }
+    ) {
+        self.statePath = statePath
+        self.profileDirectory = profileDirectory
+        self.profiles = profiles
+        self.runtime = runtime
+        self.host = host
+        self.backupURL = backupURL
+        self.readSnapshot = readSnapshot
+        self.validateRestoreYAML = validateRestoreYAML
         let state = JSONFileStore.load(
             ICloudSyncState.self,
-            at: FilePath.iCloudSyncStateFilePath,
+            at: statePath,
             default: .defaults
         )
         self.state = state
@@ -64,6 +105,10 @@ public final class ICloudBackupStore {
 
     public var hasCloudBackup: Bool {
         lastBackup != nil
+    }
+
+    public var localProfileCount: Int {
+        profiles.profiles.count
     }
 
     public func startAutoSync() {
@@ -81,21 +126,19 @@ public final class ICloudBackupStore {
             return
         }
 
+        guard !isSyncing, phase != .conflict else { return }
+        let generation = syncGeneration
+        let lastSync = lastSyncedAt
         do {
-            let url = try await Self.backupFileURL()
-            if let snapshot = try await Self.readSnapshotIfExists(at: url) {
-                lastBackup = ICloudBackupSummary(snapshot: snapshot)
-            } else {
-                lastBackup = nil
-            }
-            // A previous reconcile found a real conflict. Opening the
-            // screen (or foregrounding) must not clear that warning —
-            // only a successful sync/restore resolves it.
-            if phase != .conflict {
-                phase = isSyncing ? .syncing : .ready
-                lastError = nil
-            }
+            let url = try await backupURL()
+            guard generation == syncGeneration else { return }
+            let snapshot = try await readSnapshot(url)
+            guard generation == syncGeneration, lastSync == lastSyncedAt, !isSyncing, phase != .conflict else { return }
+            lastBackup = snapshot.map(ICloudBackupSummary.init(snapshot:))
+            phase = .ready
+            lastError = nil
         } catch {
+            guard generation == syncGeneration, lastSync == lastSyncedAt, !isSyncing, phase != .conflict else { return }
             setFailure(error)
         }
     }
@@ -105,31 +148,48 @@ public final class ICloudBackupStore {
             phase = .disabled
             return
         }
-        await runSync {
+        await runSync(retryOnLocalChange: true) {
             try await self.reconcile()
         }
     }
 
-    public func backUpNow() async {
+    @discardableResult
+    public func backUpNow(replacing confirmation: BackupConfirmation? = nil) async -> BackupConfirmation? {
         guard isEnabled else {
             phase = .disabled
-            return
+            return nil
         }
+        var requestedConfirmation: BackupConfirmation?
         await runSync {
-            try self.ensureEnabled()
-            let content = try await self.currentContent()
-            try self.ensureEnabled()
-            let snapshot = ICloudBackupSnapshot(
-                sourceDeviceID: self.state.deviceID,
-                appVersion: Self.appVersion,
-                content: content
-            )
-            let url = try await Self.backupFileURL()
-            try self.ensureEnabled()
-            try await Self.writeSnapshot(snapshot, to: url)
-            try self.ensureEnabled()
-            try self.updateSyncedState(snapshot: snapshot, checksum: ICloudBackupSnapshot.checksum(for: content))
+            try ensureEnabled()
+            let url = try await backupURL()
+            try ensureEnabled()
+            let cloud = try await readSnapshot(url)
+            try ensureEnabled()
+            lastBackup = cloud.map(ICloudBackupSummary.init(snapshot:))
+            let local = localState
+            let content = try await currentContent(basedOn: local)
+            let checksum = try ICloudBackupSnapshot.checksum(for: content)
+            do {
+                if let confirmation {
+                    guard confirmation.url == url, confirmation.generation == syncGeneration,
+                          confirmation.snapshot == cloud else {
+                        throw SyncInterruption.cloudBackupChanged(cloud)
+                    }
+                } else if let cloud {
+                    let cloudChecksum = try ICloudBackupSnapshot.checksum(for: cloud.content)
+                    guard cloudChecksum == state.lastSyncedChecksum || cloudChecksum == checksum else {
+                        throw SyncInterruption.cloudBackupChanged(cloud)
+                    }
+                }
+                try await upload(content, checksum: checksum, replacing: cloud, to: url)
+            } catch SyncInterruption.cloudBackupChanged(let current) {
+                try ensureEnabled()
+                requestedConfirmation = current.map { BackupConfirmation(snapshot: $0, url: url, generation: syncGeneration) }
+                throw SyncInterruption.cloudBackupChanged(current)
+            }
         }
+        return requestedConfirmation
     }
 
     public func restoreNow() async {
@@ -139,102 +199,77 @@ public final class ICloudBackupStore {
         }
         await runSync {
             try self.ensureEnabled()
-            let url = try await Self.backupFileURL()
-            guard let snapshot = try await Self.readSnapshotIfExists(at: url) else {
+            let local = self.localState
+            let url = try await self.backupURL()
+            try self.ensureEnabled()
+            let snapshot = try await self.readSnapshot(url)
+            try self.ensureEnabled()
+            guard let snapshot else {
                 throw ICloudBackupError.missingBackup
             }
-            try self.ensureEnabled()
-            try await self.apply(snapshot)
-            try self.ensureEnabled()
-            try self.updateSyncedState(
+            let cloudChecksum = try ICloudBackupSnapshot.checksum(for: snapshot.content)
+            self.lastBackup = ICloudBackupSummary(snapshot: snapshot)
+            try await self.apply(snapshot, replacing: local)
+            self.updateSyncedState(
                 snapshot: snapshot,
-                checksum: ICloudBackupSnapshot.checksum(for: snapshot.content)
+                checksum: cloudChecksum
             )
         }
     }
 
     private func reconcile() async throws {
         try ensureEnabled()
-        let localContent = try await currentContent()
+        let url = try await backupURL()
         try ensureEnabled()
-
+        let cloudSnapshot = try await readSnapshot(url)
+        try ensureEnabled()
+        lastBackup = cloudSnapshot.map(ICloudBackupSummary.init(snapshot:))
+        let local = localState
+        let localContent = try await currentContent(basedOn: local)
         let localChecksum = try ICloudBackupSnapshot.checksum(for: localContent)
-        let url = try await Self.backupFileURL()
-        try ensureEnabled()
 
-        guard let cloudSnapshot = try await Self.readSnapshotIfExists(at: url) else {
-            let snapshot = ICloudBackupSnapshot(
-                sourceDeviceID: state.deviceID,
-                appVersion: Self.appVersion,
-                content: localContent
-            )
-            try ensureEnabled()
-            try await Self.writeSnapshot(snapshot, to: url)
-            try ensureEnabled()
-            try updateSyncedState(snapshot: snapshot, checksum: localChecksum)
+        guard let cloudSnapshot else {
+            try await upload(localContent, checksum: localChecksum, replacing: nil, to: url)
             return
         }
-        try ensureEnabled()
 
         let cloudChecksum = try ICloudBackupSnapshot.checksum(for: cloudSnapshot.content)
         if localChecksum == cloudChecksum {
-            try updateSyncedState(snapshot: cloudSnapshot, checksum: cloudChecksum)
+            updateSyncedState(snapshot: cloudSnapshot, checksum: cloudChecksum)
             return
         }
 
-        if let lastSyncedChecksum = state.lastSyncedChecksum {
-            if localChecksum == lastSyncedChecksum {
-                try ensureEnabled()
-                try await apply(cloudSnapshot)
-                try ensureEnabled()
-                try updateSyncedState(snapshot: cloudSnapshot, checksum: cloudChecksum)
-                return
-            }
-            if cloudChecksum == lastSyncedChecksum {
-                let snapshot = ICloudBackupSnapshot(
-                    sourceDeviceID: state.deviceID,
-                    appVersion: Self.appVersion,
-                    content: localContent
-                )
-                try ensureEnabled()
-                try await Self.writeSnapshot(snapshot, to: url)
-                try ensureEnabled()
-                try updateSyncedState(snapshot: snapshot, checksum: localChecksum)
-                return
-            }
+        guard let lastSyncedChecksum = state.lastSyncedChecksum else {
             throw ICloudBackupError.conflict
         }
-
-        if localContent.profiles.isEmpty, !cloudSnapshot.content.profiles.isEmpty {
-            try ensureEnabled()
-            try await apply(cloudSnapshot)
-            try ensureEnabled()
-            try updateSyncedState(snapshot: cloudSnapshot, checksum: cloudChecksum)
-            return
+        if localChecksum == lastSyncedChecksum {
+            try await apply(cloudSnapshot, replacing: local)
+            updateSyncedState(snapshot: cloudSnapshot, checksum: cloudChecksum)
+        } else if cloudChecksum == lastSyncedChecksum {
+            try await upload(localContent, checksum: localChecksum, replacing: cloudSnapshot, to: url)
+        } else {
+            throw ICloudBackupError.conflict
         }
+    }
 
-        let localModifiedAt = await Self.localModifiedDate()
+    private func upload(
+        _ content: ICloudBackupContent,
+        checksum: String,
+        replacing expected: ICloudBackupSnapshot?,
+        to url: URL
+    ) async throws {
         try ensureEnabled()
-        if let localModifiedAt, cloudSnapshot.createdAt > localModifiedAt {
-            try ensureEnabled()
-            try await apply(cloudSnapshot)
-            try ensureEnabled()
-            try updateSyncedState(snapshot: cloudSnapshot, checksum: cloudChecksum)
-            return
-        }
-
         let snapshot = ICloudBackupSnapshot(
             sourceDeviceID: state.deviceID,
             appVersion: Self.appVersion,
-            content: localContent
+            content: content
         )
+        try await Self.writeSnapshot(snapshot, replacing: expected, to: url)
         try ensureEnabled()
-        try await Self.writeSnapshot(snapshot, to: url)
-        try ensureEnabled()
-        try updateSyncedState(snapshot: snapshot, checksum: localChecksum)
+        updateSyncedState(snapshot: snapshot, checksum: checksum)
     }
 
-    private func runSync(_ operation: @escaping () async throws -> Void) async {
+    private func runSync(retryOnLocalChange: Bool = false, _ operation: () async throws -> Void) async {
         guard isEnabled else {
             needsSync = false
             phase = .disabled
@@ -259,6 +294,7 @@ public final class ICloudBackupStore {
             needsSync = false
             activeSyncGeneration = syncGeneration
             var completed = false
+            let canRetry = retryOnLocalChange || !firstAttempt
             do {
                 if firstAttempt {
                     try await operation()
@@ -270,10 +306,23 @@ public final class ICloudBackupStore {
                 }
                 completed = true
                 firstAttempt = false
-            } catch is SyncInterruption {
+            } catch SyncInterruption.disabled {
                 // The user disabled sync (or toggled it off and on)
                 // while this attempt was in flight. Fall through so a
                 // re-enable can still pick up pending work.
+                firstAttempt = false
+            } catch SyncInterruption.localDataChanged {
+                guard canRetry else {
+                    setFailure(ICloudBackupError.conflict)
+                    return
+                }
+                firstAttempt = false
+                needsSync = true
+            } catch SyncInterruption.cloudBackupChanged(let current) {
+                guard isEnabled, activeSyncGeneration == syncGeneration else { return }
+                lastBackup = current.map(ICloudBackupSummary.init(snapshot:))
+                setFailure(ICloudBackupError.conflict)
+                return
             } catch {
                 setFailure(error)
                 return
@@ -303,40 +352,53 @@ public final class ICloudBackupStore {
         }
     }
 
-    private func currentContent() async throws -> ICloudBackupContent {
-        let profiles = ProfileStore.shared.profiles
-        let entries = try await Self.profileEntries(from: profiles)
-        let hostSettings = HostSettingsStore.shared.snapshot.backupCopy
-        return ICloudBackupContent(
-            runtimeSettings: RuntimeSettings.shared.snapshot,
-            hostSettings: hostSettings,
-            profiles: entries
-        )
+    private var localState: LocalState {
+        LocalState(profiles: profiles.profiles, runtime: runtime.snapshot, host: host.snapshot.backupCopy)
     }
 
-    private func apply(_ snapshot: ICloudBackupSnapshot) async throws {
+    private func ensureCurrent(_ expected: LocalState) throws {
         try ensureEnabled()
-        let contentsByID = try Self.validatedContents(of: snapshot)
-        let profiles = snapshot.content.profiles.map(\.profile)
-        let repairedActiveProfileID = ProfileStore.repairedActiveProfileID(
-            profiles: profiles,
-            storedID: snapshot.content.runtimeSettings.activeProfileID
-        )
-        var runtimeSettings = snapshot.content.runtimeSettings
-        runtimeSettings.activeProfileID = repairedActiveProfileID
-        try await ProfileStore.shared.replaceAll(
-            with: profiles,
-            contentsByID: contentsByID,
-            activeProfileID: repairedActiveProfileID
-        )
-        try RuntimeSettings.shared.replace(with: runtimeSettings)
-        var hostSettings = snapshot.content.hostSettings
-        hostSettings.webEditor = HostSettingsStore.shared.webEditor
-        hostSettings.automaticallyUpdatesProfiles = HostSettingsStore.shared.automaticallyUpdatesProfiles
-        HostSettingsStore.shared.replace(with: hostSettings)
+        guard localState == expected else { throw SyncInterruption.localDataChanged }
     }
 
-    private func updateSyncedState(snapshot: ICloudBackupSnapshot, checksum: String) throws {
+    private func currentContent(basedOn local: LocalState) async throws -> ICloudBackupContent {
+        guard profiles.hasReadableCatalog() else { throw ICloudBackupError.unreadableProfileCatalog }
+        let entries: [ICloudBackupProfile]
+        do {
+            entries = try await Self.profileEntries(from: local.profiles, in: profileDirectory)
+        } catch {
+            try ensureCurrent(local)
+            throw error
+        }
+        try ensureCurrent(local)
+        guard profiles.hasReadableCatalog() else { throw ICloudBackupError.unreadableProfileCatalog }
+        return ICloudBackupContent(runtimeSettings: local.runtime, hostSettings: local.host, profiles: entries)
+    }
+
+    private func apply(_ snapshot: ICloudBackupSnapshot, replacing local: LocalState) async throws {
+        try ensureCurrent(local)
+        let contentsByID = try Self.validatedContents(of: snapshot)
+        try await profiles.replaceAll(
+            with: snapshot.content.profiles.map(\.profile),
+            contentsByID: contentsByID,
+            activeProfileID: snapshot.content.runtimeSettings.activeProfileID,
+            validateYAML: validateRestoreYAML,
+            beforeInstall: { try ensureCurrent(local) },
+            commitSettings: { selection in
+                var runtimeSettings = snapshot.content.runtimeSettings
+                runtimeSettings.activeProfileID = selection
+                var hostSettings = snapshot.content.hostSettings
+                hostSettings.webEditor = host.webEditor
+                hostSettings.automaticallyUpdatesProfiles = host.automaticallyUpdatesProfiles
+                try host.replace(with: hostSettings) {
+                    try runtime.replace(with: runtimeSettings)
+                }
+            }
+        )
+        try ensureEnabled()
+    }
+
+    private func updateSyncedState(snapshot: ICloudBackupSnapshot, checksum: String) {
         state.lastSyncedChecksum = checksum
         state.lastSyncedAt = Date()
         state.lastCloudSnapshotID = snapshot.id
@@ -348,7 +410,7 @@ public final class ICloudBackupStore {
     private func persistState() {
         guard JSONFileStore.saveOrLog(
             state,
-            to: FilePath.iCloudSyncStateFilePath,
+            to: statePath,
             category: "ICloudBackupStore"
         ) else {
             logger.error("Failed to persist iCloud sync state")
@@ -359,15 +421,16 @@ public final class ICloudBackupStore {
     private func installObserversIfNeeded() {
         guard observerTokens.isEmpty else { return }
         let center = NotificationCenter.default
-        let names: [Notification.Name] = [
-            ProfileStore.catalogDidChange,
-            ProfileStore.activeContentDidChange,
-            AppConfiguration.runtimeSettingsDidChange,
-            AppConfiguration.runtimeLogLevelDidChange,
-            AppConfiguration.hostSettingsDidChange,
+        let notifications: [(Notification.Name, AnyObject?)] = [
+            (ProfileStore.catalogDidChange, nil),
+            (ProfileStore.activeContentDidChange, nil),
+            (AppConfiguration.runtimeSettingsDidChange, nil),
+            (AppConfiguration.runtimeLogLevelDidChange, nil),
+            (AppConfiguration.hostSettingsDidChange, nil),
+            (RuntimeSettings.startupPreferencesDidChange, runtime),
         ]
-        observerTokens = names.map { name in
-            center.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
+        observerTokens = notifications.map { name, object in
+            center.addObserver(forName: name, object: object, queue: nil) { [weak self] _ in
                 Task { @MainActor [weak self] in
                     self?.scheduleSync()
                 }
@@ -409,10 +472,10 @@ public final class ICloudBackupStore {
         return Dictionary(uniqueKeysWithValues: snapshot.content.profiles.map { ($0.profile.id, $0.yaml) })
     }
 
-    private nonisolated static func profileEntries(from profiles: [Profile]) async throws -> [ICloudBackupProfile] {
+    private nonisolated static func profileEntries(from profiles: [Profile], in directory: URL) async throws -> [ICloudBackupProfile] {
         try await Task.detached(priority: .userInitiated) {
             try profiles.map { profile in
-                let url = FilePath.profileURL(named: profile.fileName)
+                let url = directory.appendingPathComponent(profile.fileName)
                 let yaml = try String(contentsOf: url, encoding: .utf8)
                 return ICloudBackupProfile(profile: profile, yaml: yaml)
             }
@@ -441,69 +504,50 @@ public final class ICloudBackupStore {
             // A cloud-only item may have no local file until a coordinated read
             // downloads it. Only confirmed absence may trigger a first upload.
             var coordinationError: NSError?
-            var read = Result<Data, Error>.failure(CocoaError(.fileReadUnknown))
+            var read = Result<ICloudBackupSnapshot?, Error>.failure(CocoaError(.fileReadUnknown))
             NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { locatedURL in
-                read = Result { try Data(contentsOf: locatedURL) }
+                read = Result { try readSnapshot(at: locatedURL) }
             }
-            let data: Data
             do {
                 if let coordinationError { throw coordinationError }
-                data = try read.get()
+                return try read.get()
             } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
                 return nil
             }
-            let snapshot = try ICloudBackupSnapshot.decoder.decode(ICloudBackupSnapshot.self, from: data)
-            _ = try validatedContents(of: snapshot)
-            return snapshot
         }.value
     }
 
-    private nonisolated static func writeSnapshot(_ snapshot: ICloudBackupSnapshot, to url: URL) async throws {
+    private nonisolated static func readSnapshot(at url: URL) throws -> ICloudBackupSnapshot? {
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return nil
+        }
+        let snapshot = try ICloudBackupSnapshot.decoder.decode(ICloudBackupSnapshot.self, from: data)
+        _ = try validatedContents(of: snapshot)
+        return snapshot
+    }
+
+    private nonisolated static func writeSnapshot(
+        _ snapshot: ICloudBackupSnapshot,
+        replacing expected: ICloudBackupSnapshot?,
+        to url: URL
+    ) async throws {
         try await Task.detached(priority: .userInitiated) {
             _ = try validatedContents(of: snapshot)
             let data = try ICloudBackupSnapshot.fileEncoder.encode(snapshot)
             var coordinationError: NSError?
             var write = Result<Void, Error>.failure(CocoaError(.fileWriteUnknown))
             NSFileCoordinator().coordinate(writingItemAt: url, options: [], error: &coordinationError) { locatedURL in
-                write = Result { try data.write(to: locatedURL, options: .atomic) }
+                write = Result {
+                    let current = try readSnapshot(at: locatedURL)
+                    guard current == expected else { throw SyncInterruption.cloudBackupChanged(current) }
+                    try data.write(to: locatedURL, options: .atomic)
+                }
             }
             if let coordinationError { throw coordinationError }
             try write.get()
-        }.value
-    }
-
-    private nonisolated static func localModifiedDate() async -> Date? {
-        await Task.detached(priority: .utility) {
-            let fm = FileManager.default
-            var dates: [Date] = []
-            // host_settings.json is intentionally excluded: it also holds
-            // the device-local web editor toggle and port, which are never
-            // backed up. Without this, toggling the editor would rewrite
-            // the file's mtime and make untouched local profiles look newer
-            // than an existing cloud snapshot in the tie-break below.
-            let fileURLs = [
-                URL(fileURLWithPath: FilePath.runtimeSettingsFilePath),
-                URL(fileURLWithPath: FilePath.profileIndexFilePath),
-            ]
-            for url in fileURLs {
-                if let values = try? url.resourceValues(forKeys: [.contentModificationDateKey]),
-                   let date = values.contentModificationDate {
-                    dates.append(date)
-                }
-            }
-            if let profileURLs = try? fm.contentsOfDirectory(
-                at: FilePath.profilesDirectory,
-                includingPropertiesForKeys: [.contentModificationDateKey],
-                options: [.skipsHiddenFiles]
-            ) {
-                for url in profileURLs where url.pathExtension == "yaml" || url.pathExtension == "yml" {
-                    if let values = try? url.resourceValues(forKeys: [.contentModificationDateKey]),
-                       let date = values.contentModificationDate {
-                        dates.append(date)
-                    }
-                }
-            }
-            return dates.max()
         }.value
     }
 }

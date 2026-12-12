@@ -1,9 +1,25 @@
+import CryptoKit
 import Foundation
 
 /// HTTP routing for the web editor. Kept separate from `WebConfigServer`
 /// so socket lifecycle and request handling can evolve independently.
 @MainActor
 final class WebConfigRouter {
+    private let store: ProfileStore
+    private let settings: SettingsChangeCoordinator?
+
+    init(store: ProfileStore = .shared, settings: SettingsChangeCoordinator? = nil) {
+        self.store = store
+        self.settings = settings
+    }
+
+    // The browser normalizes line endings in a textarea. Keep the revision tied
+    // to the exact bytes read from disk, not to the normalized draft.
+    private func revision(name: String, yaml: String) -> String {
+        let digest = SHA256.hash(data: Data(name.utf8) + Data([0]) + Data(yaml.utf8))
+        return Data(digest).base64EncodedString()
+    }
+
     func respond(to request: WebConfigHTTPRequest, token: String?) async -> WebConfigHTTPResponse {
         if let staticResponse = staticResponse(for: request) {
             return staticResponse
@@ -45,19 +61,24 @@ final class WebConfigRouter {
                 switch request.method {
                 case "GET":
                     do {
-                        let yaml = try await ProfileStore.readYAML(of: profile)
-                        return .json(ProfileDetail(id: profile.id.uuidString, name: profile.name, yaml: yaml))
+                        let yaml = try await store.readCurrentYAML(of: profile)
+                        return .json(ProfileDetail(id: profile.id.uuidString, name: profile.name, yaml: yaml,
+                                                   revision: revision(name: profile.name, yaml: yaml)))
                     } catch {
-                        return .jsonError(error.localizedDescription, status: 500)
+                        return .jsonError(error.localizedDescription, status: Self.status(for: error))
                     }
                 case "PUT":
                     return await updateProfile(profile, request: request)
                 case "DELETE":
                     do {
-                        try ProfileStore.shared.delete(profile)
+                        let yaml = try await store.readCurrentYAML(of: profile)
+                        let tag = revision(name: profile.name, yaml: yaml)
+                        guard request.headers["if-match"] == "\"\(tag)\"",
+                              store.profiles.contains(profile) else { throw ProfileError.contentChanged }
+                        try store.delete(profile)
                         return .empty(status: 204)
                     } catch {
-                        return .jsonError(error.localizedDescription, status: 500)
+                        return .jsonError(error.localizedDescription, status: Self.status(for: error))
                     }
                 default:
                     return .empty(status: 405)
@@ -69,10 +90,20 @@ final class WebConfigRouter {
                     return .empty(status: 405)
                 }
                 do {
-                    try ProfileStore.shared.setActive(profile)
-                    return .json(profileSummary(profile))
+                    let result: SettingsChangeCoordinator.ApplicationResult
+                    if let settings {
+                        try store.select(profile)
+                        result = await settings.applySelection()
+                    } else {
+                        try store.setActive(profile)
+                        result = .selected
+                    }
+                    guard store.active == profile else { throw ProfileError.contentChanged }
+                    var summary = profileSummary(profile)
+                    summary.application = result
+                    return .json(summary)
                 } catch {
-                    return .jsonError(error.localizedDescription, status: 500)
+                    return .jsonError(error.localizedDescription, status: Self.status(for: error))
                 }
             }
         }
@@ -126,8 +157,8 @@ final class WebConfigRouter {
             return .jsonError("Profile name cannot be empty", status: 400)
         }
         do {
-            let profile = try await ProfileStore.shared.importYAML(body.yaml, name: name)
-            return .json(profileSummary(profile), status: 201)
+            let profile = try await store.importYAML(body.yaml, name: name)
+            return .json(profileSummary(profile, yaml: body.yaml), status: 201)
         } catch {
             return .jsonError(error.localizedDescription, status: Self.status(for: error))
         }
@@ -141,13 +172,15 @@ final class WebConfigRouter {
             return .jsonError("Invalid JSON body", status: 400)
         }
         do {
-            try await ProfileStore.shared.updateContent(
-                of: profile,
-                yaml: body.yaml,
-                name: body.name
-            )
-            let updated = ProfileStore.shared.profiles.first(where: { $0.id == profile.id }) ?? profile
-            return .json(profileSummary(updated))
+            let existing = try await store.readCurrentYAML(of: profile)
+            guard body.revision == revision(name: profile.name, yaml: existing) else {
+                throw ProfileError.contentChanged
+            }
+            try await store.updateContent(of: profile, yaml: body.yaml, name: body.name, expectedYAML: existing)
+            guard let updated = store.profiles.first(where: { $0.id == profile.id }) else {
+                throw ProfileError.profileDeleted
+            }
+            return .json(profileSummary(updated, yaml: body.yaml))
         } catch {
             return .jsonError(error.localizedDescription, status: Self.status(for: error))
         }
@@ -164,6 +197,8 @@ final class WebConfigRouter {
             switch profileError {
             case .profileDeleted:
                 return 404
+            case .contentChanged, .tunnelRequiresProfile:
+                return 409
             default:
                 return 400
             }
@@ -172,29 +207,22 @@ final class WebConfigRouter {
     }
 
     private func profileSummaries() -> [ProfileSummary] {
-        let activeID = ProfileStore.shared.activeProfileID
-        return ProfileStore.shared.profiles.map { profile in
-            ProfileSummary(
-                id: profile.id.uuidString,
-                name: profile.name,
-                isActive: profile.id == activeID,
-                hasRemote: profile.remoteURL != nil
-            )
-        }
+        store.profiles.map { profileSummary($0) }
     }
 
-    private func profileSummary(_ profile: Profile) -> ProfileSummary {
+    private func profileSummary(_ profile: Profile, yaml: String? = nil) -> ProfileSummary {
         ProfileSummary(
             id: profile.id.uuidString,
             name: profile.name,
-            isActive: profile.id == ProfileStore.shared.activeProfileID,
-            hasRemote: profile.remoteURL != nil
+            isActive: profile.id == store.activeProfileID,
+            hasRemote: profile.remoteURL != nil,
+            revision: yaml.map { revision(name: profile.name, yaml: $0) }
         )
     }
 
     private func profile(withID id: String) -> Profile? {
         guard let uuid = UUID(uuidString: id) else { return nil }
-        return ProfileStore.shared.profiles.first { $0.id == uuid }
+        return store.profiles.first { $0.id == uuid }
     }
 
     private func authorized(_ request: WebConfigHTTPRequest, token: String?) -> Bool {
@@ -223,17 +251,20 @@ final class WebConfigRouter {
 
 // MARK: - Wire types
 
-private struct ProfileSummary: Codable {
+private struct ProfileSummary: Encodable {
     let id: String
     let name: String
     let isActive: Bool
     let hasRemote: Bool
+    let revision: String?
+    var application: SettingsChangeCoordinator.ApplicationResult?
 }
 
 private struct ProfileDetail: Codable {
     let id: String
     let name: String
     let yaml: String
+    let revision: String
 }
 
 private struct DefaultProfileResponse: Codable {
@@ -248,4 +279,5 @@ private struct ProfileCreateRequest: Decodable {
 private struct ProfileUpdateRequest: Decodable {
     let name: String?
     let yaml: String
+    let revision: String?
 }

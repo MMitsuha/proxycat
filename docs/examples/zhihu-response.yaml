@@ -73,7 +73,8 @@ mitm:
       action: response-js
       script: |
         function rewrite(response) {
-          var url = response.url || "";
+          var match = /^https:\/\/[^/?#]+(\/[^?#]*)/i.exec(response.url || "");
+          var path = match ? match[1].toLowerCase() : "";
           var obj;
           try {
             obj = JSON.parse(response.body);
@@ -83,7 +84,7 @@ mitm:
           if (!obj) return response;
 
           // 关注动态：去掉「为您推荐」
-          if (url.indexOf("/moments_v3") !== -1) {
+          if (path.startsWith("/moments_v3")) {
             if (Array.isArray(obj.data)) {
               obj.data = obj.data.filter(function (item) {
                 return !(item && typeof item.title === "string" && item.title.indexOf("为您推荐") !== -1);
@@ -94,7 +95,7 @@ mitm:
           }
 
           // 热榜排行榜：去掉带 ad 字段的品牌甄选
-          if (url.indexOf("/topstory/hot-lists/total") !== -1) {
+          if (path.startsWith("/topstory/hot-lists/total")) {
             if (Array.isArray(obj.data)) {
               obj.data = obj.data.filter(function (item) {
                 return !(item && Object.prototype.hasOwnProperty.call(item, "ad"));
@@ -105,7 +106,7 @@ mitm:
           }
 
           // 推荐信息流：去掉直播、广告、盐选、营销卡片，并修正视频 id 与 offset
-          if (url.indexOf("/topstory/recommend") !== -1) {
+          if (path.startsWith("/topstory/recommend")) {
             if (!Array.isArray(obj.data)) return response;
             obj.data = obj.data.filter(function (item) {
               if (!item) return true;
@@ -226,7 +227,8 @@ mitm:
       action: response-js
       script: |
         function rewrite(response) {
-          var url = response.url || "";
+          var match = /^https:\/\/[^/?#]+(\/[^?#]*)/i.exec(response.url || "");
+          var path = match ? match[1].toLowerCase() : "";
           var obj;
           try {
             obj = JSON.parse(response.body);
@@ -235,7 +237,7 @@ mitm:
           }
           if (!obj) return response;
 
-          if (url.indexOf("/next-bff") !== -1) {
+          if (path.startsWith("/next-bff")) {
             if (Array.isArray(obj.data)) {
               obj.data = obj.data.filter(function (item) {
                 if (!item) return true;
@@ -250,7 +252,7 @@ mitm:
             return response;
           }
 
-          if (url.indexOf("/next-data") !== -1) {
+          if (path.startsWith("/next-data")) {
             if (obj.data && Array.isArray(obj.data.data)) {
               obj.data.data = obj.data.data.filter(function (item) {
                 if (!item) return true;
@@ -263,7 +265,7 @@ mitm:
             return response;
           }
 
-          if (url.indexOf("/next-render") !== -1) {
+          if (path.startsWith("/next-render")) {
             if (Array.isArray(obj.data)) {
               obj.data = obj.data.filter(function (item) {
                 if (!item) return true;
@@ -320,7 +322,8 @@ mitm:
       action: response-js
       script: |
         function rewrite(response) {
-          var url = response.url || "";
+          var match = /^https:\/\/[^/?#]+(\/[^?#]*)/i.exec(response.url || "");
+          var path = match ? match[1].toLowerCase() : "";
           var obj;
           try {
             obj = JSON.parse(response.body);
@@ -328,10 +331,10 @@ mitm:
             return response;
           }
           if (!obj) return response;
-          if (url.indexOf("/api/v4/answers") !== -1) {
+          if (path.startsWith("/api/v4/answers/")) {
             delete obj.data;
             delete obj.paging;
-          } else if (url.indexOf("/api/v4/articles") !== -1) {
+          } else if (path.startsWith("/api/v4/articles/")) {
             delete obj.ad_info;
             delete obj.paging;
             delete obj.recommend_info;

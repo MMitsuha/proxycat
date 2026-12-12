@@ -134,6 +134,7 @@ public enum ICloudBackupError: LocalizedError, Equatable {
     case missingBackup
     case unsupportedVersion(Int)
     case conflict
+    case unreadableProfileCatalog
 
     public var errorDescription: String? {
         switch self {
@@ -144,7 +145,9 @@ public enum ICloudBackupError: LocalizedError, Equatable {
         case let .unsupportedVersion(version):
             return String(localized: "This iCloud backup uses unsupported schema version \(version).", bundle: .main)
         case .conflict:
-            return String(localized: "Both local data and the iCloud backup changed. Choose Back Up Now or Restore from iCloud.", bundle: .main)
+            return String(localized: "Local data differs from the iCloud backup. Choose Back Up Now or Restore from iCloud.", bundle: .main)
+        case .unreadableProfileCatalog:
+            return String(localized: "The local profile catalog could not be read.", bundle: .main)
         }
     }
 }

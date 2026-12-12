@@ -248,6 +248,46 @@ import Testing
         ProfileStore(root: root, runtime: RuntimeSettings(path: runtimeURL.path))
     }
 
+    @Test func nativeDraftCannotUndoConcurrentRenameOrSubscriptionRefresh() async throws {
+        defer { try? fm.removeItem(at: root) }
+        let store = makeStore()
+        let yaml = ValidatedProfileYAML(content: "mixed-port: 7890\n")
+        let profile = try await store.importYAML(yaml, name: "Initial")
+        try await store.updateContent(of: profile, validatedYAML: yaml, name: "Renamed")
+        do {
+            try await store.updateContent(of: profile, validatedYAML: yaml, name: "Draft", expectedYAML: yaml.content)
+            Issue.record("A rename must invalidate a stale draft")
+        } catch ProfileError.contentChanged {}
+        let renamed = try #require(store.active)
+        #expect(renamed.name == "Renamed")
+        let newer = ValidatedProfileYAML(content: "mixed-port: 7891\n")
+        try await store.updateContent(of: renamed, validatedYAML: newer)
+        do {
+            try await store.updateContent(of: renamed, validatedYAML: yaml, name: "Draft", expectedYAML: yaml.content)
+            Issue.record("A changed file must invalidate a stale draft")
+        } catch ProfileError.contentChanged {}
+        #expect(store.active?.name == "Renamed")
+        #expect(try String(contentsOf: directory.appendingPathComponent(profile.fileName), encoding: .utf8) == newer.content)
+    }
+
+    @Test func activeTunnelRequiresALastProfileEvenWhenRestoring() async throws {
+        defer { try? fm.removeItem(at: root) }
+        let store = ProfileStore(root: root, runtime: RuntimeSettings(path: runtimeURL.path), requiresProfile: { true })
+        let yaml = ValidatedProfileYAML(content: "mixed-port: 7890\n")
+        let first = try await store.importYAML(yaml, name: "A")
+        let second = try await store.importYAML(yaml, name: "B")
+        try store.delete(first)
+        #expect(store.active == second)
+        #expect(throws: ProfileError.self) { try store.delete(second) }
+        await #expect(throws: ProfileError.self) {
+            try await store.replaceAll(with: [], contentsByID: [:], activeProfileID: nil)
+        }
+        #expect(makeStore().active == second)
+        #expect(fm.fileExists(atPath: directory.appendingPathComponent(second.fileName).path))
+        try makeStore().delete(second)
+        #expect(makeStore().profiles.isEmpty)
+    }
+
     @Test func staleEditorSavePreservesLatestFileAndCatalog() async throws {
         defer { try? fm.removeItem(at: root) }
         let store = makeStore()

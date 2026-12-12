@@ -155,6 +155,7 @@ import Testing
         })
         let connect = Task { try await profile.start() }
         for await _ in entered { break }
+        #expect(profile.requiresActiveProfile)
         var config = AutoConnectConfig.defaults
         config.enabled = true
         #if os(macOS)
@@ -177,11 +178,24 @@ import Testing
 @Suite struct VPNLifecycleTests {
     private final class Connected: NEVPNConnection {
         var startCalls = 0
+        var stopCalls = 0
         var systemStatus: NEVPNStatus = .connected
+        var onStart: (Connected) -> Void = { _ in }
         override var status: NEVPNStatus { systemStatus }
 
         override func startVPNTunnel(options: [String: NSObject]? = nil) throws {
             startCalls += 1
+            onStart(self)
+        }
+
+        override func stopVPNTunnel() {
+            stopCalls += 1
+            systemStatus = .disconnected
+        }
+
+        func publishStatus(_ status: NEVPNStatus) {
+            systemStatus = status
+            NotificationCenter.default.post(name: .NEVPNStatusDidChange, object: self)
         }
     }
 
@@ -243,6 +257,105 @@ import Testing
         try await profile.start()
         #expect(profile.isConnected)
         #expect(installed.connected.startCalls == 0)
+    }
+
+    @Test func connectCanRetryAfterSystemStatusNotificationsCoalesce() async throws {
+        let manager = Installed()
+        manager.isEnabled = true
+        manager.connected.systemStatus = .disconnected
+        manager.connected.onStart = { connection in
+            if connection.startCalls == 1 {
+                connection.publishStatus(.connecting)
+                connection.publishStatus(.disconnected)
+            } else {
+                connection.publishStatus(.connected)
+            }
+        }
+        let profile = ExtensionProfile(loadManagers: { [manager] }, persist: { _ in },
+                                       transitionTimeout: .milliseconds(20))
+
+        await #expect(throws: ExtensionProfileError.transitionTimedOut) { try await profile.start() }
+        #expect(profile.status == .disconnected)
+        try await profile.start()
+        #expect(profile.isConnected)
+        #expect(manager.connected.startCalls == 2)
+    }
+
+    @Test(arguments: [NEVPNStatus.connecting, .disconnected])
+    func controlCanCancelAStartBeforeTheTunnelConnects(statusAfterStart: NEVPNStatus) async throws {
+        let manager = Installed()
+        manager.isEnabled = true
+        manager.connected.systemStatus = .disconnected
+        let (submissions, submitted) = AsyncStream<Void>.makeStream()
+        manager.connected.onStart = { connection in
+            connection.systemStatus = statusAfterStart
+            submitted.yield()
+        }
+        let profile = ExtensionProfile(loadManagers: { [manager] }, persist: { _ in },
+                                       hasActiveProfile: { true }, transitionTimeout: .seconds(1))
+        var publications: [NEVPNStatus] = []
+        let publish: (NEVPNStatus) -> Void = { publications.append($0) }
+        let connect = Task {
+            defer { submitted.finish() }
+            try await profile.setControlEnabled(true, publishStatus: publish)
+        }
+        for await _ in submissions { break }
+        #expect(profile.requiresActiveProfile)
+
+        try await profile.setControlEnabled(false, publishStatus: publish)
+        await #expect(throws: CancellationError.self) { try await connect.value }
+        #expect(publications == [.connecting, .disconnecting, .disconnected])
+        #expect(manager.connected.startCalls == 1)
+        #expect(manager.connected.stopCalls == 1)
+        #expect(profile.currentStatus == .disconnected)
+        #expect(!profile.requiresActiveProfile)
+    }
+
+    @Test func cancellingTheOnlyControlRequestPublishesCurrentSystemStatus() async throws {
+        let manager = Installed()
+        manager.isEnabled = true
+        manager.connected.systemStatus = .disconnected
+        let (submissions, submitted) = AsyncStream<Void>.makeStream()
+        manager.connected.onStart = { _ in submitted.yield() }
+        let profile = ExtensionProfile(loadManagers: { [manager] }, persist: { _ in },
+                                       hasActiveProfile: { true }, transitionTimeout: .seconds(1))
+        var publications: [NEVPNStatus] = []
+        let connect = Task {
+            defer { submitted.finish() }
+            try await profile.setControlEnabled(true) { publications.append($0) }
+        }
+        for await _ in submissions { break }
+        #expect(publications == [.connecting])
+
+        connect.cancel()
+        await #expect(throws: CancellationError.self) { try await connect.value }
+        #expect(publications == [.connecting, .disconnected])
+        #expect(!profile.requiresActiveProfile)
+    }
+
+    @Test func cancellingControlDuringPreferenceLoadPreventsTheConnect() async throws {
+        let manager = Installed()
+        manager.isEnabled = true
+        manager.connected.systemStatus = .disconnected
+        let (loads, loadStarted) = AsyncStream<Void>.makeStream()
+        let (release, finishLoad) = AsyncStream<Void>.makeStream()
+        let profile = ExtensionProfile(loadManagers: {
+            loadStarted.yield()
+            for await _ in release { break }
+            return [manager]
+        }, persist: { _ in }, hasActiveProfile: { true })
+        var publications: [NEVPNStatus] = []
+        let connect = Task {
+            defer { loadStarted.finish() }
+            try await profile.setControlEnabled(true) { publications.append($0) }
+        }
+        for await _ in loads { break }
+
+        connect.cancel()
+        finishLoad.finish()
+        await #expect(throws: CancellationError.self) { try await connect.value }
+        #expect(manager.connected.startCalls == 0)
+        #expect(publications == [.connecting, .disconnected])
     }
 
     @Test func stalePreferencesAreReloadedOnceBeforeRetryingASave() async throws {

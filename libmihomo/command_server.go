@@ -281,7 +281,7 @@ func (s *commandServiceImpl) Reload(ctx context.Context, _ *pb.ReloadRequest) (*
 			_ = grpc.SetTrailer(ctx, metadata.Pairs(reloadMemoryTrailer, "1"))
 			return nil, status.Error(codes.ResourceExhausted, err.Error())
 		}
-		if errors.Is(err, errMihomoNotStarted) || errors.Is(err, errRoutesNeedReconnect) {
+		if errors.Is(err, errMihomoNotStarted) || errors.Is(err, errRoutesNeedReconnect) || errors.Is(err, errTunNeedsReconnect) {
 			return nil, status.Error(codes.FailedPrecondition, err.Error())
 		}
 		return nil, status.Error(codes.Internal, err.Error())

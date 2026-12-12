@@ -10,6 +10,7 @@ public final class SettingsChangeCoordinator {
     public var onError: ((String) -> Void)?
 
     enum Availability { case stopped, waitingForClient, ready }
+    enum ApplicationResult: String, Encodable { case selected, pending, applied, failed }
 
     private let availability: @MainActor @Sendable () -> Availability
     private let settings: RuntimeSettings
@@ -89,33 +90,45 @@ public final class SettingsChangeCoordinator {
         for task in tasks { task.cancel() }
     }
 
-    private func applyPendingReload() async {
-        guard needsReload, !isReloading else { return }
+    /// An explicit retry also applies a profile that is already selected on disk.
+    func applySelection() async -> ApplicationResult {
+        needsReload = true
+        return await applyPendingReload()
+    }
+
+    @discardableResult
+    private func applyPendingReload() async -> ApplicationResult {
+        guard needsReload, !isReloading else { return .pending }
         isReloading = true
         defer { isReloading = false }
+        var result = ApplicationResult.pending
         while needsReload {
             switch availability() {
             case .stopped:
                 // The next tunnel start reads the current files itself.
                 needsReload = false
-                return
+                return .selected
             case .waitingForClient:
-                return
+                return .pending
             case .ready:
                 needsReload = false
                 do {
                     try await reload()
+                    result = .applied
                 } catch let refusal as ReloadMemoryError {
                     // Reconnecting IPC cannot provide more memory for this edit.
                     onError?(refusal.localizedDescription)
+                    result = .failed
                 } catch {
                     if availability() == .waitingForClient {
                         needsReload = true
-                        return
+                        return .pending
                     }
                     onError?(error.localizedDescription)
+                    result = .failed
                 }
             }
         }
+        return result
     }
 }

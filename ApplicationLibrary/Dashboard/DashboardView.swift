@@ -11,12 +11,6 @@ public struct DashboardView: View {
     @AppStorage(DashboardLatencyView.visibilityKey) private var showWebsiteLatency = true
 
     @State private var connectError: String?
-    /// Held true between a Connect tap and the OS-level NEVPNStatus
-    /// finally moving off `.disconnected`. `ExtensionProfile.start()`
-    /// awaits a manager save before calling `startVPNTunnel`, so the
-    /// system status notification can lag behind the tap by a frame or
-    /// two — `isInTransition` alone leaves a window where a second tap
-    /// would queue another start and surface a confusing NE error.
     @State private var isStarting: Bool = false
 
     public init() {}
@@ -30,7 +24,7 @@ public struct DashboardView: View {
                 if showWebsiteLatency {
                     DashboardLatencyView(
                         isConnected: profile.isConnected,
-                        isNetworkTransitioning: isInTransition || isStarting
+                        isNetworkTransitioning: isInTransition
                     )
                 }
             }
@@ -45,13 +39,6 @@ public struct DashboardView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.large)
         #endif
-        .onChange(of: profile.status) { previous, current in
-            // Installing the first configuration publishes .disconnected
-            // before iOS acknowledges the pending start request.
-            if previous != .invalid || current != .disconnected {
-                isStarting = false
-            }
-        }
         .errorAlert($connectError, title: "Cannot connect", hapticFeedback: true)
     }
 
@@ -85,7 +72,7 @@ public struct DashboardView: View {
             .buttonStyle(.borderedProminent)
             .controlSize(.regular)
             .tint(profile.isConnected ? .red : .accentColor)
-            .disabled(!AppConfiguration.supportsVPN || isInTransition || isStarting
+            .disabled(!AppConfiguration.supportsVPN || isInTransition
                 || (!profile.isConnected && profileStore.active == nil))
             .accessibilityLabel(Text(toggleButtonLabel))
             .accessibilityIdentifier("dashboard.connect")
@@ -189,12 +176,16 @@ public struct DashboardView: View {
     private var isInTransition: Bool {
         switch profile.status {
         case .connecting, .disconnecting, .reasserting: return true
-        default: return false
+        default: return isStarting
         }
     }
 
     private var toggleButtonLabel: String {
-        if isInTransition { return profile.statusDescription }
+        switch profile.status {
+        case .connecting, .disconnecting, .reasserting: return profile.statusDescription
+        default: break
+        }
+        if isStarting { return String(localized: "Connecting") }
         return profile.isConnected ? String(localized: "Disconnect") : String(localized: "Connect")
     }
 
@@ -284,11 +275,7 @@ public struct DashboardView: View {
     // MARK: - Actions
 
     private func toggle() {
-        // Disabled-state guard — the button itself is disabled during
-        // these statuses, but a stale tap before SwiftUI re-renders
-        // would otherwise call start()/stop() against a transitioning
-        // tunnel and surface confusing NEVPNError failures.
-        if isInTransition || isStarting { return }
+        if isInTransition { return }
         if profile.isConnected {
             HapticFeedback.impact.play()
             profile.stop()
@@ -298,15 +285,15 @@ public struct DashboardView: View {
             connectError = String(localized: "Pick a profile first.")
             return
         }
-        // Keep repeated taps from submitting another start during installation
-        // or while waiting for the first tunnel status change.
         isStarting = true
         HapticFeedback.impact.play()
         Task {
+            defer { isStarting = false }
             do {
                 try await profile.start()
+            } catch is CancellationError {
+                return
             } catch {
-                isStarting = false
                 connectError = error.localizedDescription
             }
         }

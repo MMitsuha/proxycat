@@ -28,8 +28,8 @@ type reloadMemoryGuard struct {
 func init() {
 	if runtime.GOOS == "ios" {
 		coreReloadGuard = &reloadMemoryGuard{headroom: reloadHeadroom}
-		route.SetConfigReloadHandler(reloadFromController)
 	}
+	route.SetConfigReloadHandler(reloadFromController)
 }
 
 func activeReloadGuard() *reloadMemoryGuard {

@@ -46,6 +46,7 @@ public enum ProfileError: LocalizedError {
     case httpStatus(Int)
     case emptyResponse
     case contentChanged
+    case tunnelRequiresProfile
     case profileDeleted
 
     public var errorDescription: String? {
@@ -54,7 +55,8 @@ public enum ProfileError: LocalizedError {
         case .invalidURL: return String(localized: "URL is not valid", bundle: .main)
         case let .httpStatus(code): return String(localized: "Server returned HTTP \(code)", bundle: .main)
         case .emptyResponse: return String(localized: "Server returned an empty body", bundle: .main)
-        case .contentChanged: return String(localized: "The profile changed while saving. Try saving again.", bundle: .main)
+        case .contentChanged: return String(localized: "The profile has changed. Keep a copy of your edits and reopen the profile.", bundle: .main)
+        case .tunnelRequiresProfile: return String(localized: "Disconnect the VPN before removing the last profile.", bundle: .main)
         case .profileDeleted: return String(localized: "The profile was deleted while it was being saved.", bundle: .main)
         }
     }

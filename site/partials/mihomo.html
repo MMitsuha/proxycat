@@ -85,13 +85,22 @@ proxy-groups:
 <p>「设置 → 通用 → 自动测速」默认开启。mihomo 的延迟检查由配置驱动：带有 <code>health-check</code> 的提供者和 <code>url-test</code> 等分组在加载时立即进行一轮后台测速，之后按各自的 <code>interval</code> 定期测速。关闭此项后，这些自动测速全部停止，节点延迟只在「代理」页手动测速后更新；节点连接失败后触发的恢复检查仍会运行。连接期间切换此项，App 会重新加载配置。</p>
 
 <h3 id="tun">系统隧道与路由</h3>
-<p>两端的 VPN 扩展取得系统分配的 utun 文件描述符后，启动和重载都使用这条隧道。系统负责安装 IPv4 和 IPv6 默认路由，并向系统解析器提供隧道内的 DNS 地址 <code>198.18.0.2</code> 和 <code>fd00:7f::2</code>。</p>
+<p>两端的 VPN 扩展取得系统分配的 utun 文件描述符后，启动和重载都使用这条隧道。</p>
+<ul>
+  <li>macOS 和采用全隧道的 iOS 会安装 IPv4 和 IPv6 默认路由，并向系统解析器提供隧道内的 DNS 地址 <code>198.18.0.2</code> 和 <code>fd00:7f::2</code>。iOS 默认采用全隧道，也可在配置顶层显式指定 <code>proxycat-ios-route-mode: full</code>。</li>
+  <li>iOS 配置顶层设为 <code>proxycat-ios-route-mode: profile</code> 时，系统只安装 <code>tun.route-address</code> 指定的 CIDR，系统 DNS 保持原样。此模式只接受显式的包含路由。仅配置 IPv4 路由时，系统只为隧道配置 IPv4。</li>
+</ul>
+<p>例如，以下 iOS 配置让 <code>192.0.2.0/24</code> 进入隧道。修改隧道路由后，需要断开并重新连接 VPN。</p>
+<pre><code class="language-yaml">proxycat-ios-route-mode: profile
+tun:
+  route-address:
+    - 192.0.2.0/24</code></pre>
 <ul>
   <li><code>tun.enable</code> 固定为 <code>true</code>，<code>tun.file-descriptor</code> 取本次 VPN 会话的描述符，<code>tun.device</code> 设为空字符串。</li>
   <li><code>tun.stack</code> 固定为 <code>gvisor</code>，<code>tun.mtu</code> 为 <code>1500</code> 字节，<code>tun.recvmsgx</code> 为 <code>false</code>，<code>tun.processors-per-channel</code> 为 <code>1</code>。</li>
-  <li>内核运行时的 <code>tun.inet4-address</code> 固定为 <code>198.18.0.1/16</code>，<code>tun.inet6-address</code> 固定为 <code>fd00:7f::1/64</code>。当前内核的 IPv4 地址由解析器派生，YAML 只提供 IPv6 地址输入项。</li>
+  <li>全隧道的 IPv4 和 IPv6 隧道地址分别为 <code>198.18.0.1/16</code> 和 <code>fd00:7f::1/64</code>。iOS 的 <code>profile</code> 模式仅为有路由的地址族配置隧道地址，并使用主机前缀 <code>/32</code> 或 <code>/128</code>。当前 YAML 只提供 IPv6 隧道地址输入项。</li>
   <li><code>tun.auto-route</code>、<code>tun.auto-detect-interface</code>、<code>tun.auto-redirect</code> 和 <code>tun.strict-route</code> 均为 <code>false</code>。顶层的 <code>interface-name</code> 设为空字符串，<code>routing-mark</code> 设为 <code>0</code>。</li>
-  <li>通用路由列表 <code>tun.route-address</code>、<code>tun.route-address-set</code>、<code>tun.route-exclude-address</code>、<code>tun.route-exclude-address-set</code> 全部清空。</li>
+  <li>iOS 的 <code>profile</code> 模式读取 <code>tun.route-address</code> 供系统安装路由。App 清空传给内核的 <code>tun.route-address</code>、<code>tun.route-address-set</code>、<code>tun.route-exclude-address</code> 和 <code>tun.route-exclude-address-set</code>。</li>
   <li>按 IP 版本指定的 <code>tun.inet4-route-address</code>、<code>tun.inet6-route-address</code>、<code>tun.inet4-route-exclude-address</code>、<code>tun.inet6-route-exclude-address</code> 也全部清空。</li>
 </ul>
 <p>进入隧道后，示例中的 <code>tun.dns-hijack</code> 仍按 YAML 匹配 DNS 请求，<code>rules</code> 仍决定连接使用哪个出口。参见<a href="https://wiki.metacubex.one/config/inbound/tun/">mihomo TUN 配置</a>。</p>

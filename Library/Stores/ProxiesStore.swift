@@ -35,6 +35,7 @@ public final class ProxiesStore {
     private var providerByNode: [String: String] = [:]
     private var providerByName: [String: ProxyProvider] = [:]
     private var probeResults: [String: [String: Int]] = [:]
+    private var failedNodeProbes: [NodeAddress: Set<String>] = [:]
     private var expanded: Set<String>
     private var groupSearches: [String: String]
     private var routingChanges: Set<String> = []
@@ -100,6 +101,7 @@ public final class ProxiesStore {
             nodes = merged
             providerByNode = owners
             probeResults = [:]
+            failedNodeProbes = [:]
             hasLoaded = true
             loadError = nil
         } catch {
@@ -109,7 +111,9 @@ public final class ProxiesStore {
     }
 
     public func select(group: Proxy, name: String) async {
+        let group = nodes[group.name] ?? group
         guard group.isSelectable, group.all?.contains(name) == true else { return }
+        if group.isSelector, group.now == name { return }
         await changeRouting(in: group.name) {
             try await controller.select(group: group.name, name: name)
         }
@@ -200,8 +204,16 @@ public final class ProxiesStore {
         defer {
             if generation == self.generation { testingNodes.remove(address) }
         }
-        guard await probe(address, options: options), generation == self.generation else { return }
+        let delay = await probe(address, options: options)
+        guard generation == self.generation, !Task.isCancelled else { return }
         await refresh()
+        guard generation == self.generation, !Task.isCancelled else { return }
+        // A failed probe can leave the previous history visible until a refresh succeeds.
+        if (delay ?? 0) <= 0 {
+            failedNodeProbes[address, default: []].insert(options.url)
+        } else {
+            failedNodeProbes[address]?.remove(options.url)
+        }
     }
 
     public func isTesting(_ name: String, in group: Proxy) -> Bool {
@@ -308,6 +320,7 @@ public final class ProxiesStore {
         providerByNode = [:]
         providerByName = [:]
         probeResults = [:]
+        failedNodeProbes = [:]
         hasLoaded = false
         loadError = nil
         isRefreshing = false
@@ -378,12 +391,13 @@ public final class ProxiesStore {
             let resolvedName = resolvedNodeName(name)
             let node = nodes[name]
             let resolved = nodes[resolvedName]
-            let delay = probeResults[resolvedName]?[url] ?? exactDelay(resolved, url: url) ?? exactDelay(node, url: url)
-                ?? otherDelay(resolved, url: url) ?? otherDelay(node, url: url)
-            let history = preferredHistory(resolved, url: url) ?? preferredHistory(node, url: url) ?? []
+            let address = NodeAddress(name: resolvedName, provider: providerByNode[resolvedName])
+            let failed = failedNodeProbes[address]?.contains(url) == true
+            let history = preferredHistory(resolved, fallback: name == resolvedName ? nil : node, url: url)
+            let delay = probeResults[resolvedName]?[url] ?? history.last?.delay
             return ProxyMember(
                 name: name, node: node, selectedLeaf: name == resolvedName ? nil : resolvedName,
-                delay: delay, quality: quality(of: history)
+                delay: failed ? nil : delay.flatMap { $0 > 0 ? $0 : nil }, quality: quality(of: history)
             )
         }
         return sorted(members.filter { !hideUnavailable || $0.isGroupLike || $0.delay != nil }, by: order)
@@ -394,10 +408,13 @@ public final class ProxiesStore {
         var seen: Set<String> = []
         let members = provider.nodes.compactMap { node -> ProxyMember? in
             guard seen.insert(node.name).inserted, matches(node.name, search) else { return nil }
+            let address = NodeAddress(name: node.name, provider: provider.name)
+            let failed = failedNodeProbes[address]?.contains(url) == true
+            let history = preferredHistory(node, url: url)
             return ProxyMember(
                 name: node.name, node: node, selectedLeaf: nil,
-                delay: exactDelay(node, url: url) ?? otherDelay(node, url: url),
-                quality: quality(of: preferredHistory(node, url: url) ?? [])
+                delay: failed ? nil : history.last.flatMap { $0.delay > 0 ? $0.delay : nil },
+                quality: quality(of: history)
             )
         }
         return sorted(members, by: order)
@@ -435,20 +452,17 @@ public final class ProxiesStore {
         return url == defaultURL || extra[defaultURL] != nil ? histories : histories + [node.history]
     }
 
-    private func exactDelay(_ node: Proxy?, url: String) -> Int? {
-        guard let node, let sample = exactHistory(node, url: url)?.last, sample.delay > 0 else { return nil }
-        return sample.delay
-    }
-
-    private func otherDelay(_ node: Proxy?, url: String) -> Int? {
-        guard let node else { return nil }
-        return otherHistories(node, url: url).compactMap { $0.last?.delay }.first { $0 > 0 }
-    }
-
-    private func preferredHistory(_ node: Proxy?, url: String) -> [ProxyDelayPoint]? {
-        guard let node else { return nil }
-        let candidates = [exactHistory(node, url: url) ?? []] + otherHistories(node, url: url)
-        return candidates.first { $0.contains { $0.delay > 0 } }
+    private func preferredHistory(_ node: Proxy?, fallback: Proxy? = nil, url: String) -> [ProxyDelayPoint] {
+        let candidates = [node, fallback].compactMap { $0 }
+        for candidate in candidates {
+            if let history = exactHistory(candidate, url: url), !history.isEmpty { return history }
+        }
+        for candidate in candidates {
+            if let history = otherHistories(candidate, url: url).first(where: { ($0.last?.delay ?? 0) > 0 }) {
+                return history
+            }
+        }
+        return []
     }
 
     private func quality(of history: [ProxyDelayPoint]) -> Int {
@@ -515,12 +529,11 @@ public final class ProxiesStore {
         )
     }
 
-    private func probe(_ address: NodeAddress, options: Probe) async -> Bool {
-        let delay = try? await controller.proxyDelay(
+    private func probe(_ address: NodeAddress, options: Probe) async -> Int? {
+        try? await controller.proxyDelay(
             name: address.name, provider: address.provider, url: options.url,
             timeoutMs: options.timeout, expectedStatus: options.expected
         )
-        return delay != nil
     }
 }
 

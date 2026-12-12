@@ -24,7 +24,7 @@ public final class HostSettingsStore {
         didSet {
             guard !isReplacing else { return }
             persistAndBroadcast()
-            StorageMaintenance.pruneSavedLogs(policy: logRetention)
+            pruneSavedLogs(logRetention)
         }
     }
     public var webEditor: WebEditorSettings {
@@ -57,11 +57,18 @@ public final class HostSettingsStore {
     /// Suppresses per-property persistence/notifications while
     /// `replace(with:)` applies an iCloud snapshot as one transaction.
     @ObservationIgnored private var isReplacing = false
+    @ObservationIgnored private let path: String
+    @ObservationIgnored private let pruneSavedLogs: @MainActor (LogRetention) -> Void
 
-    private init() {
+    init(
+        path: String = FilePath.hostSettingsFilePath,
+        pruneSavedLogs: @escaping @MainActor (LogRetention) -> Void = { StorageMaintenance.pruneSavedLogs(policy: $0) }
+    ) {
+        self.path = path
+        self.pruneSavedLogs = pruneSavedLogs
         let stored = JSONFileStore.load(
             HostSettings.self,
-            at: FilePath.hostSettingsFilePath,
+            at: path,
             default: .defaults
         )
         self.autoConnect = stored.autoConnect
@@ -79,15 +86,29 @@ public final class HostSettingsStore {
         // value, silently reverting on the next cold launch.
         guard JSONFileStore.saveOrLog(
             settings,
-            to: FilePath.hostSettingsFilePath,
+            to: path,
             category: "HostSettingsStore"
         ) else { return }
         NotificationCenter.default.post(name: AppConfiguration.hostSettingsDidChange, object: self)
     }
 
-    public func replace(with snapshot: HostSettings) {
-        guard self.snapshot != snapshot else { return }
+    public func replace(with snapshot: HostSettings) throws {
+        try replace(with: snapshot, commit: {})
+    }
+
+    func replace(with snapshot: HostSettings, commit: () throws -> Void) throws {
+        guard self.snapshot != snapshot else {
+            try commit()
+            return
+        }
         let retentionChanged = logRetention != snapshot.logRetention
+        let destination = URL(fileURLWithPath: path)
+        let staging = destination.deletingLastPathComponent()
+            .appendingPathComponent(".host-settings-\(UUID().uuidString).json")
+        var item = ProfileStore.StagedItem(at: staging)
+        defer { item.cleanUp() }
+        try JSONFileStore.save(snapshot, to: staging.path)
+        try item.install(at: destination, commit: commit)
 
         isReplacing = true
         autoConnect = snapshot.autoConnect
@@ -96,9 +117,9 @@ public final class HostSettingsStore {
         automaticallyUpdatesProfiles = snapshot.automaticallyUpdatesProfiles
         isReplacing = false
 
-        persistAndBroadcast()
+        NotificationCenter.default.post(name: AppConfiguration.hostSettingsDidChange, object: self)
         if retentionChanged {
-            StorageMaintenance.pruneSavedLogs(policy: logRetention)
+            pruneSavedLogs(logRetention)
         }
     }
 }

@@ -1,17 +1,124 @@
 package libmihomo
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/metacubex/mihomo/log"
 	"github.com/metacubex/mihomo/tunnel"
+	pb "github.com/proxycat/libmihomo/proto/command"
 )
+
+func TestControllerReloadDoesNotBlockStopOrApplyAfterRestart(t *testing.T) {
+	if tunnelTestSession(t) == "" {
+		return
+	}
+	if err := Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer Stop()
+	reader, writer := io.Pipe()
+	defer writer.Close()
+	defer reader.Close()
+	result := make(chan int, 1)
+	go func() {
+		status, _ := reloadFromController(context.Background(), reader, -1, true)
+		result <- status
+	}()
+	// The first write finishes only after the reload has started consuming the body.
+	wrote := make(chan error, 1)
+	go func() {
+		_, err := io.WriteString(writer, `{"payload":`)
+		wrote <- err
+	}()
+	select {
+	case err := <-wrote:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("controller reload did not start reading")
+	}
+	stopped := make(chan struct{})
+	go func() {
+		Stop()
+		close(stopped)
+	}()
+	select {
+	case <-stopped:
+	case <-time.After(2 * time.Second):
+		_ = writer.Close()
+		t.Fatal("Stop waited for the paused controller upload")
+	}
+	if err := Start(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(writer, `"rules: ['MATCH,REJECT']"}`); err != nil {
+		t.Fatal(err)
+	}
+	_ = writer.Close()
+	select {
+	case status := <-result:
+		if status != http.StatusServiceUnavailable {
+			t.Fatalf("previous session's reload status = %d, want 503", status)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("controller reload did not finish")
+	}
+	if rules := tunnel.Rules(); len(rules) != 1 || rules[0].Adapter() != "DIRECT" {
+		t.Fatal("previous session's reload displaced the current session's rules")
+	}
+}
+
+func TestControllerReloadRetriesFailedUnixListener(t *testing.T) {
+	if tunnelTestSession(t) == "" {
+		return
+	}
+	dir, err := os.MkdirTemp("/tmp", "pctl-retry-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	parent := filepath.Join(dir, "controller")
+	writeTunnelTestFile(t, parent, "not a directory")
+	SetControllerSocketPath(filepath.Join(parent, "http.sock"))
+	if err := Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer Stop()
+	check := func(wantReachable bool) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		response, err := doControllerRequest(ctx, &pb.ControllerRequestRequest{Method: "GET", Path: "/version"})
+		reachable := err == nil && response.Status == http.StatusOK
+		if reachable != wantReachable {
+			t.Fatalf("controller reachable = %t, want %t, response = %v, error = %v", reachable, wantReachable, response, err)
+		}
+	}
+	check(false)
+	if err := os.Remove(parent); err != nil {
+		t.Fatal(err)
+	}
+	if err := Reload(); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+	Stop()
+	check(false)
+	if err := Start(); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+}
 
 // Runs in the isolated, live session in TestReloadRefusesBeforeApplyingCandidate.
 func checkWebReload(t *testing.T, available *int64, dir string) {
@@ -19,7 +126,7 @@ func checkWebReload(t *testing.T, available *int64, dir string) {
 	const candidate = `{"payload":"log-level: debug\nrules: [\"MATCH,REJECT\"]\n"}`
 	check := func(body string, length int64, wantStatus int, wantMemoryErr bool) {
 		t.Helper()
-		status, err := reloadFromController(strings.NewReader(body), length, false)
+		status, err := reloadFromController(context.Background(), strings.NewReader(body), length, false)
 		if status != wantStatus || errors.Is(err, errReloadMemory) != wantMemoryErr {
 			t.Fatalf("web reload: status %d, err %v, want status %d memory error %t", status, err, wantStatus, wantMemoryErr)
 		}

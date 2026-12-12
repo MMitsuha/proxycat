@@ -33,9 +33,14 @@ public final class ExtensionProfile {
     // Main-actor methods can interleave while NetworkExtension waits for permission
     // or writes preferences. Apply queued rule changes after installation completes.
     @ObservationIgnored private var pendingUpdate: Task<Void, Error>?
+    @ObservationIgnored private var connectionRequest: (id: UUID, enabled: Bool)?
+    // NetworkExtension may still report disconnected just after accepting a start.
+    @ObservationIgnored private var hasPendingStart = false
     private let loadManagers: @MainActor () async throws -> [NETunnelProviderManager]
     private let persist: @MainActor (NETunnelProviderManager) async throws -> Void
     private let reloadControl: @MainActor () -> Void
+    private let hasActiveProfile: @MainActor () -> Bool
+    private let transitionTimeout: Duration
 
     public convenience init() {
         self.init(
@@ -57,11 +62,15 @@ public final class ExtensionProfile {
     init(
         loadManagers: @escaping @MainActor () async throws -> [NETunnelProviderManager],
         persist: @escaping @MainActor (NETunnelProviderManager) async throws -> Void,
-        reloadControl: @escaping @MainActor () -> Void = {}
+        reloadControl: @escaping @MainActor () -> Void = {},
+        hasActiveProfile: @escaping @MainActor () -> Bool = { ProfileStore.shared.active != nil },
+        transitionTimeout: Duration = .seconds(15)
     ) {
         self.loadManagers = loadManagers
         self.persist = persist
         self.reloadControl = reloadControl
+        self.hasActiveProfile = hasActiveProfile
+        self.transitionTimeout = transitionTimeout
     }
 
     public var statusDescription: String {
@@ -92,6 +101,12 @@ public final class ExtensionProfile {
         manager?.connection.status ?? .invalid
     }
 
+    var requiresActiveProfile: Bool {
+        if connectionRequest?.enabled == true || hasPendingStart { return true }
+        let status = currentStatus
+        return status != .invalid && status != .disconnected
+    }
+
     public func load() async throws {
         if configurationObservationTask == nil {
             let changes = NotificationCenter.default.notifications(named: .NEVPNConfigurationChange)
@@ -113,42 +128,81 @@ public final class ExtensionProfile {
     }
 
     public func start() async throws {
-        try await performInOrder { [self] in
-            let existing = try await refreshManager()
-            try await start(using: existing)
-        }
+        try await setConnectionEnabled(true, mayInstall: true)
     }
 
     /// Only the foreground Connect button may install the first VPN configuration.
-    public func setControlEnabled(_ enabled: Bool) async throws {
-        try await performInOrder { [self] in
-            guard let manager = try await refreshManager() else {
-                if enabled { throw ExtensionProfileError.setupRequired }
-                return
+    public func setControlEnabled(_ enabled: Bool, publishStatus: ((NEVPNStatus) -> Void)? = nil) async throws {
+        try await setConnectionEnabled(enabled, mayInstall: false, publishStatus: publishStatus)
+    }
+
+    private func setConnectionEnabled(
+        _ enabled: Bool,
+        mayInstall: Bool,
+        publishStatus: ((NEVPNStatus) -> Void)? = nil
+    ) async throws {
+        let request = UUID()
+        connectionRequest = (request, enabled)
+        defer {
+            if connectionRequest?.id == request {
+                connectionRequest = nil
+                hasPendingStart = false
+                publishStatus?(currentStatus)
             }
-            if enabled {
-                guard ProfileStore.shared.active != nil else { throw ExtensionProfileError.noProfile }
-                if manager.connection.status == .disconnecting {
-                    try await waitForConnection(manager.connection, enabled: false)
+        }
+        publishStatus?(enabled ? .connecting : .disconnecting)
+
+        do {
+            while true {
+                var waitBeforeStarting = false
+                try await performInOrder(cancelWithCaller: true) { [self] in
+                    try checkConnectionRequest(request)
+                    let manager = try await refreshManager()
+                    try checkConnectionRequest(request)
+                    if enabled {
+                        if !mayInstall {
+                            guard manager != nil else { throw ExtensionProfileError.setupRequired }
+                            guard hasActiveProfile() else { throw ExtensionProfileError.noProfile }
+                        }
+                        if manager?.connection.status == .disconnecting {
+                            waitBeforeStarting = true
+                            return
+                        }
+                        try await start(using: manager, request: request)
+                    } else if let connection = manager?.connection {
+                        switch connection.status {
+                        case .invalid, .disconnecting: break
+                        case .disconnected where !hasPendingStart: break
+                        default: connection.stopVPNTunnel()
+                        }
+                        hasPendingStart = false
+                    }
                 }
-                try await start(using: manager)
-            } else {
-                switch manager.connection.status {
-                case .invalid, .disconnected: return
-                case .disconnecting: break
-                default: manager.connection.stopVPNTunnel()
-                }
+                // Keep system preference writes and commands serialized while
+                // allowing a newer request to interrupt the terminal-state wait.
+                try await waitForConnection(enabled: enabled && !waitBeforeStarting, request: request)
+                try checkConnectionRequest(request)
+                if !waitBeforeStarting { return }
             }
-            // WidgetKit reads the value as soon as the intent returns.
-            try await waitForConnection(manager.connection, enabled: enabled)
+        } catch {
+            try checkConnectionRequest(request)
+            throw error
         }
     }
 
-    private func waitForConnection(_ connection: NEVPNConnection, enabled: Bool) async throws {
+    private func checkConnectionRequest(_ request: UUID) throws {
+        guard connectionRequest?.id == request else { throw CancellationError() }
+        try Task.checkCancellation()
+    }
+
+    private func waitForConnection(enabled: Bool, request: UUID) async throws {
         let clock = ContinuousClock()
-        let deadline = clock.now + .seconds(15)
+        let deadline = clock.now + transitionTimeout
         while true {
-            switch connection.status {
+            try checkConnectionRequest(request)
+            let status = currentStatus
+            updateStatus(status)
+            switch status {
             case .connected, .reasserting:
                 if enabled { return }
             case .disconnected, .invalid:
@@ -156,13 +210,15 @@ public final class ExtensionProfile {
             default: break
             }
             guard clock.now < deadline else { throw ExtensionProfileError.transitionTimedOut }
-            try await Task.sleep(for: .milliseconds(100))
+            try await clock.sleep(until: min(deadline, clock.now + .milliseconds(100)))
         }
     }
 
-    private func start(using existing: NETunnelProviderManager?) async throws {
+    private func start(using existing: NETunnelProviderManager?, request: UUID) async throws {
         switch existing?.connection.status {
         case .connecting, .connected, .reasserting:
+            return
+        case .disconnected where hasPendingStart:
             return
         default:
             break
@@ -175,12 +231,14 @@ public final class ExtensionProfile {
             manager.isEnabled = true
             try await persist(manager)
         }
+        try checkConnectionRequest(request)
         observe(manager)
         try manager.connection.startVPNTunnel(options: nil)
+        hasPendingStart = true
     }
 
     public func stop() {
-        manager?.connection.stopVPNTunnel()
+        Task { try? await setConnectionEnabled(false, mayInstall: false) }
     }
 
     public func applyAutoConnect(_ config: AutoConnectConfig) async throws {
@@ -211,7 +269,10 @@ public final class ExtensionProfile {
         manager.onDemandRules = buildOnDemandRules(from: config)
     }
 
-    private func performInOrder(_ operation: @MainActor @escaping () async throws -> Void) async throws {
+    private func performInOrder(
+        cancelWithCaller: Bool = false,
+        _ operation: @MainActor @escaping () async throws -> Void
+    ) async throws {
         let previous = pendingUpdate
         let task = Task {
             _ = await previous?.result
@@ -224,7 +285,11 @@ public final class ExtensionProfile {
             }
         }
         pendingUpdate = task
-        try await task.value
+        try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            if cancelWithCaller { task.cancel() }
+        }
     }
 
     private static func buildOnDemandRules(from c: AutoConnectConfig) -> [NEOnDemandRule] {

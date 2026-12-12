@@ -22,9 +22,10 @@ import (
 //     of a name wins.
 //   - rules: exact duplicates are dropped. MATCH fallbacks follow the specific
 //     rules, keeping source order within each set.
-//   - mitm: domain and ports are unioned, rules are appended with exact
-//     duplicates dropped, and interception is enabled when any profile
-//     enables it. Other mitm keys keep the first value.
+//   - mitm: enabled interception scopes are unioned when a single block
+//     can represent the result. Rules are appended with exact duplicates
+//     dropped. The merge refuses to activate rules or jobs from a disabled
+//     MITM block. Other mitm keys keep the first value.
 //
 // Content moved out of a later profile must not use YAML anchors or
 // aliases; the merge fails instead of producing a document whose
@@ -57,8 +58,17 @@ func MergeProfiles(sourcesJSON []byte) ([]byte, error) {
 	if err := m.seed(roots[0], 0); err != nil {
 		return nil, err
 	}
+	mitmScope, err := mergedMitmScope(roots)
+	if err != nil {
+		return nil, err
+	}
 	for i, root := range roots[1:] {
-		if err := m.mergeSource(root, i+1); err != nil {
+		if err := m.mergeSource(root, i+1, mitmScope.Enable); err != nil {
+			return nil, err
+		}
+	}
+	if mitmScope.Enable {
+		if err := m.applyMitmScope(mitmScope); err != nil {
 			return nil, err
 		}
 	}
@@ -132,6 +142,9 @@ func mergeFields(mapping *yaml.Node, index int, kind string) ([]mergeField, erro
 		if key.Kind != yaml.ScalarNode {
 			return nil, fmt.Errorf("profile %d: the %s contains a complex key", index+1, kind)
 		}
+		if key.ShortTag() == "!!merge" {
+			return nil, inheritedMergeFieldError(index, kind)
+		}
 		if seen[key.Value] {
 			return nil, fmt.Errorf("profile %d: duplicate %s %q", index+1, kind, key.Value)
 		}
@@ -139,6 +152,22 @@ func mergeFields(mapping *yaml.Node, index int, kind string) ([]mergeField, erro
 		fields = append(fields, mergeField{key, mapping.Content[i+1]})
 	}
 	return fields, nil
+}
+
+func inheritedMergeFieldError(index int, section string) error {
+	return fmt.Errorf("profile %d: %s uses YAML merge keys (<<). Expand the inherited fields before merging profiles", index+1, section)
+}
+
+func hasMergeKey(mapping *yaml.Node) bool {
+	if mapping == nil || mapping.Kind != yaml.MappingNode {
+		return false
+	}
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		if mapping.Content[i].ShortTag() == "!!merge" {
+			return true
+		}
+	}
+	return false
 }
 
 func findField(fields []mergeField, name string) *yaml.Node {
@@ -300,7 +329,7 @@ func (m *profileMerger) seed(root *yaml.Node, index int) error {
 	return nil
 }
 
-func (m *profileMerger) mergeSource(root *yaml.Node, index int) error {
+func (m *profileMerger) mergeSource(root *yaml.Node, index int, enabledMitm bool) error {
 	fields, err := mergeFields(root, index, "top-level document")
 	if err != nil {
 		return err
@@ -319,7 +348,7 @@ func (m *profileMerger) mergeSource(root *yaml.Node, index int) error {
 	if err := m.mergeRules(fields, index); err != nil {
 		return err
 	}
-	return m.mergeMitm(fields, index)
+	return m.mergeMitm(fields, index, enabledMitm)
 }
 
 func (m *profileMerger) mergeProxies(fields []mergeField, index int) error {
@@ -371,6 +400,9 @@ func (m *profileMerger) mergeGroups(fields []mergeField, index int) error {
 			continue
 		}
 		if existing, duplicate := m.seenGroups[name]; duplicate {
+			if _, err := mergeFields(item, index, "proxy group"); err != nil {
+				return err
+			}
 			// Nothing moves, so the incoming group may keep its anchors;
 			// only plain member strings are ever copied over.
 			for _, key := range []string{"proxies", "use"} {
@@ -409,6 +441,9 @@ func mergeGroupMembers(existing, incoming *yaml.Node, key string, index int) err
 	if len(src.Content) == 0 {
 		return nil
 	}
+	if hasMergeKey(existing) {
+		return errors.New("the first definition of a proxy group uses YAML merge keys (<<). Expand the inherited fields before merging profiles")
+	}
 	if existing.Anchor != "" {
 		return fmt.Errorf("cannot extend an anchored proxy group")
 	}
@@ -436,6 +471,12 @@ func (m *profileMerger) mergeNamedMapping(fields []mergeField, index int, sectio
 	src, err := sourceMapping(fields, section, index)
 	if err != nil || src == nil {
 		return err
+	}
+	if hasMergeKey(src) {
+		return inheritedMergeFieldError(index, section)
+	}
+	if hasMergeKey(sectionValue(m.base, section)) {
+		return inheritedMergeFieldError(0, section)
 	}
 	if err := checkMergeable(src, section, index); err != nil {
 		return err
@@ -499,7 +540,7 @@ func (m *profileMerger) mergeRules(fields []mergeField, index int) error {
 	return nil
 }
 
-func (m *profileMerger) mergeMitm(fields []mergeField, index int) error {
+func (m *profileMerger) mergeMitm(fields []mergeField, index int, enabledMitm bool) error {
 	src, err := sourceMapping(fields, "mitm", index)
 	if err != nil || src == nil {
 		return err
@@ -535,24 +576,24 @@ func (m *profileMerger) mergeMitm(fields []mergeField, index int) error {
 	if err != nil {
 		return err
 	}
-	if enable {
-		if err := setMitmEnabled(baseMitm, index); err != nil {
-			return err
-		}
-	}
 	for _, f := range srcFields {
 		switch f.key.Value {
 		case "enable":
-			// The OR above decides interception; never move the value.
+			// The combined scope supplies the enabled state.
 		case "domain", "ports":
-			if err := mergeScalarList(baseMitm, f.key.Value, "mitm."+f.key.Value, f.value, index); err != nil {
-				return err
+			if !enabledMitm {
+				if err := mergeScalarList(baseMitm, f.key.Value, "mitm."+f.key.Value, f.value, index); err != nil {
+					return err
+				}
 			}
 		case "rules":
 			if err := m.mergeMitmRules(baseMitm, f.value, index); err != nil {
 				return err
 			}
 		default:
+			if enabledMitm && f.key.Value == "encrypted-sni-policy" {
+				continue
+			}
 			if _, exists := mappingValue(baseMitm, f.key.Value); exists {
 				continue
 			}
@@ -631,26 +672,6 @@ func listInSection(parent *yaml.Node, key, path string) (*yaml.Node, error) {
 	seq := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
 	parent.Content = append(parent.Content, proxyString(key), seq)
 	return seq, nil
-}
-
-func setMitmEnabled(mitm *yaml.Node, index int) error {
-	for i := 0; i+1 < len(mitm.Content); i += 2 {
-		if mitm.Content[i].Value != "enable" {
-			continue
-		}
-		v := mitm.Content[i+1]
-		if v.Anchor != "" {
-			return fmt.Errorf("profile %d: the first profile's mitm.enable uses a YAML anchor", index+1)
-		}
-		if v.Kind != yaml.ScalarNode {
-			return fmt.Errorf("profile %d: the first profile's mitm.enable is not a plain value", index+1)
-		}
-		v.Tag, v.Value, v.Style = "!!bool", "true", 0
-		return nil
-	}
-	mitm.Content = append(mitm.Content, proxyString("enable"),
-		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "true"})
-	return nil
 }
 
 // baseSequence returns the base document's list for key, converting an

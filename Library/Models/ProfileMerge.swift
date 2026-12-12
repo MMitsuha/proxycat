@@ -7,8 +7,8 @@ import Libmihomo
 /// proxy providers, routing rules and the MITM block across the rest.
 public enum ProfileMerge {
     /// Merges two or more YAML documents. Throws the parser's error when
-    /// a source is malformed or carries content the merge cannot move
-    /// (YAML anchors and aliases inside a merged section).
+    /// a source is malformed, a combined field depends on YAML inheritance,
+    /// or one MITM block cannot represent the selected interception scopes.
     public static func merge(sources: [String]) throws -> String {
         guard sources.count >= 2 else {
             throw ProfileMergeError.notEnoughProfiles

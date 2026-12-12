@@ -19,11 +19,11 @@ def resolve_tool(value: str, *, hint: str | None = None) -> str:
     """Resolve a command name or explicit path to an executable path."""
     found = shutil.which(value)
     if found:
-        return found
+        return os.path.abspath(found)
 
     candidate = Path(value).expanduser()
     if candidate.is_file() and os.access(candidate, os.X_OK):
-        return str(candidate)
+        return os.path.abspath(candidate)
 
     message = f"missing tool: {value}"
     if hint:

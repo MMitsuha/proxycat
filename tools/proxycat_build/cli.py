@@ -6,10 +6,11 @@ import argparse
 import os
 import sys
 from collections.abc import Callable
+from pathlib import Path
 
 from . import __version__
 from . import assets, clean, doctor, mihomo, project, xcode
-from .app_icon import write as write_app_icon
+from .app_icon import OUT as ICON_OUTPUT, write as write_app_icon
 from .config import ROOT, BuildError
 from .process import capture
 from .versions import build_number, marketing_version
@@ -151,12 +152,14 @@ def _parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--configuration", help="xcodebuild configuration")
     p.add_argument(
-        "--install", action="store_true", help="build Release and install to /Applications/ProxyCat.app"
+        "--install", action="store_true",
+        help="install Release in /Applications as ProxyCat.app or ProxyCat Preview.app (ad hoc)",
     )
     p.add_argument("--run", action="store_true", help="open the built app")
 
     command("clean", "remove generated artifacts", lambda _: clean.clean())
-    command("app-icon", "render the 1024x1024 app icon (requires Pillow)", _render_app_icon)
+    p = command("app-icon", "export a standalone PNG; does not change AppIcon.icon (requires Pillow)", _render_app_icon)
+    p.add_argument("--output", type=Path, default=ICON_OUTPUT, help="PNG path (default: build/AppIcon-1024.png)")
 
     return parser
 
@@ -232,8 +235,8 @@ def _build_macos(args: argparse.Namespace) -> None:
         xcode.open_macos_app(app)
 
 
-def _render_app_icon(_: argparse.Namespace) -> None:
-    write_app_icon()
+def _render_app_icon(args: argparse.Namespace) -> None:
+    write_app_icon(args.output)
 
 
 def main(argv: list[str] | None = None) -> int:

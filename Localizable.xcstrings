@@ -1088,6 +1088,18 @@
             "value" : "جميع النطاقات"
           }
         },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべてのドメイン"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Все домены"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1903,35 +1915,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未记录正文。"
-          }
-        }
-      }
-    },
-    "Both local data and the iCloud backup changed. Choose Back Up Now or Restore from iCloud." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تغيّرت البيانات المحلية والنسخة الاحتياطية في iCloud معًا. اختر «نسخة احتياطية الآن» أو «استعادة من iCloud»."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ローカルデータと iCloud バックアップの両方が変更されています。今すぐバックアップするか、iCloud から復元してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Локальные данные и резервная копия в iCloud изменились. Выберите «Создать копию» или «Восстановить из iCloud»."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本机数据和 iCloud 备份都已更改。请选择立即备份或从 iCloud 恢复。"
           }
         }
       }
@@ -4233,6 +4216,35 @@
         }
       }
     },
+    "Disconnect the VPN before removing the last profile." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "افصل VPN قبل إزالة آخر ملف تعريف."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最後のプロファイルを削除する前に VPN を切断してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отключите VPN, прежде чем удалять последний профиль."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除最后一份配置前，请先断开 VPN。"
+          }
+        }
+      }
+    },
     "Disconnected" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4794,6 +4806,18 @@
             "value" : "حرّر قواعد هذا البروفايل في محرر YAML."
           }
         },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このプロファイルのルールは YAML エディタで編集してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Измените правила этого профиля в редакторе YAML."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5131,6 +5155,18 @@
             "value" : "أدخل تعبير نطاق واحدًا في كل سطر. استخدم +.example.com لتضمين النطاقات الفرعية. اتركه فارغًا لمطابقة جميع النطاقات."
           }
         },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ドメイン式を 1 行に 1 つ入力してください。サブドメインも含めるには +.example.com を使用します。空欄にするとすべてのドメインが対象になります。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Введите по одному выражению для домена в строке. Чтобы включить поддомены, используйте +.example.com. Оставьте поле пустым для всех доменов."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5175,6 +5211,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "أدخل منافذ TCP من 1 إلى 65535، مفصولة بفواصل أو مسافات أو أسطر جديدة."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 から 65535 までの TCP ポートをカンマ、スペース、または改行で区切って入力してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Введите TCP-порты от 1 до 65535, разделяя их запятыми, пробелами или переводами строк."
           }
         },
         "zh-Hans" : {
@@ -6119,6 +6167,35 @@
         }
       }
     },
+    "iCloud Profiles" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ملفات التعريف في iCloud"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud のプロファイル数"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Профили в iCloud"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud 配置数"
+          }
+        }
+      }
+    },
     "iCloud Sync" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6998,6 +7075,18 @@
             "value" : "اتركه فارغًا لمطابقة كل سطر رأس."
           }
         },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "各ヘッダー行を対象にするには空欄にしてください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Оставьте поле пустым для совпадения с каждой строкой заголовка."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -7042,6 +7131,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "اتركه فارغًا لمطابقة المتن بأكمله."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本文全体を対象にするには空欄にしてください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Оставьте поле пустым для совпадения со всем телом сообщения."
           }
         },
         "zh-Hans" : {
@@ -7225,6 +7326,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "实时状态、流量与快速连接按钮。"
+          }
+        }
+      }
+    },
+    "Local data differs from the iCloud backup. Choose Back Up Now or Restore from iCloud." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تختلف البيانات المحلية عن النسخة الاحتياطية في iCloud. اختر «نسخة احتياطية الآن» أو «استعادة من iCloud»."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデバイスのデータと iCloud バックアップが異なります。「今すぐバックアップ」または「iCloud から復元」を選択してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Локальные данные отличаются от резервной копии в iCloud. Выберите «Создать копию» или «Восстановить из iCloud»."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本机数据与 iCloud 备份不同。请选择“立即备份”或“从 iCloud 恢复”。"
+          }
+        }
+      }
+    },
+    "Local Profiles" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ملفات التعريف المحلية"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデバイスのプロファイル数"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Локальные профили"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本机配置数"
           }
         }
       }
@@ -8775,6 +8934,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "لا توجد منافذ"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ポートなし"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нет портов"
           }
         },
         "zh-Hans" : {
@@ -10950,6 +11121,18 @@
             "value" : "إعادة الترتيب"
           }
         },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "並べ替え"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Изменить порядок"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -11396,6 +11579,151 @@
         }
       }
     },
+    "Profile applied to the running VPN." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم تطبيق ملف التعريف على اتصال VPN الحالي."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接続中の VPN にプロファイルを適用しました。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Профиль применён к текущему подключению VPN."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配置已应用到当前 VPN 连接。"
+          }
+        }
+      }
+    },
+    "Profile selected, but the tunnel could not reload. Reapply or reconnect the VPN." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم تحديد ملف التعريف، لكن تعذّرت إعادة تحميل النفق. أعد التطبيق أو أعد الاتصال بشبكة VPN."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロファイルを選択しましたが、トンネルの再読み込みに失敗しました。再適用するか VPN に再接続してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Профиль выбран, но туннель не удалось перезагрузить. Повторите применение или переподключите VPN."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配置已选中，但隧道重载失败。请重新应用或重新连接 VPN。"
+          }
+        }
+      }
+    },
+    "Profile selected for the next VPN connection." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم تحديد ملف التعريف لاتصال VPN التالي."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "次回の VPN 接続に使うプロファイルを選択しました。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Профиль выбран для следующего подключения VPN."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已选择下次连接 VPN 时使用的配置。"
+          }
+        }
+      }
+    },
+    "Profile selected. Tunnel reload pending." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم تحديد ملف التعريف. في انتظار إعادة تحميل النفق."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロファイルを選択しました。トンネルの再読み込みを待っています。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Профиль выбран. Ожидается перезагрузка туннеля."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配置已选中，正在等待隧道重载。"
+          }
+        }
+      }
+    },
+    "Reapply" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إعادة التطبيق"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再適用"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Применить снова"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新应用"
+          }
+        }
+      }
+    },
     "Restore from iCloud" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11753,6 +12081,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "تعمل القواعد بالترتيب المذكور في كل طور من أطوار الطلب أو الاستجابة."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リクエストとレスポンスの各段階で、ルールは表示順に実行されます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На каждом этапе обработки запроса или ответа правила выполняются в указанном порядке."
           }
         },
         "zh-Hans" : {
@@ -12337,6 +12677,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请至少选择两个配置进行合并。"
+          }
+        }
+      }
+    },
+    "Selected" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "محدد"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選択中"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выбрано"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已选中"
           }
         }
       }
@@ -13765,19 +14134,31 @@
         }
       }
     },
-    "The profile changed while saving. Try saving again." : {
+    "The profile has changed. Keep a copy of your edits and reopen the profile." : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "تغيّر البروفايل أثناء الحفظ. أعد المحاولة."
+            "value" : "تغيّر ملف التعريف. احتفظ بنسخة من تعديلاتك ثم أعد فتح الملف."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロファイルが変更されました。編集内容をコピーしてから、プロファイルを開き直してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Профиль изменился. Скопируйте свои правки и снова откройте профиль."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "保存时配置已发生更改。请重新保存。"
+            "value" : "配置已更新。请先保留你的修改，再重新打开配置。"
           }
         }
       }
@@ -14010,6 +14391,93 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此 iCloud 备份使用不支持的架构版本 %lld。"
+          }
+        }
+      }
+    },
+    "Replace the iCloud backup from %@ with the profiles and settings on this device?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هل تريد استبدال نسخة iCloud الاحتياطية بتاريخ %@ بملفات التعريف والإعدادات على هذا الجهاز؟"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ の iCloud バックアップをこのデバイスのプロファイルと設定で置き換えますか？"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Заменить резервную копию в iCloud от %@ профилями и настройками с этого устройства?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要用本机的配置和设置替换 %@ 的 iCloud 备份吗？"
+          }
+        }
+      }
+    },
+    "The local profile catalog could not be read." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذّرت قراءة قائمة ملفات التعريف المحلية."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデバイスのプロファイル一覧を読み込めませんでした。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось прочитать список локальных профилей."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取本机配置列表。"
+          }
+        }
+      }
+    },
+    "This script job is no longer available. Go back and refresh the job list." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لم تعد مهمة البرنامج النصي هذه متاحة. ارجع وحدّث قائمة المهام."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このスクリプトタスクは利用できなくなりました。前の画面に戻り、タスク一覧を更新してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это задание скрипта больше недоступно. Вернитесь и обновите список заданий."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此脚本任务已失效。请返回并刷新任务列表。"
           }
         }
       }
@@ -14566,6 +15034,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "نطاق البيانات"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "対象トラフィック"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Область перехвата"
           }
         },
         "zh-Hans" : {

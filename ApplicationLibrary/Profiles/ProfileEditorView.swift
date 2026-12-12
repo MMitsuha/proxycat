@@ -229,7 +229,7 @@ public struct ProfileEditorView: View {
     }
 
     private var canSave: Bool {
-        guard !isLoading, !isWorking, !trimmedName.isEmpty else { return false }
+        guard !isLoading, !isWorking, originalYAML != nil, !trimmedName.isEmpty else { return false }
         guard !yaml.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         if case .failed = validation { return false }
         return hasChanges
@@ -238,7 +238,7 @@ public struct ProfileEditorView: View {
     /// Reads the YAML off disk on a background queue. Synchronously reading
     /// on the main actor would freeze the UI for large configs.
     private func loadInitial() async {
-        guard case let .edit(profile) = mode else { return }
+        guard case let .edit(profile) = mode, originalYAML == nil else { return }
         do {
             let text = try await ProfileStore.readYAML(of: profile)
             yaml = text
@@ -304,7 +304,8 @@ public struct ProfileEditorView: View {
             case .create:
                 try await store.importYAML(validated, name: finalName)
             case let .edit(profile):
-                try await store.updateContent(of: profile, validatedYAML: validated, name: finalName)
+                try await store.updateContent(of: profile, validatedYAML: validated, name: finalName,
+                                              expectedYAML: originalYAML)
             }
             originalName = finalName
             originalYAML = validated.content

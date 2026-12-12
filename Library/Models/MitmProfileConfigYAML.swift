@@ -49,7 +49,7 @@ public enum MitmProfileConfigYAML {
             url = rule.url
             action = rule.action
             if action.usesPatternReplacement && !rule.old.isEmpty { old = rule.old }
-            if action.requiresNewValue { new = rule.new }
+            if action.usesNewValue && !rule.new.isEmpty { new = rule.new }
             if action.usesScript {
                 script = rule.script
                 if !rule.networkHosts.isEmpty { networkHosts = rule.networkHosts }

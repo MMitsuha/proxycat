@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import plistlib
 import sys
 import tarfile
@@ -11,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from tools.proxycat_build import assets, mihomo, project, versions, xcode
+from tools.proxycat_build import app_icon, assets, mihomo, process, project, versions, xcode
 from tools.proxycat_build.cli import _parser, main
 from tools.proxycat_build.config import BuildError
 
@@ -63,6 +64,34 @@ class VersionTests(unittest.TestCase):
 
 
 class AssetPlanTests(unittest.TestCase):
+    def test_panel_replacement_only_publishes_complete_assets(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            destination = Path(tmp) / "ui"
+            source = Path(tmp) / "new"
+            destination.mkdir()
+            source.mkdir()
+            (destination / ".gitkeep").touch()
+            (destination / "index.html").write_text("old")
+            (destination / "obsolete").touch()
+            with self.assertRaises(BuildError):
+                assets._sync_directory(destination, source)
+            (source / "index.html").write_text('<script src="./missing.js"></script>')
+            with self.assertRaises(BuildError):
+                assets._sync_directory(destination, source)
+            self.assertEqual((destination / "index.html").read_text(), "old")
+            (source / "index.html").write_text("new")
+            (source / "static").mkdir()
+            with patch.object(assets.shutil, "copytree", side_effect=OSError("disk full")):
+                with self.assertRaises(BuildError):
+                    assets._sync_directory(destination, source)
+            self.assertEqual((destination / "index.html").read_text(), "old")
+            self.assertTrue((destination / "obsolete").is_file())
+            assets._sync_directory(destination, source)
+            self.assertFalse((destination / "obsolete").exists())
+            self.assertTrue((destination / ".gitkeep").exists())
+            self.assertEqual((destination / "index.html").read_text(), "new")
+            self.assertTrue((destination / "static").is_dir())
+
     def test_geo_plan_maps_asn_database(self) -> None:
         plan = assets.geo_plan("https://example.com/geo/")
         pairs = {(remote, local) for remote, local, _ in plan}
@@ -201,6 +230,28 @@ class ProjectGenerationTests(unittest.TestCase):
 
 
 class MacOSInstallTests(unittest.TestCase):
+    def test_preview_install_preserves_signed_app(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "ProxyCat.app"
+            (source / "Contents").mkdir(parents=True)
+            (source / "Contents/Info.plist").write_bytes(plistlib.dumps({
+                "CFBundleIdentifier": "io.proxycat.Pcat.Preview",
+            }))
+            applications = Path(tmp) / "Applications"
+            signed = applications / "ProxyCat.app"
+            signed.mkdir(parents=True)
+            (signed / "signed").touch()
+            with patch.object(xcode, "run", side_effect=lambda args: args[-1].mkdir()):
+                installed = xcode.install_macos_app(source, applications)
+            self.assertEqual(installed, applications / "ProxyCat Preview.app")
+            self.assertTrue((signed / "signed").exists())
+
+    def test_install_requires_an_identifiable_bundle(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(xcode, "run") as copy, self.assertRaises(BuildError):
+                xcode.install_macos_app(Path(tmp) / "ProxyCat.app", Path(tmp))
+            copy.assert_not_called()
+
     def test_install_builds_release_and_runs_installed_copy(self) -> None:
         product = Path("build/Release/ProxyCat.app")
         installed = Path("/Applications/ProxyCat.app")
@@ -220,7 +271,10 @@ class MacOSInstallTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "ProxyCat.app"
             applications = Path(tmp) / "Applications"
-            source.mkdir()
+            (source / "Contents").mkdir(parents=True)
+            (source / "Contents/Info.plist").write_bytes(plistlib.dumps({
+                "CFBundleIdentifier": "io.proxycat.Pcat",
+            }))
             applications.mkdir()
             (source / "obsolete").touch()
             installed = xcode.install_macos_app(source, applications)
@@ -228,10 +282,24 @@ class MacOSInstallTests(unittest.TestCase):
             (source / "obsolete").unlink()
             (source / "current").touch()
             xcode.install_macos_app(source, applications)
-            self.assertEqual(list(installed.iterdir()), [installed / "current"])
+            self.assertTrue((installed / "current").is_file())
+            self.assertFalse((installed / "obsolete").exists())
 
 
 class CliParserTests(unittest.TestCase):
+    def test_relative_tool_survives_workdir_change(self) -> None:
+        relative = os.path.relpath(sys.executable)
+        with tempfile.TemporaryDirectory() as tmp:
+            resolved = process.resolve_tool(relative)
+            self.assertTrue(os.path.isabs(resolved))
+            self.assertEqual(process.capture([resolved, "-c", "print(42)"], cwd=tmp), "42")
+
+    def test_app_icon_exports_without_touching_xcode_assets(self) -> None:
+        self.assertEqual(app_icon.OUT.parent, xcode.BUILD_DIR)
+        with patch("tools.proxycat_build.cli.write_app_icon") as render:
+            self.assertEqual(main(["app-icon", "--output", "preview.png"]), 0)
+            render.assert_called_once_with(Path("preview.png"))
+
     def test_libmihomo_options(self) -> None:
         args = _parser().parse_args(
             ["libmihomo", "--target", "sim", "--obfuscate", "--garble-flags=-literals"]

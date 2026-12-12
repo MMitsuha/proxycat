@@ -16,7 +16,7 @@ import Observation
 public final class ExtensionEnvironment {
     public let profile: ExtensionProfile
     public let commandClient: CommandClient
-    public let webConfig = WebConfigServer()
+    public let webConfig: WebConfigServer
 
     /// Persisted across log view appearances so the user's search term
     /// survives navigation. Mirrors sing-box-for-apple's logSearchText.
@@ -53,6 +53,7 @@ public final class ExtensionEnvironment {
         self.commandClient = commandClient
         self.lifecycle = VPNLifecycleCoordinator(profile: profile, commandClient: commandClient)
         self.settings = SettingsChangeCoordinator(commandClient: commandClient, profile: profile)
+        self.webConfig = WebConfigServer(settings: settings)
         self.autoConnect = AutoConnectCoordinator(profile: profile, store: HostSettingsStore.shared)
         self.traffic = TrafficCoordinator(commandClient: commandClient, usageStore: DailyUsageStore.shared)
     }

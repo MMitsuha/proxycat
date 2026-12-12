@@ -187,7 +187,7 @@ struct MitmRewriteRuleEditor: View {
                 }
             }
 
-            if rule.action.requiresNewValue {
+            if rule.action.usesNewValue {
                 Section {
                     field(rule.action.newFieldTitle, text: $rule.new, id: "new", error: replacementError)
                 } header: {

@@ -58,30 +58,52 @@ import Testing
 
 @MainActor
 @Suite struct ProxiesStoreTests {
-    private static let proxies = Data("""
-        {"proxies":{
-          "GLOBAL":{"name":"GLOBAL","type":"Selector","all":["Choice","Auto/Group"],"history":[]},
-          "Choice":{"name":"Choice","type":"Selector","all":["A","A","B","Auto/Group"],"now":"Auto/Group",
-                    "testUrl":"https://check.example/204","history":[]},
-          "Auto/Group":{"name":"Auto/Group","type":"URLTest","all":["Shared/Node"],"now":"Shared/Node",
-                        "fixed":"Shared/Node","history":[]},
-          "Hidden":{"name":"Hidden","type":"Selector","all":["A"],"now":"A","hidden":true,"history":[]},
-          "A":{"name":"A","type":"Direct","history":[]},
-          "B":{"name":"B","type":"Shadowsocks","history":[]}
-        }}
-        """.utf8)
+    private static func proxies(autoGroupPinned: Bool, probeFailed: Bool) -> Data {
+        Data("""
+            {"proxies":{
+              "GLOBAL":{"name":"GLOBAL","type":"Selector","all":["Choice","Auto/Group"],"history":[]},
+              "Choice":{"name":"Choice","type":"Selector","all":["A","A","B","Auto/Group"],"now":"Auto/Group",
+                        "testUrl":"https://check.example/204","history":[]},
+              "Auto/Group":{"name":"Auto/Group","type":"URLTest","all":["Shared/Node"],"now":"Shared/Node",
+                            "fixed":"\(autoGroupPinned ? "Shared/Node" : "")","history":[]},
+              "Hidden":{"name":"Hidden","type":"Selector","all":["A"],"now":"A","hidden":true,"history":[]},
+              "A":{"name":"A","type":"Direct","history":[]},
+              "B":{"name":"B","type":"Shadowsocks","history":[],"extra":{
+                "https://check.example/204":{"history":\(probeHistory(delay: 31, failed: probeFailed))},
+                "https://other.example/204":{"history":\(probeHistory(delay: 72, failed: false))}
+              }}
+            }}
+            """.utf8)
+    }
+
+    private static func probeHistory(delay: Int, failed: Bool) -> String {
+        let success = #"{"time":"2026-05-11T14:00:00Z","delay":\#(delay)}"#
+        let failure = #",{"time":"2026-05-11T14:01:00Z","delay":0}"#
+        return "[\(success)\(failed ? failure : "")]"
+    }
 
     @MainActor
     private final class Transport: ControllerTransport {
         var requests: [String] = []
+        var autoGroupPinned = true
+        var failNodeProbe = false
+        var failProxyRefresh = false
+        private var proxyProbeFailed = false
+        private var providerProbeFailed = false
 
         func sendControllerRequest(
             _ request: ControllerHTTPRequest, timeout: TimeInterval
         ) async throws -> ControllerHTTPResponse {
             requests.append("\(request.method) \(request.path)")
             switch (request.method, request.path) {
+            case ("PUT", "/proxies/Auto%2FGroup"):
+                autoGroupPinned = true
+                return .init(status: 204, body: Data())
             case ("GET", "/proxies"):
-                return .init(status: 200, body: ProxiesStoreTests.proxies)
+                if failProxyRefresh { return .init(status: 503, body: Data()) }
+                return .init(status: 200, body: ProxiesStoreTests.proxies(
+                    autoGroupPinned: autoGroupPinned, probeFailed: proxyProbeFailed
+                ))
             case ("GET", "/providers/proxies"):
                 return .init(status: 200, body: Data("""
                     {"providers":{
@@ -92,7 +114,11 @@ import Testing
                         }}
                       ]},
                       "Provider/Two":{"name":"Provider/Two","vehicleType":"HTTP","proxies":[
-                        {"name":"Shared/Node","type":"Shadowsocks","history":[{"time":"2026-05-11T14:00:00Z","delay":81}]}
+                        {"name":"Shared/Node","type":"Shadowsocks","history":\(ProxiesStoreTests.probeHistory(
+                            delay: 81, failed: providerProbeFailed
+                        )),"extra":{
+                          "https://other.example/204":{"history":\(ProxiesStoreTests.probeHistory(delay: 62, failed: false))}
+                        }}
                       ]}
                     }}
                     """.utf8))
@@ -108,6 +134,14 @@ import Testing
             default:
                 if request.path.hasPrefix("/group/Choice/delay?") {
                     return .init(status: 200, body: Data(#"{"Auto/Group":53}"#.utf8))
+                }
+                if failNodeProbe, request.path.hasPrefix("/proxies/B/delay?") {
+                    proxyProbeFailed = true
+                    return .init(status: 504, body: Data())
+                }
+                if failNodeProbe, request.path.hasPrefix("/providers/proxies/Provider%2FTwo/Shared%2FNode/healthcheck?") {
+                    providerProbeFailed = true
+                    return .init(status: 504, body: Data())
                 }
                 if request.path.contains("/healthcheck?") {
                     return .init(status: 200, body: Data(#"{"delay":42}"#.utf8))
@@ -135,6 +169,87 @@ import Testing
         #expect(deletes == (autoClose ? ["DELETE /connections/matching"] : []))
     }
 
+    @Test func reselectingTheCurrentSelectorMemberSendsNoRequests() async throws {
+        let transport = Transport()
+        let store = ProxiesStore(transport: transport)
+        await store.refresh()
+        let group = try #require(store.groups.first { $0.name == "Choice" })
+        let selected = try #require(group.now)
+        transport.requests.removeAll()
+
+        await store.select(group: group, name: selected)
+
+        #expect(transport.requests.isEmpty)
+    }
+
+    @Test func selectingTheCurrentAutomaticMemberCanPinIt() async throws {
+        let transport = Transport()
+        transport.autoGroupPinned = false
+        let store = ProxiesStore(transport: transport)
+        await store.refresh()
+        let group = try #require(store.groups.first { $0.name == "Auto/Group" })
+        let selected = try #require(group.now)
+        #expect(!group.isPinned)
+
+        await store.select(group: group, name: selected)
+
+        #expect(transport.requests.contains("PUT /proxies/Auto%2FGroup"))
+        #expect(store.groups.first { $0.name == group.name }?.isPinned == true)
+    }
+
+    @Test(arguments: [true, false])
+    func failedNodeProbeRefreshesTheGroupAndHidesTheUnavailableNode(refreshSucceeds: Bool) async throws {
+        let transport = Transport()
+        let store = ProxiesStore(transport: transport)
+        await store.refresh()
+        let group = try #require(store.groups.first { $0.name == "Choice" })
+        func members(hideUnavailable: Bool = false) -> [ProxyMember] {
+            store.members(in: group, search: "B", groupSearch: "", order: .configuration,
+                          hideUnavailable: hideUnavailable)
+        }
+        #expect(members().first?.delay == 31)
+        transport.requests.removeAll()
+        transport.failNodeProbe = true
+        transport.failProxyRefresh = !refreshSucceeds
+
+        await store.testNode("B", in: group)
+
+        #expect(transport.requests.contains("GET /proxies"))
+        let member = try #require(members().first)
+        #expect(member.delay == nil)
+        #expect(members(hideUnavailable: true).isEmpty)
+
+        transport.failProxyRefresh = false
+        await store.refresh()
+
+        let refreshed = try #require(members().first)
+        #expect(refreshed.delay == nil)
+        #expect(members(hideUnavailable: true).isEmpty)
+    }
+
+    @Test func failedProviderNodeProbeDoesNotUseLatencyFromAnotherURL() async throws {
+        let transport = Transport()
+        let store = ProxiesStore(transport: transport)
+        await store.refresh()
+        let provider = try #require(store.providers.first { $0.name == "Provider/Two" })
+        #expect(store.members(in: provider, search: "", order: .configuration).first?.delay == 81)
+        transport.requests.removeAll()
+        transport.failNodeProbe = true
+
+        await store.testNode("Shared/Node", in: provider)
+
+        #expect(transport.requests.contains("GET /providers/proxies"))
+        let refreshed = try #require(store.providers.first { $0.name == provider.name })
+        let member = try #require(store.members(in: refreshed, search: "", order: .configuration).first)
+        #expect(member.delay == nil)
+
+        await store.refresh()
+
+        let reloaded = try #require(store.providers.first { $0.name == provider.name })
+        let reloadedMember = try #require(store.members(in: reloaded, search: "", order: .configuration).first)
+        #expect(reloadedMember.delay == nil)
+    }
+
     @Test func nestedGroupsDeduplicateMembersAndUseTheGroupsProbeURL() async throws {
         let transport = Transport()
         let store = ProxiesStore(transport: transport)
@@ -142,6 +257,11 @@ import Testing
         #expect(store.groups.map(\.name) == ["Choice", "Auto/Group", "GLOBAL"])
         #expect(store.providers.map(\.name) == ["Provider/One", "Provider/Two"])
         let group = try #require(store.groups.first)
+        let automatic = try #require(store.groups.first { $0.name == "Auto/Group" })
+        let fallback = store.members(
+            in: automatic, search: "", groupSearch: "", order: .configuration, hideUnavailable: false
+        )
+        #expect(fallback.first?.delay == 37)
         #expect(store.selectedLeaf(of: group) == "Shared/Node")
         let members = store.members(in: group, search: "", groupSearch: "", order: .configuration, hideUnavailable: false)
         #expect(members.map(\.name) == ["A", "B", "Auto/Group"])

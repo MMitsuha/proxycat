@@ -20,11 +20,13 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"math"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
 	runtimeDebug "runtime/debug"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -34,9 +36,12 @@ import (
 	"github.com/metacubex/mihomo/component/geodata"
 	"github.com/metacubex/mihomo/config"
 	C "github.com/metacubex/mihomo/constant"
-	"github.com/metacubex/mihomo/hub"
 	"github.com/metacubex/mihomo/hub/executor"
+	"github.com/metacubex/mihomo/hub/route"
+	"github.com/metacubex/mihomo/listener"
+	listenerConfig "github.com/metacubex/mihomo/listener/config"
 	"github.com/metacubex/mihomo/log"
+	"github.com/metacubex/mihomo/tunnel"
 )
 
 // TunnelMTU is shared by NEPacketTunnelNetworkSettings and the Go packet reader.
@@ -51,9 +56,12 @@ var (
 )
 
 var (
-	startMu   sync.Mutex
-	started   atomic.Bool
-	pendingFd int32
+	startMu         sync.Mutex
+	started         atomic.Bool
+	startGeneration uint64
+	pendingFd       int
+	stopDone        chan struct{}
+	activeTun       *listenerConfig.Tun
 
 	homeDir              atomicString
 	socketPath           atomicString
@@ -67,6 +75,8 @@ var (
 // gRPC status code (FailedPrecondition) via errors.Is — matching on the
 // error message text would silently degrade if the wording changed.
 var errMihomoNotStarted = errors.New("mihomo not started")
+var errMihomoStopping = errors.New("mihomo is stopping")
+var errTunNeedsReconnect = errors.New("reconnect the VPN to apply the profile's TUN settings")
 
 // SetCommandSocketPath chooses where the gRPC command server listens.
 // Must point at a path inside an App Group container so the host app
@@ -239,6 +249,9 @@ func Start() error {
 	if started.Load() {
 		return fmt.Errorf("mihomo already started")
 	}
+	if stopDone != nil {
+		return errMihomoStopping
+	}
 	startOOMKiller()
 	var err error
 	if session := pendingSession; session != nil {
@@ -247,12 +260,13 @@ func Start() error {
 		runningSession = &plan
 		err = buildAndApplyConfig(session.initialBytes, func() (*config.Config, error) {
 			return prepareDecodedConfig(session.profile.RawConfig, session.size, session.settings)
-		}, hub.ApplyConfig)
+		}, applyNativeConfig)
 	} else {
 		err = applyActiveConfig()
 	}
 	if err != nil {
 		runningSession = nil
+		pendingFd = 0
 		stopOOMKiller()
 		return err
 	}
@@ -262,6 +276,7 @@ func Start() error {
 			log.Warnln("[command] start server: %v", err)
 		}
 	}
+	startGeneration++
 	started.Store(true)
 	return nil
 }
@@ -271,11 +286,8 @@ func Start() error {
 // the core isn't running (caller should fall back to Start) or if the
 // on-disk state fails to load / parse.
 //
-// On iOS, the cached TUN fd from the original Start is reused — the new
-// config has the same fd patched in before hub.ApplyConfig, and mihomo's
-// listener.ReCreateTun short-circuits when the tun config is unchanged
-// (so the kernel-supplied utun socket isn't disturbed). The OOM killer
-// and gRPC command server keep running across the reload.
+// The OOM killer, command server, and extension's TUN listener keep
+// running across the reload. Changes to the TUN require a reconnect.
 //
 // Use this for any change the host wants the extension to pick up:
 // profile switch, profile YAML edit, or runtime_settings.json toggle.
@@ -302,17 +314,27 @@ func applyActiveConfig() error {
 	}
 	return buildAndApplyConfig(before, func() (*config.Config, error) {
 		return prepareConfig(yaml, settings)
-	}, hub.ApplyConfig)
+	}, applyNativeConfig)
 }
 
 // Keep the matchers and footprint history for the last successful
 // configuration across both native and REST reloads.
-func buildAndApplyConfig(before int64, build func() (*config.Config, error), apply func(*config.Config)) error {
+func buildAndApplyConfig(before int64, build func() (*config.Config, error), apply func(*config.Config) error) error {
 	finishMatchers := geodata.BeginMatcherUpdate()
+	previousAutoLatency := provider.AutoLatencyTestEnabled()
+	applied := false
+	defer func() {
+		if !applied {
+			provider.SetAutoLatencyTestEnabled(previousAutoLatency)
+		}
+		finishMatchers(applied)
+		runtimeDebug.FreeOSMemory()
+	}()
 	cfg, err := build()
 	if err != nil {
-		finishMatchers(false)
-		runtimeDebug.FreeOSMemory()
+		return err
+	}
+	if err := checkTunReload(&cfg.General.Tun); err != nil {
 		return err
 	}
 
@@ -320,32 +342,93 @@ func buildAndApplyConfig(before int64, build func() (*config.Config, error), app
 	if coreReloadGuard != nil {
 		afterParse = MemoryUsage()
 	}
-	apply(cfg)
+	if err := apply(cfg); err != nil {
+		return err
+	}
+	applied = true
 	if coreReloadGuard != nil && before > 0 {
 		coreReloadGuard.lastBuildBytes = max(0, max(afterParse, MemoryUsage())-before)
 	}
-	finishMatchers(true)
-	runtimeDebug.FreeOSMemory()
 	return nil
+}
+
+func checkTunReload(candidate *listenerConfig.Tun) error {
+	if activeTun == nil {
+		return nil
+	}
+	// ReCreateTun sorts the options before comparing them. Check the other
+	// TUN options too, so edits to fields omitted by Tun.Equal need a reconnect.
+	candidate.Sort()
+	if !candidate.Equal(*activeTun) || !slices.Equal(candidate.LoopbackAddress, activeTun.LoopbackAddress) ||
+		!slices.Equal(candidate.ExcludeSrcPort, activeTun.ExcludeSrcPort) || !slices.Equal(candidate.ExcludeSrcPortRange, activeTun.ExcludeSrcPortRange) ||
+		!slices.Equal(candidate.ExcludeDstPort, activeTun.ExcludeDstPort) || !slices.Equal(candidate.ExcludeDstPortRange, activeTun.ExcludeDstPortRange) {
+		return errTunNeedsReconnect
+	}
+	return nil
+}
+
+func applyNativeConfig(cfg *config.Config) error {
+	executor.ApplyConfig(cfg, true)
+	tun := cfg.General.Tun
+	if !started.Load() && tun.Enable {
+		if actual := listener.GetTunConf(); !actual.Enable || actual.FileDescriptor != tun.FileDescriptor {
+			shutdownCore()
+			return errors.New("failed to initialize the TUN listener (see the tunnel log for details)")
+		}
+		if pendingFd > 0 {
+			tun.Sort()
+			activeTun = &tun
+		}
+	}
+	applyControllerConfig(cfg)
+	return nil
+}
+
+// Start the controller only after the required TUN listener is ready.
+func applyControllerConfig(cfg *config.Config) {
+	controller := &route.Config{
+		Addr:           cfg.Controller.ExternalController,
+		TLSAddr:        cfg.Controller.ExternalControllerTLS,
+		UnixAddr:       cfg.Controller.ExternalControllerUnix,
+		PipeAddr:       cfg.Controller.ExternalControllerPipe,
+		RoutingMark:    cfg.Controller.ExternalControllerRoutingMark,
+		Secret:         cfg.Controller.Secret,
+		Certificate:    cfg.TLS.Certificate,
+		PrivateKey:     cfg.TLS.PrivateKey,
+		ClientAuthType: cfg.TLS.ClientAuthType,
+		ClientAuthCert: cfg.TLS.ClientAuthCert,
+		EchKey:         cfg.TLS.EchKey,
+		DohServer:      cfg.Controller.ExternalDohServer,
+		IsDebug:        cfg.General.LogLevel == log.DEBUG,
+		Cors: route.Cors{
+			AllowOrigins:        cfg.Controller.Cors.AllowOrigins,
+			AllowPrivateNetwork: cfg.Controller.Cors.AllowPrivateNetwork,
+		},
+	}
+	route.SetUIPath(cfg.Controller.ExternalUI)
+	route.ReCreateServer(controller)
 }
 
 // prepareConfig parses the YAML and applies the iOS-specific overrides
 // that every Start / Reload needs, layering runtime_settings.json
 // (controller toggle, log level) on top of whatever the YAML carried.
-// The caller drives the actual hub.ApplyConfig.
 func prepareConfig(yamlConfig []byte, settings RuntimeSettings) (*config.Config, error) {
 	applyHomeDir()
 	profile, err := decodeMobileProfile(yamlConfig)
 	if err != nil {
 		return nil, err
 	}
-	if runtime.GOOS == "darwin" && atomic.LoadInt32(&pendingFd) > 0 && profile.RouteMode == "profile" {
+	return prepareProfileConfig(profile, len(yamlConfig), settings)
+}
+
+func prepareProfileConfig(profile *mobileProfile, size int, settings RuntimeSettings) (*config.Config, error) {
+	if runtime.GOOS == "darwin" && pendingFd > 0 && profile.RouteMode == "profile" {
 		return nil, errors.New("this profile requests scoped iOS tunnel routes")
 	}
 	if err := profile.checkSessionRoutes(settings); err != nil {
 		return nil, err
 	}
-	return prepareDecodedConfig(profile.RawConfig, len(yamlConfig), settings)
+	return prepareDecodedConfig(profile.RawConfig, size, settings)
 }
 
 func prepareDecodedConfig(raw *config.RawConfig, size int, settings RuntimeSettings) (*config.Config, error) {
@@ -361,8 +444,8 @@ func prepareDecodedConfig(raw *config.RawConfig, size int, settings RuntimeSetti
 
 	applyControllerPolicy(cfg, settings.DisableExternalController)
 	applyIOSDefaults(cfg)
-	if fd := atomic.LoadInt32(&pendingFd); fd > 0 {
-		applyTunFd(cfg, int(fd))
+	if pendingFd > 0 {
+		applyTunFd(cfg, pendingFd)
 	}
 	return cfg, nil
 }
@@ -465,40 +548,68 @@ func applyTunFd(cfg *config.Config, fd int) {
 // Stop halts mihomo cleanly. Safe to call multiple times.
 func Stop() {
 	startMu.Lock()
-	defer startMu.Unlock()
+	if done := stopDone; done != nil {
+		startMu.Unlock()
+		<-done
+		return
+	}
 
 	pendingSession = nil
 	runningSession = nil
-	if !started.Load() {
-		atomic.StoreInt32(&pendingFd, 0)
+	pendingFd = 0
+	if !started.Swap(false) {
+		startMu.Unlock()
 		return
 	}
+	stopDone = make(chan struct{})
+	// An in-flight Reload RPC needs startMu to observe the stopped state.
+	startMu.Unlock()
 	StopCommandServer()
+	startMu.Lock()
+	defer startMu.Unlock()
+	defer func() {
+		close(stopDone)
+		stopDone = nil
+	}()
 	stopOOMKiller()
 	// Defensive: the host app should also call StopLogFile from
 	// stopTunnel, but flushing here ensures the on-disk log is
 	// well-formed even if Stop() is reached on an unexpected path.
 	StopLogFile()
-	executor.Shutdown()
-	geodata.ClearGeoSiteCache()
-	geodata.ClearGeoIPCache()
-	// Clear the cached fd. iOS may reuse the same integer for an
-	// unrelated descriptor on the next session — binding mihomo to a
-	// stale fd silently drops every packet.
-	atomic.StoreInt32(&pendingFd, 0)
-	started.Store(false)
+	shutdownCore()
+	activeTun = nil
 	if coreReloadGuard != nil {
 		coreReloadGuard.lastBuildBytes = 0
 	}
 }
 
+func shutdownCore() {
+	route.CloseServers()
+	// Clear the last TUN options as well as the listener. The next utun may
+	// reuse the same fd number and would otherwise look like an unchanged reload.
+	listener.ReCreateTun(listenerConfig.Tun{}, tunnel.Tunnel)
+	executor.Shutdown()
+	geodata.ClearGeoSiteCache()
+	geodata.ClearGeoIPCache()
+}
+
 // SetTunFd installs a TUN file descriptor obtained from
 // NEPacketTunnelProvider. Must be called before Start. Pass 0 to clear.
 //
-// On iOS the fd ownership belongs to the kernel-supplied utun socket; we
-// don't dup or close it here.
+// Once the TUN listener opens the utun socket, it closes the fd on shutdown.
 func SetTunFd(fd int) error {
-	atomic.StoreInt32(&pendingFd, int32(fd))
+	if fd < 0 || fd > math.MaxInt32 {
+		return fmt.Errorf("invalid TUN file descriptor: %d", fd)
+	}
+	startMu.Lock()
+	defer startMu.Unlock()
+	if stopDone != nil {
+		return errMihomoStopping
+	}
+	if started.Load() {
+		return errors.New("cannot set the TUN file descriptor while mihomo is running")
+	}
+	pendingFd = fd
 	return nil
 }
 

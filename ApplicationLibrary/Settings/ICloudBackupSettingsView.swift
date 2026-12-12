@@ -2,6 +2,8 @@ import Library
 import SwiftUI
 
 struct ICloudBackupSettingsView: View {
+    @State private var showBackupConfirm = false
+    @State private var backupConfirmation: ICloudBackupStore.BackupConfirmation?
     @State private var showRestoreConfirm = false
 
     @Environment(\.scenePhase) private var scenePhase
@@ -32,8 +34,22 @@ struct ICloudBackupSettingsView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
-                    LabeledContent("Profiles") {
+                    LabeledContent {
                         Text(lastBackup.profileCount.formatted())
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } label: {
+                        if iCloudBackup.phase == .conflict {
+                            Text("iCloud Profiles")
+                        } else {
+                            Text("Profiles")
+                        }
+                    }
+                }
+
+                if iCloudBackup.phase == .conflict {
+                    LabeledContent("Local Profiles") {
+                        Text(iCloudBackup.localProfileCount.formatted())
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -61,7 +77,7 @@ struct ICloudBackupSettingsView: View {
                 .disabled(!iCloudBackup.isEnabled || iCloudBackup.isSyncing)
 
                 Button {
-                    Task { await iCloudBackupStore.backUpNow() }
+                    Task { await backUp() }
                 } label: {
                     Label("Back Up Now", systemImage: "icloud.and.arrow.up")
                 }
@@ -86,6 +102,15 @@ struct ICloudBackupSettingsView: View {
             guard phase == .active else { return }
             Task { await iCloudBackupStore.refreshStatus() }
         }
+        .alert("Back Up Now", isPresented: $showBackupConfirm, presenting: backupConfirmation) { confirmation in
+            Button("Back Up Now", role: .destructive) {
+                Task { await backUp(replacing: confirmation) }
+            }
+            Button("Cancel", role: .cancel) { backupConfirmation = nil }
+        } message: { confirmation in
+            let date = confirmation.backup.createdAt.formatted(date: .abbreviated, time: .shortened)
+            Text("Replace the iCloud backup from \(date) with the profiles and settings on this device?")
+        }
         .alert(
             "Restore from iCloud?",
             isPresented: $showRestoreConfirm
@@ -97,6 +122,11 @@ struct ICloudBackupSettingsView: View {
         } message: {
             Text("This replaces local profiles and settings with the latest iCloud backup.")
         }
+    }
+
+    private func backUp(replacing confirmation: ICloudBackupStore.BackupConfirmation? = nil) async {
+        backupConfirmation = await iCloudBackupStore.backUpNow(replacing: confirmation)
+        showBackupConfirm = backupConfirmation != nil
     }
 
     private func iCloudStatusTitle(_ phase: ICloudBackupPhase) -> LocalizedStringKey {

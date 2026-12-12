@@ -81,13 +81,12 @@ public struct MitmRewriteRule: Identifiable, Sendable {
             }
         }
 
+        public var usesNewValue: Bool {
+            usesPatternReplacement || self == .redirect302 || self == .redirect307
+        }
+
         public var requiresNewValue: Bool {
-            switch self {
-            case .redirect302, .redirect307, .requestHeader, .requestBody, .responseHeader, .responseBody:
-                return true
-            case .reject, .reject200, .rejectImg, .rejectDict, .rejectArray, .requestJS, .requestJSBinary, .responseJS, .responseJSBinary:
-                return false
-            }
+            usesNewValue && self != .requestHeader && self != .responseHeader
         }
     }
 

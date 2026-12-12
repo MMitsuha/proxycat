@@ -152,6 +152,8 @@ struct VPNMenu: View {
         if profile.manager == nil { showMainWindow() }
         do {
             try await profile.start()
+        } catch is CancellationError {
+            return
         } catch {
             showMainWindow()
             let alert = NSAlert(error: error)

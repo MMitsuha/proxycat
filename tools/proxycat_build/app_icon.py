@@ -1,4 +1,4 @@
-"""Render the 1024x1024 App Store icon with Pillow.
+"""Export a standalone 1024x1024 PNG with Pillow, independent of AppIcon.icon.
 
 Concept: a clean, line-based cat mark with a proxy route running through
 it. Pure Pillow drawing; no fonts or external assets.
@@ -9,12 +9,12 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Iterable
 
-from .config import ROOT, BuildError
+from .config import BUILD_DIR, ROOT, BuildError
 
 SIZE = 1024
 SCALE = 4
 CANVAS = SIZE * SCALE
-OUT = ROOT / "Pcat" / "Assets.xcassets" / "AppIcon.appiconset" / "AppIcon-1024.png"
+OUT = BUILD_DIR / "AppIcon-1024.png"
 
 BACKGROUND = (247, 250, 252)
 INK = (17, 30, 48)

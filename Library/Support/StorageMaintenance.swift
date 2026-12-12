@@ -135,6 +135,7 @@ public enum StorageMaintenance {
             .union([
                 FilePath.mitmCertificateFile.lastPathComponent,
                 FilePath.mitmPrivateKeyFile.lastPathComponent,
+                BundledAssets.legacyUIBackup,
             ])
     }
 
