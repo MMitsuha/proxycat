@@ -35,7 +35,7 @@ ProxyCat 的所有重要变更都记录在本文件。格式参考 [Keep a Chang
 - 构建脚本支持相对工具路径，更新面板资源前先校验新目录；`app-icon` 默认导出到 `build/AppIcon-1024.png`，支持 `--output`，不会修改 Xcode 图标。补充备份冲突、控件取消、网页编辑器设置恢复与内核回归测试。
 - 更新文档站的 iOS 局部路由、DNS 和日志保留设置说明，修正直连示例的规则优先级说明、播放器缺少状态时的处理与知乎示例的路径匹配。
 - `python3 build.py macos --install` 会编译 Release 版并安装到 `/Applications/ProxyCat.app`。未指定签名团队或使用 `--adhoc` 时，预览版单独安装为 `ProxyCat Preview.app`，不会替换正式版。加上 `--run` 可打开已安装的应用。
-- libmihomo 的间接依赖 `insomniacslk/dhcp` 与 `klauspost/compress` 升级到安全公告修复的版本，消除默认分支上两条 high 级 Dependabot 告警；源码与内核行为不变。
+- 更新 libmihomo 的间接依赖 `insomniacslk/dhcp` 和 `klauspost/compress`。其中 `klauspost/compress` 升级至 `v1.20.5`，修复解码异常 Zstandard 数据时可能导致内核崩溃的问题（CVE-2026-116591）。
 - 修复合入 iOS 回环开关后 `PcatExtension` 编译失败的问题：快照读取方法改为 `nonisolated`，隧道扩展可在主 actor 之外读取该开关，iOS 构建恢复，开关行为不变。
 - 中文 JavaScript 指南提供四条正文改写规则、五个脚本任务和本地回显服务，可逐项复现输入与输出。墨鱼脚本移植清单记录已审查条目、宿主 API 依赖和缺失的源码。
 
