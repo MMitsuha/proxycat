@@ -1,5 +1,6 @@
 """Select an iPhone for GitHub Actions, provisioning one on empty runners."""
 
+import argparse
 import json
 import subprocess
 import sys
@@ -9,9 +10,11 @@ def inventory():
     return json.loads(subprocess.check_output(["xcrun", "simctl", "list", "-j"]))
 
 
-def select_iphone(listing):
+def select_iphone(listing, version=None):
     runtimes = sorted(
-        (r for r in listing["runtimes"] if r["isAvailable"] and ".iOS-" in r["identifier"]),
+        (r for r in listing["runtimes"]
+         if r["isAvailable"] and ".iOS-" in r["identifier"]
+         and (not version or r["version"] == version)),
         key=lambda r: tuple(map(int, r["version"].split("."))),
         reverse=True,
     )
@@ -36,15 +39,20 @@ def select_iphone(listing):
     return None
 
 
-def main():
-    udid = select_iphone(inventory())
+def main(version=None):
+    udid = select_iphone(inventory(), version)
     if not udid:
-        subprocess.run(["xcodebuild", "-downloadPlatform", "iOS"], check=True, stdout=sys.stderr)
-        udid = select_iphone(inventory())
+        command = ["xcodebuild", "-downloadPlatform", "iOS"]
+        if version:
+            command.extend(["-buildVersion", version])
+        subprocess.run(command, check=True, stdout=sys.stderr)
+        udid = select_iphone(inventory(), version)
     if not udid:
         sys.exit("No available iOS runtime supports an iPhone")
     print(f"SIMULATOR_UDID={udid}")
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--runtime", help="Require a specific iOS version for UI tests")
+    main(parser.parse_args().runtime)

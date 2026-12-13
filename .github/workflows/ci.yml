@@ -167,8 +167,8 @@ jobs:
         run: |
           python3 build.py libmihomo --target sim
           python3 build.py project
-      - name: Select iPhone simulator
-        run: python3 tools/ci_simulator.py >> "$GITHUB_ENV"
+      - name: Select iPhone simulator for UI and snapshot tests
+        run: python3 tools/ci_simulator.py --runtime 26.5 >> "$GITHUB_ENV"
       - name: Run PcatUITests on iPhone simulator
         run: >-
           xcodebuild test -project ProxyCat.xcodeproj -scheme Pcat
