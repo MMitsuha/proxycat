@@ -136,8 +136,7 @@ targets:
         embed: true
         codeSign: true
       - framework: Frameworks/Libmihomo.xcframework
-        embed: true
-        codeSign: true
+        embed: false
       - sdk: libresolv.tbd
     scheme:
       testTargets:
