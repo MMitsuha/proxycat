@@ -35,6 +35,7 @@ ProxyCat 的所有重要变更都记录在本文件。格式参考 [Keep a Chang
 - 构建脚本支持相对工具路径，更新面板资源前先校验新目录；`app-icon` 默认导出到 `build/AppIcon-1024.png`，支持 `--output`，不会修改 Xcode 图标。补充备份冲突、控件取消、网页编辑器设置恢复与内核回归测试。
 - 更新文档站的 iOS 局部路由、DNS 和日志保留设置说明，修正直连示例的规则优先级说明、播放器缺少状态时的处理与知乎示例的路径匹配。
 - `python3 build.py macos --install` 会编译 Release 版并安装到 `/Applications/ProxyCat.app`。未指定签名团队或使用 `--adhoc` 时，预览版单独安装为 `ProxyCat Preview.app`，不会替换正式版。加上 `--run` 可打开已安装的应用。
+- 更新 mihomo 内核，支持 GOST Relay 的 WebSocket 传输和 Snell v6 可选的 `userkey`，修复部分 IPv6 隧道连接异常及 UDP 直连时源端口冲突导致的回环。
 - 更新 libmihomo 的间接依赖 `insomniacslk/dhcp` 和 `klauspost/compress`。其中 `klauspost/compress` 升级至 `v1.20.5`，修复解码异常 Zstandard 数据时可能导致内核崩溃的问题（CVE-2026-116591）。
 - 清理 libmihomo 不再使用的 `gopkg.in/yaml.v3` 直接依赖，避免每次构建时重复修改 Go 模块清单。
 - 修复合入 iOS 回环开关后 `PcatExtension` 编译失败的问题：快照读取方法改为 `nonisolated`，隧道扩展可在主 actor 之外读取该开关，iOS 构建恢复，开关行为不变。
