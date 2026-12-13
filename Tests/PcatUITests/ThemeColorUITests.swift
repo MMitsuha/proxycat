@@ -19,12 +19,15 @@ final class ThemeColorUITests: XCTestCase {
 
         // The accessibility frame covers the entire row. The trailing color well opens the picker.
         picker.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.5)).tap()
-        let palette = app.otherElements["UIColorPicker"]
-        XCTAssertTrue(palette.waitForExistence(timeout: 5))
-        palette.segmentedControls.buttons.firstMatch.tap()
+        // The system picker can expose its controls without a UIColorPicker container.
+        let grid = app.segmentedControls.buttons.firstMatch
+        guard grid.waitForExistence(timeout: 15) else {
+            return XCTFail("Color grid unavailable after opening the picker: \(app.debugDescription)")
+        }
+        grid.tap()
         // The grid labels use the system language and end with the shade's lightness.
-        palette.otherElements.matching(NSPredicate(format: "label ENDSWITH ' 67'")).firstMatch.tap()
-        palette.staticTexts["Theme Color"].swipeDown()
+        app.otherElements.matching(NSPredicate(format: "label ENDSWITH ' 67'")).firstMatch.tap()
+        grid.swipeDown()
 
         XCTAssertTrue(reset.isEnabled)
         let selectedColor = try XCTUnwrap(picker.value as? String)
