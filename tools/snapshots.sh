@@ -2,7 +2,7 @@
 # Runs SnapshotTests once per shipped language.
 #
 # Usage:
-#   tools/snapshots.sh [device name]                  # compare goldens
+#   tools/snapshots.sh [device name or UDID]          # compare goldens
 #   PROXYCAT_UPDATE_SNAPSHOTS=1 tools/snapshots.sh    # re-record goldens
 #
 # The device defaults to "iPhone 17 Pro"; derived data defaults to
@@ -26,7 +26,7 @@ listing = subprocess.run(
 )
 for devices in json.loads(listing.stdout)["devices"].values():
     for device in devices:
-        if device["name"] == name:
+        if name in (device["name"], device["udid"]):
             print(device["udid"])
             raise SystemExit(0)
 sys.exit(f"no available simulator named {name!r}")
