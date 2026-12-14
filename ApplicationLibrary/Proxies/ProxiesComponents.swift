@@ -200,6 +200,7 @@ private struct ProxyMemberGrid<Content: View>: View {
 }
 
 private struct ProxyMemberCard: View {
+    @State private var showingScripts = false
     let member: ProxyMember
     let url: String
     let isSelected: Bool
@@ -250,6 +251,27 @@ private struct ProxyMemberCard: View {
         .padding(.trailing, 4)
         .background(isSelected ? Color.accentColor.opacity(0.13) : ProxyCatUI.pageBackground, in: shape)
         .overlay { shape.strokeBorder(isSelected ? Color.accentColor.opacity(0.55) : .primary.opacity(0.06)) }
+        .contextMenu {
+            if member.node?.isGroup == false {
+                Button { showingScripts = true } label: {
+                    Label("Node Scripts", systemImage: "terminal")
+                }
+                .accessibilityIdentifier("proxies.scripts.\(member.name)")
+            }
+        }
+        .sheet(isPresented: $showingScripts) {
+            NavigationStack {
+                ScriptJobsView(node: member.name)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Done") { showingScripts = false }
+                        }
+                    }
+            }
+            #if os(macOS)
+            .frame(minWidth: 480, minHeight: 360)
+            #endif
+        }
     }
 
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 10) }

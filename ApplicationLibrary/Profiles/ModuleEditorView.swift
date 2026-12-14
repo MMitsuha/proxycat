@@ -1,0 +1,317 @@
+import Library
+import SwiftUI
+
+struct ModuleEditorView: View {
+    @Environment(\.dismiss) private var dismiss
+    private let store = ModuleStore.shared
+    private let remote: Bool
+    @State private var draft: MitmModule
+    @State private var address: String
+    @State private var downloading = false
+    @State private var showingParameters = false
+    @State private var error: String?
+    @State private var validatedSource: String?
+
+    init(module: MitmModule, remote: Bool) {
+        self.remote = remote
+        _draft = State(initialValue: module)
+        _address = State(initialValue: module.url)
+    }
+
+    private var trimmedAddress: String { address.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var hasSource: Bool {
+        !draft.source.isEmpty && (!remote || (!trimmedAddress.isEmpty && draft.url == trimmedAddress))
+    }
+    private var hasMetadata: Bool { hasSource && draft.source == validatedSource }
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("Name", text: $draft.name)
+                    .accessibilityIdentifier("module.name")
+                Toggle("Enable Module", isOn: $draft.enabled)
+                    .accessibilityIdentifier("module.enable")
+                if hasMetadata && !draft.format.isEmpty {
+                    LabeledContent("Format", value: draft.format)
+                }
+            } footer: {
+                if hasMetadata && !draft.description.isEmpty {
+                    Text(verbatim: draft.description)
+                }
+            }
+
+            if remote { downloadSection }
+
+            Section {
+                Button {
+                    if hasSource && !hasMetadata { validate() }
+                    showingParameters = hasMetadata
+                } label: {
+                    HStack {
+                        Label("Module Parameters", systemImage: "slider.horizontal.3")
+                        Spacer()
+                        if hasMetadata && !draft.parameters.isEmpty {
+                            Text(verbatim: String(draft.parameters.count)).foregroundStyle(.secondary)
+                        }
+                        Image(systemName: "chevron.forward")
+                            .foregroundStyle(.tertiary)
+                            .font(.footnote.weight(.semibold))
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!hasSource)
+                .accessibilityIdentifier("module.parameters")
+            }
+
+            if !remote || hasSource {
+                Section("Source") {
+                    TextEditor(text: $draft.source)
+                        .font(.body.monospaced())
+                        .autocorrectionDisabled()
+                        .proxyCatUncapitalizedInput()
+                        .frame(minHeight: 190)
+                        .accessibilityLabel("Source")
+                        .accessibilityIdentifier("module.source")
+                    Button {
+                        validate()
+                    } label: {
+                        Label("Validate", systemImage: hasMetadata ? "checkmark.circle.fill" : "checkmark.circle")
+                    }
+                    .disabled(!hasSource)
+                    .accessibilityIdentifier("module.validate")
+                }
+            }
+            if hasMetadata {
+                diagnostics
+            }
+        }
+        .proxyCatForm()
+        .navigationDestination(isPresented: $showingParameters) {
+            ModuleParametersView(module: $draft)
+        }
+        #if os(iOS)
+        .scrollDismissesKeyboard(.interactively)
+        #endif
+        .disabled(downloading)
+        .navigationTitle("Module")
+        .proxyCatInlineTitle()
+        .toolbar {
+            FormSaveToolbar(isWorking: downloading, canSave: hasSource, onCancel: { dismiss() }, onSave: save)
+        }
+        .interactiveDismissDisabled(downloading)
+        .task {
+            if hasSource && !hasMetadata { validate() }
+        }
+        .task(id: downloading) {
+            guard downloading else { return }
+            defer { downloading = false }
+            var request = draft
+            request.url = trimmedAddress
+            do {
+                let downloaded = try await store.download(request)
+                guard !Task.isCancelled else { return }
+                draft = downloaded
+                address = downloaded.url
+                validatedSource = downloaded.source
+            } catch {
+                if !Task.isCancelled { self.error = error.localizedDescription }
+            }
+        }
+        .errorAlert($error, title: "Action failed", hapticFeedback: true)
+    }
+
+    private var downloadSection: some View {
+        Section("URL") {
+            TextField("URL", text: $address, axis: .vertical)
+                .lineLimit(1...4)
+                #if os(iOS)
+                .keyboardType(.URL)
+                #endif
+                .autocorrectionDisabled()
+                .proxyCatUncapitalizedInput()
+                .accessibilityIdentifier("module.url")
+            Button { downloading = true } label: {
+                if hasSource {
+                    Label("Refresh", systemImage: "arrow.clockwise")
+                } else {
+                    Label("Download", systemImage: "arrow.down.circle")
+                }
+            }
+            .disabled(trimmedAddress.isEmpty)
+            .accessibilityIdentifier("module.download")
+            if hasSource, let date = draft.updatedAt {
+                Text(date.formatted()).font(.caption).foregroundStyle(.secondary)
+            }
+            Toggle("Automatic Updates", isOn: $draft.automaticallyUpdates)
+                .disabled(draft.allowPolicy)
+                .accessibilityIdentifier("module.automaticUpdates")
+            if let message = store.refreshErrors[draft.id] {
+                ProxyCatInlineErrorBanner(message: message)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var diagnostics: some View {
+        if !draft.scriptURLs.isEmpty {
+            Section("Scripts") {
+                ForEach(draft.scriptURLs, id: \.self) { url in
+                    if let script = draft.scripts[url] {
+                        NavigationLink {
+                            ScrollView {
+                                Text(verbatim: script)
+                                    .font(.body.monospaced())
+                                    .textSelection(.enabled)
+                                    .padding()
+                            }
+                            .navigationTitle("JavaScript")
+                            .proxyCatInlineTitle()
+                        } label: {
+                            Text(verbatim: url).font(.caption)
+                        }
+                    } else {
+                        Text(verbatim: url).font(.caption).textSelection(.enabled)
+                    }
+                }
+            }
+        }
+        if !draft.fileURLs.isEmpty {
+            Section("Files") {
+                ForEach(draft.fileURLs, id: \.self) { url in
+                    HStack {
+                        Text(verbatim: url).font(.caption).textSelection(.enabled)
+                        Spacer()
+                        if let data = draft.files[url] {
+                            Text(ByteFormatter.fileSize(Int64(data.count)))
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        }
+        if !remote && (!draft.scriptURLs.isEmpty || !draft.fileURLs.isEmpty) {
+            Section {
+                Button { downloading = true } label: {
+                    Label("Download Resources", systemImage: "arrow.down.circle")
+                }
+            }
+        }
+        if !draft.warnings.isEmpty {
+            Section("Warnings") {
+                ForEach(Array(draft.warnings.enumerated()), id: \.offset) { _, warning in
+                    Label {
+                        Text(verbatim: warning).textSelection(.enabled)
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+                    }
+                    .font(.callout)
+                }
+            }
+        }
+    }
+
+    private func validate() {
+        do {
+            draft = try store.preview(draft)
+            validatedSource = draft.source
+        } catch {
+            validatedSource = nil
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func save() {
+        do {
+            try store.save(draft)
+            HapticFeedback.success.play()
+            dismiss()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+private struct ModuleParametersView: View {
+    @Binding var module: MitmModule
+    @State private var hosts: String
+
+    init(module: Binding<MitmModule>) {
+        _module = module
+        _hosts = State(initialValue: module.wrappedValue.networkHosts.joined(separator: "\n"))
+    }
+
+    var body: some View {
+        Form {
+            if !module.parameters.isEmpty {
+                Section {
+                    ForEach(module.parameters) { parameter in
+                        valueField(parameter)
+                    }
+                    Button("Reset") { module.values.removeAll() }
+                        .disabled(module.values.isEmpty)
+                }
+            }
+            Section {
+                Toggle("Automatic QUIC Fallback", isOn: $module.autoQUIC)
+                    .accessibilityIdentifier("module.autoQUIC")
+                Toggle("Allow Routing, Host Changes and Proxy Selection", isOn: $module.allowPolicy)
+                    .accessibilityIdentifier("module.policy")
+                    .onChange(of: module.allowPolicy) {
+                        if module.allowPolicy { module.automaticallyUpdates = false }
+                        else { module.allowControl = false }
+                    }
+                if module.allowPolicy {
+                    Toggle("Allow Network Status and Mode Changes", isOn: $module.allowControl)
+                        .accessibilityIdentifier("module.control")
+                }
+            }
+            Section("Allowed Network Hosts") {
+                TextField("One host per line", text: $hosts, axis: .vertical)
+                    .lineLimit(3...10)
+                    .font(.body.monospaced())
+                    .accessibilityIdentifier("module.hosts")
+                    .onChange(of: hosts) {
+                        module.networkHosts = hosts.split { $0.isWhitespace || $0 == "," }.map(String.init)
+                    }
+            }
+        }
+        .autocorrectionDisabled()
+        .proxyCatUncapitalizedInput()
+        .proxyCatForm()
+        .navigationTitle("Module Parameters")
+        .proxyCatInlineTitle()
+    }
+
+    @ViewBuilder
+    private func valueField(_ parameter: ModuleParameter) -> some View {
+        let title = parameter.title.isEmpty ? parameter.key : parameter.title
+        let value = Binding<String>(
+            get: { module.values[parameter.key] ?? parameter.defaultValue },
+            set: { module.values[parameter.key] = $0 }
+        )
+        Group {
+            switch parameter.kind {
+            case "toggle":
+                Toggle(title, isOn: Binding(
+                    get: { ["true", "1", "yes", "on"].contains(value.wrappedValue.lowercased()) },
+                    set: { value.wrappedValue = $0 ? "true" : "false" }
+                ))
+            case "choice" where !parameter.choices.isEmpty:
+                Picker(title, selection: value) {
+                    ForEach(parameter.choices, id: \.self) { option in
+                        Text(verbatim: option).tag(option)
+                    }
+                }
+            default:
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(verbatim: title).font(.caption).foregroundStyle(.secondary)
+                    TextField(title, text: value)
+                        .labelsHidden()
+                }
+            }
+        }
+        .accessibilityIdentifier("module.parameter.\(parameter.key)")
+    }
+}

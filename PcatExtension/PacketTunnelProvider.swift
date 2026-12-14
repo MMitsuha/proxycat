@@ -234,6 +234,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         // The runtime settings path is already in place for early startup logging.
         LibmihomoBridge.setProfilesDir(FilePath.profilesDirectory.path)
         LibmihomoBridge.setProfileIndexPath(FilePath.profileIndexFilePath)
+        LibmihomoBridge.setModuleFilePath(FilePath.moduleFilePath.path)
 
         // Where per-session log files land for the Saved Logs UI.
         LibmihomoBridge.setLogFileDir(FilePath.logsDirectory.path)

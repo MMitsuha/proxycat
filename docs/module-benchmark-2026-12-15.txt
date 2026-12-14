@@ -1,0 +1,97 @@
+# ProxyCat module benchmarks, 2026-12-15
+# Apple M3 Pro, 18 GiB RAM, macOS 27.2.1, Go 1.26.3 (darwin/arm64)
+# Both packages: go test -run '^$' -bench '^BenchmarkModule' -benchmem -cpu=1 -benchtime=1s -count=5
+# libmihomo: . ; mihomo: ./rewrite
+# BenchmarkModuleCatalog: local cache of 88 loadable samples from module-compatibility-2026-12-14.md
+# Input: 2478297 bytes, SHA-256 f794d643801df5df4fca9ce367aa607942c604a4f663ef3c929a9460605dc31e
+# The catalog contains third-party sources and is not redistributed.
+# B/op is cumulative Go heap allocation per operation, not peak RSS.
+
+goos: darwin
+goarch: arm64
+pkg: github.com/proxycat/libmihomo
+cpu: Apple M3 Pro
+BenchmarkModulePreview/ProxyCat         	    1662	    639694 ns/op	  768982 B/op	    7955 allocs/op
+BenchmarkModulePreview/ProxyCat         	    1450	    726446 ns/op	  768971 B/op	    7954 allocs/op
+BenchmarkModulePreview/ProxyCat         	    1828	    638760 ns/op	  768972 B/op	    7954 allocs/op
+BenchmarkModulePreview/ProxyCat         	    1915	    632492 ns/op	  768972 B/op	    7954 allocs/op
+BenchmarkModulePreview/ProxyCat         	    1916	    624626 ns/op	  768971 B/op	    7954 allocs/op
+BenchmarkModulePreview/Surge            	    1059	   1263019 ns/op	 1519571 B/op	   10601 allocs/op
+BenchmarkModulePreview/Surge            	    1042	   1151306 ns/op	 1519548 B/op	   10601 allocs/op
+BenchmarkModulePreview/Surge            	    1024	   1160355 ns/op	 1519548 B/op	   10601 allocs/op
+BenchmarkModulePreview/Surge            	    1011	   1213036 ns/op	 1519548 B/op	   10601 allocs/op
+BenchmarkModulePreview/Surge            	    1012	   1132334 ns/op	 1519545 B/op	   10601 allocs/op
+BenchmarkModulePreview/Loon             	    1059	   1110469 ns/op	 1512306 B/op	   10499 allocs/op
+BenchmarkModulePreview/Loon             	    1078	   1116230 ns/op	 1512306 B/op	   10499 allocs/op
+BenchmarkModulePreview/Loon             	    1071	   1112906 ns/op	 1512306 B/op	   10499 allocs/op
+BenchmarkModulePreview/Loon             	    1072	   1118781 ns/op	 1512305 B/op	   10499 allocs/op
+BenchmarkModulePreview/Loon             	    1063	   1365715 ns/op	 1512306 B/op	   10499 allocs/op
+BenchmarkModulePreview/Quantumult_X     	     610	   1776011 ns/op	 1539371 B/op	   10694 allocs/op
+BenchmarkModulePreview/Quantumult_X     	     919	   1233308 ns/op	 1539371 B/op	   10694 allocs/op
+BenchmarkModulePreview/Quantumult_X     	     998	   1204234 ns/op	 1539371 B/op	   10694 allocs/op
+BenchmarkModulePreview/Quantumult_X     	     998	   1171820 ns/op	 1539372 B/op	   10694 allocs/op
+BenchmarkModulePreview/Quantumult_X     	    1029	   1148303 ns/op	 1539371 B/op	   10694 allocs/op
+BenchmarkModulePreview/Stash            	     987	   1185971 ns/op	 1577573 B/op	   11680 allocs/op
+BenchmarkModulePreview/Stash            	     996	   1201818 ns/op	 1577574 B/op	   11680 allocs/op
+BenchmarkModulePreview/Stash            	     961	   1211360 ns/op	 1577574 B/op	   11680 allocs/op
+BenchmarkModulePreview/Stash            	    1002	   1191680 ns/op	 1577573 B/op	   11680 allocs/op
+BenchmarkModulePreview/Stash            	     996	   1200728 ns/op	 1577573 B/op	   11680 allocs/op
+BenchmarkModuleCatalog                  	       3	 434611194 ns/op	415743642 B/op	 2264098 allocs/op
+BenchmarkModuleCatalog                  	       3	 417242764 ns/op	415742960 B/op	 2264075 allocs/op
+BenchmarkModuleCatalog                  	       3	 431026250 ns/op	415712613 B/op	 2264037 allocs/op
+BenchmarkModuleCatalog                  	       3	 425311458 ns/op	415697170 B/op	 2264025 allocs/op
+BenchmarkModuleCatalog                  	       3	 428432917 ns/op	415667365 B/op	 2263991 allocs/op
+PASS
+ok  	github.com/proxycat/libmihomo	37.920s
+
+goos: darwin
+goarch: arm64
+pkg: github.com/metacubex/mihomo/rewrite
+cpu: Apple M3 Pro
+BenchmarkModuleMatch/100/first         	 1989474	       594.9 ns/op	     776 B/op	      13 allocs/op
+BenchmarkModuleMatch/100/first         	 2018557	       592.2 ns/op	     776 B/op	      13 allocs/op
+BenchmarkModuleMatch/100/first         	 2041614	       589.2 ns/op	     776 B/op	      13 allocs/op
+BenchmarkModuleMatch/100/first         	 2039406	       588.8 ns/op	     776 B/op	      13 allocs/op
+BenchmarkModuleMatch/100/first         	 2030329	       589.2 ns/op	     776 B/op	      13 allocs/op
+BenchmarkModuleMatch/100/last          	  114682	     10435 ns/op	   15032 B/op	     112 allocs/op
+BenchmarkModuleMatch/100/last          	  115054	     10454 ns/op	   15032 B/op	     112 allocs/op
+BenchmarkModuleMatch/100/last          	  117045	     10406 ns/op	   15032 B/op	     112 allocs/op
+BenchmarkModuleMatch/100/last          	  115920	     10365 ns/op	   15032 B/op	     112 allocs/op
+BenchmarkModuleMatch/100/last          	  115093	     10406 ns/op	   15032 B/op	     112 allocs/op
+BenchmarkModuleMatch/100/miss          	  121671	      9872 ns/op	   14568 B/op	     104 allocs/op
+BenchmarkModuleMatch/100/miss          	  122595	      9882 ns/op	   14568 B/op	     104 allocs/op
+BenchmarkModuleMatch/100/miss          	  121797	      9811 ns/op	   14568 B/op	     104 allocs/op
+BenchmarkModuleMatch/100/miss          	  120505	      9869 ns/op	   14568 B/op	     104 allocs/op
+BenchmarkModuleMatch/100/miss          	  121416	      9874 ns/op	   14568 B/op	     104 allocs/op
+BenchmarkModuleMatch/1000/first        	 2125195	       565.8 ns/op	     776 B/op	      13 allocs/op
+BenchmarkModuleMatch/1000/first        	 2099197	       569.5 ns/op	     776 B/op	      13 allocs/op
+BenchmarkModuleMatch/1000/first        	 2118087	       566.7 ns/op	     776 B/op	      13 allocs/op
+BenchmarkModuleMatch/1000/first        	 2093676	       569.5 ns/op	     776 B/op	      13 allocs/op
+BenchmarkModuleMatch/1000/first        	 2098345	       567.8 ns/op	     776 B/op	      13 allocs/op
+BenchmarkModuleMatch/1000/last         	   12052	     99478 ns/op	  144632 B/op	    1012 allocs/op
+BenchmarkModuleMatch/1000/last         	   12120	     99051 ns/op	  144632 B/op	    1012 allocs/op
+BenchmarkModuleMatch/1000/last         	   10000	    101831 ns/op	  144632 B/op	    1012 allocs/op
+BenchmarkModuleMatch/1000/last         	   10000	    103855 ns/op	  144632 B/op	    1012 allocs/op
+BenchmarkModuleMatch/1000/last         	   12004	     99996 ns/op	  144632 B/op	    1012 allocs/op
+BenchmarkModuleMatch/1000/miss         	   12150	     98716 ns/op	  144168 B/op	    1004 allocs/op
+BenchmarkModuleMatch/1000/miss         	   10000	    101037 ns/op	  144168 B/op	    1004 allocs/op
+BenchmarkModuleMatch/1000/miss         	   10000	    101614 ns/op	  144168 B/op	    1004 allocs/op
+BenchmarkModuleMatch/1000/miss         	   10000	    106279 ns/op	  144168 B/op	    1004 allocs/op
+BenchmarkModuleMatch/1000/miss         	   10000	    108429 ns/op	  144168 B/op	    1004 allocs/op
+BenchmarkModuleBody/regex              	   47401	     29687 ns/op	   48448 B/op	      35 allocs/op
+BenchmarkModuleBody/regex              	   34958	     43638 ns/op	   48448 B/op	      35 allocs/op
+BenchmarkModuleBody/regex              	   36309	     32583 ns/op	   48448 B/op	      35 allocs/op
+BenchmarkModuleBody/regex              	   44703	     31463 ns/op	   48448 B/op	      35 allocs/op
+BenchmarkModuleBody/regex              	   39692	     27150 ns/op	   48448 B/op	      35 allocs/op
+BenchmarkModuleBody/jq                 	   39428	     27137 ns/op	   36938 B/op	      67 allocs/op
+BenchmarkModuleBody/jq                 	   44690	     27061 ns/op	   36938 B/op	      67 allocs/op
+BenchmarkModuleBody/jq                 	   41485	     27883 ns/op	   36938 B/op	      67 allocs/op
+BenchmarkModuleBody/jq                 	   45915	     25773 ns/op	   36938 B/op	      67 allocs/op
+BenchmarkModuleBody/jq                 	   47455	     25502 ns/op	   36938 B/op	      67 allocs/op
+BenchmarkModuleBody/js                 	     278	   4434618 ns/op	 2864582 B/op	   18135 allocs/op
+BenchmarkModuleBody/js                 	     261	   4524543 ns/op	 2864545 B/op	   18134 allocs/op
+BenchmarkModuleBody/js                 	     270	   4427397 ns/op	 2864557 B/op	   18134 allocs/op
+BenchmarkModuleBody/js                 	     265	   4363909 ns/op	 2864535 B/op	   18134 allocs/op
+BenchmarkModuleBody/js                 	     282	   4222232 ns/op	 2864555 B/op	   18134 allocs/op
+PASS
+ok  	github.com/metacubex/mihomo/rewrite	54.273s

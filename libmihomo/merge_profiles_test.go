@@ -285,16 +285,31 @@ func TestMergeProfilesEnablesMITMWhenOnlyLaterProfileDoes(t *testing.T) {
 
 func TestMergeProfilesKeepsFirstMITMDomainsWhenLaterDisables(t *testing.T) {
 	a := "mitm: {enable: true, domain: [a.example], ports: [443]}"
-	b := "mitm: {enable: false, domain: [b.example], ports: [8443], encrypted-sni-policy: reject}"
+	b := "mitm: {enable: false, domain: [b.example], ports: [8443], encrypted-sni-policy: reject, exclude-domain: [a.example], auto-quic-fallback: true}"
 	for _, pair := range [][]string{{a, b}, {b, a}} {
 		merged := mergeProfiles(t, pair...)
 		raw, err := config.UnmarshalRawConfig([]byte(merged))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !raw.Mitm.Enable || !equalStrings(raw.Mitm.Domain, []string{"a.example"}) ||
+		if !raw.Mitm.Enable || raw.Mitm.AutoQUICFallback || len(raw.Mitm.ExcludeDomain) != 0 || !equalStrings(raw.Mitm.Domain, []string{"a.example"}) ||
 			len(raw.Mitm.Ports) != 1 || raw.Mitm.Ports[0] != 443 || raw.Mitm.EncryptedSNIPolicy.String() != "skip" {
 			t.Fatalf("unexpected combined MITM scope:\n%s", merged)
+		}
+	}
+}
+
+func TestMergeProfilesPreservesMITMExclusionsAndFallback(t *testing.T) {
+	const https = "mitm: {enable: true, domain: [+.example], exclude-domain: [private.example], ports: [443], auto-quic-fallback: true}"
+	const http = "mitm: {enable: true, domain: [+.example], exclude-domain: [private.example], ports: [80], auto-quic-fallback: false}"
+	for _, pair := range [][]string{{http, https}, {https, http}} {
+		merged := mergeProfiles(t, pair...)
+		raw, err := config.UnmarshalRawConfig([]byte(merged))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !raw.Mitm.AutoQUICFallback || !equalStrings(raw.Mitm.ExcludeDomain, []string{"private.example"}) {
+			t.Fatalf("unexpected combined MITM fallback or exclusions:\n%s", merged)
 		}
 	}
 }
@@ -310,6 +325,9 @@ func TestMergeProfilesPreservesMITMScope(t *testing.T) {
 	const rejectECH = "mitm: {enable: true, domain: [a.example], ports: [8443], encrypted-sni-policy: reject}"
 	const providerA = "rule-providers: {sites: {type: inline, behavior: domain, payload: [a.example]}}\nmitm: {enable: true, domain: ['rule-set:sites'], ports: [443]}"
 	const providerB = "rule-providers: {sites: {type: inline, behavior: domain, payload: [b.example]}}\nmitm: {enable: true, domain: ['rule-set:sites'], ports: [443]}"
+	const exclude = "mitm: {enable: true, domain: [+.example], exclude-domain: [other.example], ports: [443]}"
+	const auto = "mitm: {enable: true, domain: [a.example], ports: [443], auto-quic-fallback: true}"
+	const noFilter = "mitm: {enable: true, ports: [443], auto-quic-fallback: true}"
 	for _, tc := range []struct {
 		name    string
 		sources []string
@@ -319,6 +337,10 @@ func TestMergeProfilesPreservesMITMScope(t *testing.T) {
 		{"all domains on one port only", []string{all443, a8443}, nil},
 		{"different encrypted SNI policies per port", []string{a443, rejectECH}, nil},
 		{"different definitions of a MITM rule provider", []string{providerA, providerB}, nil},
+		{"different definitions of an exclusion provider", []string{strings.Replace(providerA, "domain:", "exclude-domain:", 1), strings.Replace(providerB, "domain:", "exclude-domain:", 1)}, nil},
+		{"different exclusions", []string{exclude, a443}, nil},
+		{"different fallback preferences", []string{auto, b443}, nil},
+		{"fallback scope lost to a port-only profile", []string{auto, noFilter}, nil},
 		{"matching domains", []string{a443, a8443}, map[string]bool{"a.example:443": true, "a.example:8443": true}},
 		{"matching ports", []string{a443, b443}, map[string]bool{"a.example:443": true, "b.example:443": true}},
 		{"all domains on a shared port", []string{all443, a443}, map[string]bool{"a.example:443": true, "b.example:443": true, "other.example:443": true}},

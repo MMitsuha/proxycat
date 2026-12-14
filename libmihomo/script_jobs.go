@@ -7,6 +7,13 @@ import (
 	"github.com/metacubex/mihomo/component/scriptjob"
 )
 
+// NotifyModuleEvent delivers lifecycle events only to the active generation.
+func NotifyModuleEvent(event string) {
+	if started.Load() {
+		scriptjob.Active.Dispatch(event)
+	}
+}
+
 // listScriptJobs returns the running core's manually invocable jobs in profile order.
 func listScriptJobs() string {
 	// Info contains only strings.

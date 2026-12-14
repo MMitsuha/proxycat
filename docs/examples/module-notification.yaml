@@ -1,0 +1,41 @@
+name: Reading List
+description: Offline HTML parsing, notification tap and panel demo.
+panels:
+  - name: latest
+    title: Last opened notification
+    icon: book
+    job: Latest
+    interval: 300
+mitm:
+  enable: true
+  jobs:
+    - name: Preview
+      script: |
+        function run(event) {
+          const html = '<main><h1>Reading list</h1><ul><li>News</li><li hidden>Draft</li><li>Books</li></ul></main>'
+          const page = new DOMParser().parseFromString(html, "text/html")
+          const entries = Array.from(page.querySelectorAll("main li:not([hidden])"))
+          const text = entries.map(entry => entry.textContent).join(", ")
+          const sent = notify(page.querySelector("h1").textContent, text, {
+            subtitle: entries.length + " items",
+            clipboard: text,
+            "open-url": "https://example.com/",
+            "media-base64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+          })
+          return sent ? "Queued" : "Not queued"
+        }
+    - name: Remember
+      kind: event
+      event: notification
+      script: |
+        function run(event) {
+          const tap = JSON.parse(event.input)
+          storage.setItem("opened", tap.notification.body)
+          return "OK"
+        }
+    - name: Latest
+      kind: panel
+      script: |
+        function run() {
+          return JSON.stringify({title: "Last opened notification", content: storage.getItem("opened") || "None"})
+        }

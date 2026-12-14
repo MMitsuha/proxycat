@@ -110,6 +110,7 @@ final class NetworkPathMonitor {
         // Bump generation so any callback or work item still queued from
         // the canceled monitor bails before reaching mihomo.
         queue.sync { resetState() }
+        LibmihomoBridge.setScriptNetworkType("unavailable")
     }
 
     /// Treat every wake as a potential interface change, but throttle the
@@ -120,6 +121,7 @@ final class NetworkPathMonitor {
             guard let self else { return }
             let closeConnections = self.shouldCloseConnectionsForWake()
             self.performPathRefresh(closeConnections: closeConnections, reason: "wake")
+            LibmihomoBridge.notifyModuleEvent("wake")
         }
         logger.info("wake -> scheduled mihomo path refresh")
     }
@@ -147,6 +149,10 @@ final class NetworkPathMonitor {
     private func handlePathUpdate(_ path: NWPath, generation: Int) {
         guard generation == self.generation else { return }
         let signature = PathSignature(path)
+        let network = path.status != .satisfied ? "unavailable" :
+            signature.usesWiFi ? "wifi" : signature.usesCellular ? "cellular" :
+            signature.usesWired ? "wired" : "other"
+        LibmihomoBridge.setScriptNetworkType(network)
         logger.info(
             "NWPathMonitor update generation=\(generation) baseline=\(baseline.logDescription) \(describe(path))"
         )
@@ -196,6 +202,9 @@ final class NetworkPathMonitor {
             self.pendingClosesConnections = false
             self.pendingReason = nil
             self.performPathRefresh(closeConnections: closeConnections, reason: reason)
+            if closeConnections {
+                LibmihomoBridge.notifyModuleEvent("network-changed")
+            }
         }
         pendingWorkItem = work
         queue.asyncAfter(deadline: .now() + Self.pathChangeDebounce, execute: work)

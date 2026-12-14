@@ -10,6 +10,9 @@ public struct ScriptJobInfo: Decodable, Identifiable, Sendable {
     public let id: String
     public let name: String
     public let cron: String?
+    public let rawName: String?
+    public let moduleID: String?
+    public let kind: String?
 }
 
 private enum ScriptJobError: LocalizedError {
@@ -194,6 +197,11 @@ public final class CommandClient: ControllerTransport {
         guard let client = goClient else { throw ControllerIPCError.notConnected }
         let data = try await Task.detached { try client.listScriptJobs() }.value
         return try JSONDecoder().decode([ScriptJobInfo].self, from: data)
+    }
+
+    public func handleNotificationTap(_ token: String) async throws {
+        guard let client = goClient else { throw ControllerIPCError.notConnected }
+        try await Task.detached { try client.handleNotificationTap(token) }.value
     }
 
     public func runScriptJob(_ job: ScriptJobInfo, input: String) async throws -> String {

@@ -13,12 +13,20 @@ import (
 )
 
 const scriptJobIDHeader = "proxycat-script-job-id"
+const notificationTapHeader = "proxycat-notification-tap"
 
 func (*commandServiceImpl) ListScriptJobs(context.Context, *pb.ListScriptJobsRequest) (*pb.ListScriptJobsResponse, error) {
 	return &pb.ListScriptJobsResponse{JobsJson: []byte(listScriptJobs())}, nil
 }
 
 func (*commandServiceImpl) RunScriptJob(ctx context.Context, req *pb.RunScriptJobRequest) (*pb.RunScriptJobResponse, error) {
+	if taps := metadata.ValueFromIncomingContext(ctx, notificationTapHeader); len(taps) == 1 && req.Name == "" && req.Input == "" {
+		err := consumeNotificationTap(ctx, taps[0])
+		if err != nil && !errors.Is(err, scriptjob.ErrUnavailable) {
+			return nil, status.Error(codes.FailedPrecondition, "notification event failed")
+		}
+		return &pb.RunScriptJobResponse{}, nil
+	}
 	ids := metadata.ValueFromIncomingContext(ctx, scriptJobIDHeader)
 	if len(ids) != 1 || ids[0] == "" {
 		return nil, status.Error(codes.FailedPrecondition, "script job identity is required")
@@ -31,6 +39,23 @@ func (*commandServiceImpl) RunScriptJob(ctx context.Context, req *pb.RunScriptJo
 		return nil, status.Error(codes.FailedPrecondition, err.Error())
 	}
 	return &pb.RunScriptJobResponse{Output: output}, nil
+}
+
+// HandleNotificationTap uses the job channel without granting the caller a
+// general-purpose event-dispatch API.
+func (c *CommandClient) HandleNotificationTap(token string) error {
+	cli := c.grpcClient()
+	if cli == nil {
+		return errors.New("command IPC is not connected")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	ctx = metadata.AppendToOutgoingContext(ctx, notificationTapHeader, token)
+	_, err := cli.RunScriptJob(ctx, &pb.RunScriptJobRequest{})
+	if err != nil {
+		return errors.New(grpcMessage(err))
+	}
+	return nil
 }
 
 // ListScriptJobs returns JSON descriptors from the active tunnel process.

@@ -25,7 +25,18 @@ func parseReloadCandidate(raw *config.RawConfig, profileBytes int) (*config.Conf
 			return nil, err
 		}
 	}
-	return config.ParseRawConfig(raw)
+	modules, err := loadModuleCatalog(moduleFilePath.Load(), raw)
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := config.ParseRawConfig(raw)
+	if err != nil {
+		return nil, err
+	}
+	if err := cfg.ApplyMitmModules(modules); err != nil {
+		return nil, err
+	}
+	return cfg, nil
 }
 
 func reloadFromController(ctx context.Context, body io.Reader, contentLength int64, force bool) (int, error) {

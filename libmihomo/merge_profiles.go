@@ -580,7 +580,7 @@ func (m *profileMerger) mergeMitm(fields []mergeField, index int, enabledMitm bo
 		switch f.key.Value {
 		case "enable":
 			// The combined scope supplies the enabled state.
-		case "domain", "ports":
+		case "domain", "exclude-domain", "ports":
 			if !enabledMitm {
 				if err := mergeScalarList(baseMitm, f.key.Value, "mitm."+f.key.Value, f.value, index); err != nil {
 					return err
@@ -591,7 +591,7 @@ func (m *profileMerger) mergeMitm(fields []mergeField, index int, enabledMitm bo
 				return err
 			}
 		default:
-			if enabledMitm && f.key.Value == "encrypted-sni-policy" {
+			if enabledMitm && (f.key.Value == "encrypted-sni-policy" || f.key.Value == "auto-quic-fallback") {
 				continue
 			}
 			if _, exists := mappingValue(baseMitm, f.key.Value); exists {

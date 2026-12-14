@@ -148,6 +148,11 @@ public enum FilePath {
         sharedDirectory.appendingPathComponent(AppConfiguration.runtimeSettingsFileName).path
     }
 
+    /// The host publishes one complete snapshot; the tunnel only reads it.
+    public static var moduleFilePath: URL {
+        sharedDirectory.appendingPathComponent("modules.json")
+    }
+
     /// Path of the host-only settings JSON. Sits next to
     /// `runtime_settings.json` in the App Group root so the same set
     /// of paths configures every persistence consumer. Read/written

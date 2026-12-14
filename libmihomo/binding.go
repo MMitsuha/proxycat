@@ -68,6 +68,7 @@ var (
 	controllerSocketPath atomicString
 	profilesDir          atomicString
 	profileIndexPath     atomicString
+	moduleFilePath       atomicString
 )
 
 // errMihomoNotStarted is returned by Reload when the core hasn't been
@@ -182,6 +183,11 @@ func SetProfileIndexPath(path string) {
 	profileIndexPath.Store(path)
 }
 
+// SetModuleFilePath provides the app group's atomically published module catalog.
+func SetModuleFilePath(path string) {
+	moduleFilePath.Store(path)
+}
+
 // profileEntry is the subset of Library/Profile.swift's `Profile` shape
 // needed to resolve an active UUID to its YAML filename. Extra fields in
 // the JSON are ignored by encoding/json so the host can keep evolving
@@ -278,6 +284,7 @@ func Start() error {
 	}
 	startGeneration++
 	started.Store(true)
+	NotifyModuleEvent("start")
 	return nil
 }
 
@@ -299,7 +306,11 @@ func Reload() error {
 	if !started.Load() {
 		return errMihomoNotStarted
 	}
-	return applyActiveConfig()
+	if err := applyActiveConfig(); err != nil {
+		return err
+	}
+	NotifyModuleEvent("profile-reloaded")
+	return nil
 }
 
 func applyActiveConfig() error {

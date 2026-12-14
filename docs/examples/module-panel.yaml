@@ -1,0 +1,35 @@
+name: ProxyCat Tools
+panels:
+  - name: status
+    title: Module status
+    icon: clock
+    job: Status
+    interval: 300
+mitm:
+  enable: true
+  jobs:
+    - name: Status
+      kind: panel
+      script: |
+        function run(event) {
+          const changed = storage.getItem("lastNetworkChange")
+          return JSON.stringify({
+            title: "Last network change",
+            content: changed || "No change recorded",
+            icon: "network"
+          })
+        }
+    - name: Record change
+      kind: network-changed
+      script: |
+        function run(event) {
+          const now = new Date().toISOString()
+          storage.setItem("lastNetworkChange", now)
+          return now
+        }
+    - name: Node name
+      kind: generic
+      script: |
+        function run(event) {
+          return event.input || "No node selected"
+        }
