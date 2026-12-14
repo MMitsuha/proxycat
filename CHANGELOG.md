@@ -38,7 +38,7 @@ ProxyCat 的所有重要变更都记录在本文件。格式参考 [Keep a Chang
 - 更新文档站的 iOS 局部路由、DNS 和日志保留设置说明，修正直连示例的规则优先级说明、播放器缺少状态时的处理与知乎示例的路径匹配。
 - `python3 build.py macos --install` 会编译 Release 版并安装到 `/Applications/ProxyCat.app`。未指定签名团队或使用 `--adhoc` 时，预览版单独安装为 `ProxyCat Preview.app`，不会替换正式版。加上 `--run` 可打开已安装的应用。
 - 更新 mihomo 内核，支持 GOST Relay 的 WebSocket 传输和 Snell v6 可选的 `userkey`，修复部分 IPv6 隧道连接异常及 UDP 直连时源端口冲突导致的回环。
-- 更新 libmihomo 的 YAML 解析库（`v3.0.6`）、gRPC（`v1.86.0`）、`golang.org/x/mobile` 及相关间接依赖，同时更新 `insomniacslk/dhcp` 和 `klauspost/compress`。其中 `klauspost/compress` 升级至 `v1.20.5`，修复解码异常 Zstandard 数据时可能导致内核崩溃的问题（CVE-2026-116591）。
+- 更新 libmihomo 的 YAML 解析库（`v3.0.6`）、gRPC（`v1.86.0`）、`golang.org/x/mobile` 及相关间接依赖，包括 `insomniacslk/dhcp`、WebSocket、rtnetlink、DNS 和 XZ。LZ4 从已撤回的 `v4.1.27` 升级至 `v4.1.35`。`klauspost/compress` 升级至 `v1.20.5`，修复解码异常 Zstandard 数据时可能导致内核崩溃的问题（CVE-2026-116591）。
 - 清理 libmihomo 不再使用的 `gopkg.in/yaml.v3` 直接依赖，避免每次构建时重复修改 Go 模块清单。
 - 修复合入 iOS 回环开关后 `PcatExtension` 编译失败的问题：快照读取方法改为 `nonisolated`，隧道扩展可在主 actor 之外读取该开关，iOS 构建恢复，开关行为不变。
 - 中文 JavaScript 指南提供四条正文改写规则、五个脚本任务和本地回显服务，可逐项复现输入与输出。墨鱼脚本移植清单记录已审查条目、宿主 API 依赖和缺失的源码。
