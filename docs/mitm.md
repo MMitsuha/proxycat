@@ -257,6 +257,8 @@ The YouTube example contains the native binary response rule for `browse`, `next
 3. When merging into an existing section, copy the example’s single `response-js-binary` rule, including the indented `script: |` contents, into `mitm.rules`. Place it before any broader response rule that matches those paths. Save the profile and check the local CA trust status.
 4. To record execution messages, choose **Info** in **Logs** before opening YouTube through the VPN, then search for `response-js-binary`. In **Logs → MITM Logs**, search for the API hostname to inspect the matched rewrite. The rule sees HTTPS over TCP. A client connection using QUIC over UDP bypasses MITM.
 
+For a complete profile instead of a single rule, use the [direct routing example](examples/youtube-ads-direct.yaml) or the [Quantumult X adaptation with a proxy group](examples/youtube-ads-qx.yaml). Both include the response script above.
+
 An optional Zhihu example contains 11 text-response rules for feeds, recommendations and client settings. Its `mitm.domain` lists the five Zhihu hosts used by those rules. [Zhihu rules](examples/zhihu-response.yaml)
 
 ### Example 1 · Preview a JSON setting across both phases

@@ -588,4 +588,4 @@ mitm:
 - 节点协议与选项 schema：`libmihomo/proxy_schema.go`、`libmihomo/proxy_editor.go`；各协议字段见 `mihomo/adapter/outbound/*.go` 的 `proxy:` 标签。
 - 组选项：`mihomo/adapter/outboundgroup/`（`group:` 标签）；provider 解析：`mihomo/adapter/provider/parser.go`。
 - 校验与合并：`libmihomo/binding.go`（`Validate`）、`libmihomo/merge_profiles.go`、`libmihomo/mitm_pattern.go`。
-- 模板与示例：`BundledAssets/default-profile.yaml`、`sample-profile.yaml`、`youtube-ads-direct.yaml`、`youtube-ads-qx.yaml`、`docs/examples/`。
+- 模板与示例：`BundledAssets/default-profile.yaml`、`sample-profile.yaml`、`docs/examples/`（含 `youtube-ads-direct.yaml` 和 `youtube-ads-qx.yaml`）。

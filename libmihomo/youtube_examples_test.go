@@ -12,8 +12,15 @@ import (
 	"github.com/metacubex/mihomo/rewrite"
 )
 
+const (
+	youtubeResponseExample = "../docs/examples/youtube-response.yaml"
+	zhihuResponseExample   = "../docs/examples/zhihu-response.yaml"
+	youtubeQXExample       = "../docs/examples/youtube-ads-qx.yaml"
+	youtubeDirectExample   = "../docs/examples/youtube-ads-direct.yaml"
+)
+
 func TestMitmExamplesCanBeEdited(t *testing.T) {
-	for _, path := range []string{"../docs/examples/youtube-response.yaml", "../docs/examples/zhihu-response.yaml", "../youtube-ads-qx.yaml", "../youtube-ads-direct.yaml"} {
+	for _, path := range []string{youtubeResponseExample, zhihuResponseExample, youtubeQXExample, youtubeDirectExample} {
 		t.Run(path, func(t *testing.T) {
 			data, err := os.ReadFile(path)
 			if err != nil {
@@ -32,12 +39,12 @@ func TestMitmExamplesCanBeEdited(t *testing.T) {
 				t.Errorf("rules unavailable in the native editor: %s (%d hidden)", cfg.RulesReadOnlyReason, cfg.UnrepresentedRules)
 			}
 			switch path {
-			case "../docs/examples/youtube-response.yaml":
+			case youtubeResponseExample:
 				if !slices.Equal(cfg.Domain, []string{"youtubei.googleapis.com"}) || !slices.Equal(cfg.Ports, []uint16{443}) ||
 					len(cfg.Rules) != 1 || cfg.Rules[0].Action != "response-js-binary" {
 					t.Error("downloaded snippet must contain only the YouTube HTTPS binary response rule")
 				}
-			case "../docs/examples/zhihu-response.yaml":
+			case zhihuResponseExample:
 				hosts := []string{"api.zhihu.com", "page-info.zhihu.com", "www.zhihu.com", "appcloud2.zhihu.com", "m-cloud.zhihu.com"}
 				if !slices.Equal(cfg.Domain, hosts) || !slices.Equal(cfg.Ports, []uint16{443}) || len(cfg.Rules) != 11 {
 					t.Error("Zhihu example must include its eleven HTTPS response rules and their five hosts")
@@ -64,7 +71,7 @@ func TestMitmExamplesCanBeEdited(t *testing.T) {
 }
 
 func TestYouTubeProfileSkipsRedirectors(t *testing.T) {
-	data, err := os.ReadFile("../youtube-ads-qx.yaml")
+	data, err := os.ReadFile(youtubeQXExample)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +107,7 @@ func TestYouTubeProfileSkipsRedirectors(t *testing.T) {
 }
 
 func TestYouTubeDirectProfileRoutesByDomainBeforeMatch(t *testing.T) {
-	data, err := os.ReadFile("../youtube-ads-direct.yaml")
+	data, err := os.ReadFile(youtubeDirectExample)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +204,7 @@ func runExampleResponse(t *testing.T, path, url, body, bodyBytes string) string 
 
 func TestYouTubeExamplesRewritePlayerWithOptionalStatus(t *testing.T) {
 	const base = "https://youtubei.googleapis.com/youtubei/v1/"
-	for _, path := range []string{"../docs/examples/youtube-response.yaml", "../youtube-ads-qx.yaml", "../youtube-ads-direct.yaml"} {
+	for _, path := range []string{youtubeResponseExample, youtubeQXExample, youtubeDirectExample} {
 		t.Run(path, func(t *testing.T) {
 			// The input has empty adPlacements (field 7) and an unrelated
 			// varint (field 1). The second case also supplies playabilityStatus.
@@ -241,7 +248,7 @@ func TestZhihuExampleDispatchesByPath(t *testing.T) {
 			`{"data":[1],"ad_info":{},"paging":{},"recommend_info":{}}`, `{"data":[1]}`},
 	} {
 		t.Run(tc.url, func(t *testing.T) {
-			if got := runExampleResponse(t, "../docs/examples/zhihu-response.yaml", "https://"+tc.url, tc.input, ""); got != tc.want {
+			if got := runExampleResponse(t, zhihuResponseExample, "https://"+tc.url, tc.input, ""); got != tc.want {
 				t.Errorf("response = %s, want %s", got, tc.want)
 			}
 		})

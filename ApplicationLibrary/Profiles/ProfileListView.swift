@@ -14,6 +14,8 @@ public struct ProfileListView: View {
     @State private var isSelecting = false
     @State private var selection: Set<UUID> = []
     @State private var showMerge = false
+    @State private var searchText = ""
+    @State private var refreshing: Set<UUID> = []
 
     public init() {}
 
@@ -23,43 +25,41 @@ public struct ProfileListView: View {
         profileStore.profiles.filter { selection.contains($0.id) }
     }
 
+    private var query: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var listedProfiles: [Profile] {
+        let filter = query
+        let featuredID = isSelecting ? nil : profileStore.active?.id
+        return profileStore.profiles.filter { profile in
+            if filter.isEmpty { return profile.id != featuredID }
+            return profile.name.localizedStandardContains(filter)
+                || profile.remoteURL?.host()?.localizedStandardContains(filter) == true
+        }
+    }
+
     public var body: some View {
-        List {
-            if !isSelecting {
-                Section {
-                    NavigationLink {
-                        ModuleListView()
-                    } label: {
-                        HStack(spacing: 12) {
-                            ProxyCatIconTile(systemImage: "puzzlepiece.extension", tint: .teal)
-                            Text("Modules")
-                            Spacer()
-                            let modules = ModuleStore.shared.modules
-                            if !modules.isEmpty {
-                                Text(verbatim: "\(modules.filter(\.enabled).count) / \(modules.count)")
-                                    .monospacedDigit()
-                                    .foregroundStyle(.secondary)
-                            }
+        let profiles = listedProfiles
+        let showOverview = !isSelecting && query.isEmpty
+        return List {
+            if showOverview {
+                if let active = profileStore.active {
+                    Section {
+                        profileItem(active, featured: true)
+                        profileShortcuts(active)
+                    } header: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(.tint)
+                                .accessibilityHidden(true)
+                            Text("Active Profile")
                         }
                     }
-                    .accessibilityIdentifier("profiles.modules")
                 }
+                Section { modulesLink }
             }
-            if showProfileTips, let currentTip {
-                Section {
-                    ProfileTipRow(tip: currentTip)
-                        #if os(macOS)
-                        .padding(.vertical, 12)
-                        #else
-                        .listRowInsets(EdgeInsets(
-                            top: 12,
-                            leading: ProxyCatUI.cardPadding,
-                            bottom: 12,
-                            trailing: ProxyCatUI.cardPadding
-                        ))
-                        #endif
-                }
-            }
+
             if profileStore.profiles.isEmpty {
                 ProxyCatEmptyState(
                     title: "No profiles",
@@ -68,71 +68,50 @@ public struct ProfileListView: View {
                 )
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
+            } else if !profiles.isEmpty {
+                Section {
+                    ForEach(profiles) { profile in
+                        if isSelecting {
+                            selectionRow(profile)
+                        } else {
+                            profileItem(profile)
+                        }
+                    }
+                } header: {
+                    HStack {
+                        if isSelecting {
+                            Text("Selected")
+                            Spacer()
+                            Text(verbatim: "\(selectedProfiles.count) / \(profileStore.profiles.count)")
+                                .monospacedDigit()
+                        } else if showOverview && profileStore.active != nil {
+                            Text("Other Profiles")
+                            Spacer()
+                            Text(profiles.count.formatted()).monospacedDigit()
+                        }
+                    }
+                }
             }
-            ForEach(profileStore.profiles) { profile in
-                if isSelecting {
-                    selectionRow(profile)
-                } else {
-                    #if os(macOS)
-                    HStack(spacing: 10) {
-                        Button {
-                            activate(profile)
-                        } label: {
-                            profileRow(profile)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("profile.row.\(profile.id.uuidString)")
-                        .accessibilityAddTraits(profileStore.activeProfileID == profile.id ? .isSelected : [])
 
-                        Menu {
-                            profileActions(profile)
-                            automaticUpdateToggle(profile)
-                            Divider()
-                            deleteAction(profile)
-                        } label: {
-                            Label("Profile Actions", systemImage: "ellipsis.circle")
-                                .labelStyle(.iconOnly)
-                        }
-                        .menuStyle(.borderlessButton)
-                        .fixedSize()
-                        .help("Profile Actions")
-                    }
-                    .contextMenu {
-                        profileActions(profile)
-                        automaticUpdateToggle(profile)
-                        Divider()
-                        deleteAction(profile)
-                    }
-                    #else
-                    profileRow(profile)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            activate(profile)
-                        }
-                        .accessibilityIdentifier("profile.row.\(profile.id.uuidString)")
-                        .accessibilityAddTraits(profileStore.activeProfileID == profile.id ? .isSelected : [])
-                        .contextMenu {
-                            profileActions(profile)
-                            automaticUpdateToggle(profile)
-                            Divider()
-                            deleteAction(profile)
-                        }
-                        .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                            profileActions(profile)
-                        }
-                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            deleteAction(profile)
-                        }
-                    #endif
+            if showOverview, showProfileTips, let currentTip {
+                Section {
+                    ProfileTipRow(tip: currentTip)
+                        .padding(.vertical, 4)
                 }
             }
         }
+        .listStyle(.proxyCatGrouped)
         #if os(iOS)
-        .listSectionSpacing(12)
+        .listSectionSpacing(14)
         #endif
+        .overlay {
+            if !query.isEmpty && profiles.isEmpty && !profileStore.profiles.isEmpty {
+                ContentUnavailableView.search(text: query)
+            }
+        }
+        .searchable(text: $searchText, prompt: "Search profiles")
         .onAppear {
-            currentTip = ProfileTip.all.randomElement()
+            if currentTip == nil { currentTip = ProfileTip.all.randomElement() }
         }
         .accessibilityIdentifier("profiles.list")
         .navigationTitle("Profiles")
@@ -300,6 +279,7 @@ public struct ProfileListView: View {
             } label: {
                 Label("Update Now", systemImage: "arrow.clockwise")
             }
+            .disabled(refreshing.contains(profile.id))
             .tint(.orange)
         }
     }
@@ -391,11 +371,17 @@ public struct ProfileListView: View {
     private func refresh(_ profile: Profile) {
         Task {
             do {
-                try await profileStore.refreshRemote(profile)
+                try await refreshRemote(profile)
             } catch {
                 actionError = error.localizedDescription
             }
         }
+    }
+
+    private func refreshRemote(_ profile: Profile) async throws {
+        guard refreshing.insert(profile.id).inserted else { return }
+        defer { refreshing.remove(profile.id) }
+        try await profileStore.refreshRemote(profile)
     }
 
     private func share(_ profile: Profile) {
@@ -416,7 +402,7 @@ public struct ProfileListView: View {
         var firstError: String?
         for profile in remotes {
             do {
-                try await profileStore.refreshRemote(profile)
+                try await refreshRemote(profile)
             } catch {
                 if firstError == nil { firstError = error.localizedDescription }
             }
@@ -426,35 +412,154 @@ public struct ProfileListView: View {
         }
     }
 
-    @ViewBuilder
-    private func profileRow(_ profile: Profile) -> some View {
-        let isActive = profileStore.activeProfileID == profile.id
-        HStack(spacing: 12) {
-            ProxyCatIconTile(
-                systemImage: profile.remoteURL == nil ? "doc.text" : "cloud",
-                tint: isActive ? .accentColor : .secondary
-            )
-            VStack(alignment: .leading, spacing: 2) {
-                Text(profile.name).foregroundStyle(.primary)
-                if let url = profile.remoteURL {
-                    Text(url.absoluteString)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                } else if let date = profile.lastUpdated {
-                    Text("Edited \(date.formatted(.relative(presentation: .named)))")
-                        .font(.caption)
+    private var modulesLink: some View {
+        let modules = ModuleStore.shared.modules
+        return NavigationLink {
+            ModuleListView()
+        } label: {
+            HStack(spacing: 12) {
+                ProxyCatIconTile(systemImage: "puzzlepiece.extension.fill", tint: .teal)
+                Text("Modules")
+                Spacer()
+                if !modules.isEmpty {
+                    Text(verbatim: "\(modules.filter(\.enabled).count) / \(modules.count)")
+                        .font(.subheadline.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
             }
-            Spacer()
-            if isActive {
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(.tint)
-                    .accessibilityHidden(true)
+        }
+        .accessibilityIdentifier("profiles.modules")
+    }
+
+    private func profileItem(_ profile: Profile, featured: Bool = false) -> some View {
+        HStack(spacing: 8) {
+            Button {
+                activate(profile)
+            } label: {
+                profileRow(profile, featured: featured)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("profile.row.\(profile.id.uuidString)")
+            .accessibilityAddTraits(profileStore.activeProfileID == profile.id ? .isSelected : [])
+            Menu {
+                menuActions(profile)
+            } label: {
+                Label("Profile Actions", systemImage: "ellipsis.circle")
+                    .labelStyle(.iconOnly)
+                    .font(.title3)
+                    .frame(minWidth: 36, minHeight: 36)
+                    .contentShape(Rectangle())
+            }
+            #if os(macOS)
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            #else
+            .buttonStyle(.borderless)
+            #endif
+            .accessibilityIdentifier("profile.actions.\(profile.id.uuidString)")
+            .accessibilityLabel(Text(verbatim: "\(String(localized: "Profile Actions")): \(profile.name)"))
+            .help("Profile Actions")
+        }
+        .contextMenu { menuActions(profile) }
+        #if os(iOS)
+        .swipeActions(edge: .leading, allowsFullSwipe: false) { profileActions(profile) }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) { deleteAction(profile) }
+        #endif
+    }
+
+    @ViewBuilder
+    private func menuActions(_ profile: Profile) -> some View {
+        profileActions(profile)
+        automaticUpdateToggle(profile)
+        Divider()
+        deleteAction(profile)
+    }
+
+    private func profileRow(_ profile: Profile, featured: Bool = false) -> some View {
+        let isActive = profileStore.activeProfileID == profile.id
+        let remote = profile.remoteURL != nil
+        return HStack(spacing: 12) {
+            ProxyCatIconTile(
+                systemImage: remote ? "icloud.fill" : "doc.text.fill",
+                tint: isActive ? .accentColor : remote ? .teal : .secondary,
+                size: featured ? 42 : 32
+            )
+            VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: profile.name)
+                    .font(featured ? .headline : .body)
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                HStack(spacing: 6) {
+                    if let host = profile.remoteURL?.host() {
+                        Text(verbatim: host).lineLimit(1).truncationMode(.middle)
+                    } else if remote {
+                        Text("Subscription")
+                    } else {
+                        Text("Local Profile")
+                    }
+                    if let date = profile.lastUpdated {
+                        Text(verbatim: "·").accessibilityHidden(true)
+                        Text(date.formatted(.relative(presentation: .named)))
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            if refreshing.contains(profile.id) {
+                ProgressView().controlSize(.small)
+            } else if isActive && !isSelecting && !featured {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint)
             }
         }
+        .padding(.vertical, featured ? 5 : 2)
         .accessibilityElement(children: .combine)
+    }
+
+    private func profileShortcuts(_ profile: Profile) -> some View {
+        HStack(spacing: 0) {
+            shortcut("Edit", "square.and.pencil", id: "edit") {
+                openEditor(for: profile, using: EditorSheet.editing)
+            }
+            Divider().frame(height: 22)
+            shortcut("Nodes", "point.3.connected.trianglepath.dotted", id: "nodes") {
+                openEditor(for: profile, using: EditorSheet.nodes)
+            }
+            Divider().frame(height: 22)
+            shortcut("MITM", "shield.lefthalf.filled", id: "mitm") {
+                openEditor(for: profile, using: EditorSheet.mitm)
+            }
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.tint)
+        #if os(iOS)
+        .listRowInsets(EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8))
+        #endif
+    }
+
+    private func shortcut(_ title: LocalizedStringResource, _ image: String, id: String,
+                          action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    Image(systemName: image)
+                    Text(title)
+                }
+                .fixedSize()
+                VStack(spacing: 4) {
+                    Image(systemName: image)
+                    Text(title).multilineTextAlignment(.center)
+                }
+                .padding(.vertical, 6)
+            }
+            .font(.subheadline.weight(.medium))
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel(Text(verbatim: "\(String(localized: "Active Profile")): \(String(localized: title))"))
+        .accessibilityIdentifier("profile.quick.\(id)")
+        .help(Text(title))
     }
 
     private enum EditorSheet: Identifiable {

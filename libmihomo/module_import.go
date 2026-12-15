@@ -1,6 +1,7 @@
 package libmihomo
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -25,6 +26,7 @@ type moduleImporter struct {
 	input         moduleInput
 	out           moduleOutput
 	values        map[string]string
+	stashArgs     map[string]any
 	types         map[string]string
 	tls, http     importedMITM
 	line          int
@@ -234,6 +236,10 @@ func (m *moduleImporter) fill(text string) string {
 		surge := strings.HasPrefix(token, "{{{")
 		key := strings.TrimSpace(strings.Trim(strings.TrimPrefix(token, "$"), "{}"))
 		key, stash := strings.CutPrefix(key, "args.")
+		jsonValue := stash && m.out.Format == "Stash" && strings.HasSuffix(key, "|json")
+		if jsonValue {
+			key = strings.TrimSuffix(key, "|json")
+		}
 		value, defined := m.values[key]
 		if !defined || (!surge && !stash && m.out.Format != "Loon") {
 			// Quantifiers such as {1,3} in URL regexes are not parameters.
@@ -241,6 +247,15 @@ func (m *moduleImporter) fill(text string) string {
 				m.err = fmt.Errorf("line %d: undeclared module argument", m.line)
 			}
 			return token
+		}
+		if jsonValue {
+			// Stash encodes the argument, not the entire surrounding template.
+			encoded, err := json.Marshal(m.stashArgs[key])
+			if err != nil {
+				m.err = fmt.Errorf("line %d: invalid Stash argument", m.line)
+				return ""
+			}
+			value = string(encoded)
 		}
 		m.size += len(value)
 		if m.size > 4<<20 {

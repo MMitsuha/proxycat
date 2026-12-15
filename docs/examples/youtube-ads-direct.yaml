@@ -1,21 +1,28 @@
-# YouTube 去广告示例配置（Quantumult X 重写配置的 ProxyCat 移植版）
+# YouTube 去广告 · ProxyCat MITM 重写（DIRECT 直连版）
 #
-# 原始规则：ddgksf2013/Rewrite · AdBlock/YoutubeAds.conf
+# 原配置：ddgksf2013/Rewrite · AdBlock/YoutubeAds.conf（2025-03-09）
 #   作者：@DivineEngine、@app2smile、@Maasea、@VirgilClyne
-# 与 QX 版本的区别：
-#   - mitm.domain 使用内联规则集筛选主机。redirector*.googlevideo.com 保留直通 TLS。
-#   - script-response-body 换成 response-js-binary + 内联脚本，脚本取自
-#     docs/examples/youtube-response.yaml（Maasea/sgmodule 的 ProxyCat 原生适配）。
-#   - QX 要在 [general] 加 udp_drop_list=443；这里用一条 AND 规则丢掉
-#     YouTube 域的 QUIC，让客户端回落到可被 MITM 的 TCP。
 #
-# 使用前：设置 → MITM 证书 → 安装证书，并在系统设置里完全信任；本文件可整份
-# 导入。合并到现有配置时，复制 rule-providers 下的 youtube-mitm-hosts 和 rules
-# 中的 AND 规则，再合并 MITM 规则与端口。若已有域名过滤列表，加入
-# rule-set:youtube-mitm-hosts。空列表匹配所有域名；其他匹配 redirector 的
-# 域名项也会使它进入 MITM。
+# 与 Quantumult X 原配置的对应关系：
+#   - hostname → mitm.domain。QX 用 "-redirector*.googlevideo.com" 排除主机，
+#     本示例用内联规则集里的 DOMAIN-REGEX 表达同样的排除，
+#     redirector 主机保持 TLS 直通、不解密。
+#   - url 302 $1$2$3 → action: '302'，new 里同样用 $1/$2/$3 引用捕获组。
+#   - url reject-200 → action: reject-200（空的 200 响应）。
+#   - url script-response-body <远程地址> → response-js-binary + 内联脚本。
+#     youtubei 返回 protobuf，ProxyCat 的二进制脚本拿到 bodyBytes（Uint8Array），
+#     不是 QX 的 $response.body 字符串；脚本地址不会被下载，脚本必须内联。
+#   - QX [general] 里的 udp_drop_list=443 → rules 首条的 AND 规则：丢弃命中主机的
+#     UDP 443（QUIC），让客户端回落到可被 MITM 的 TCP。
+#
+# 出站策略默认全部直连。要让 YouTube 改走代理，先在 proxy-groups 中配置代理组，
+# 再把 rules 中对应 YouTube 域名规则末尾的 DIRECT 换成组名。末尾的 MATCH 只处理
+# 前面各条规则都未命中的连接。
+#
+# 使用前：设置 → MITM 证书 → 安装证书，并在系统设置里完全信任。本文件可整份导入，
+# 也可只把 mitm、rule-providers 与 rules 里的 AND 规则并入现有配置。
 mode: rule
-# ProxyCat 使用「日志」页所选的级别（默认 warning）覆盖此项。
+# ProxyCat 以「日志」页选择的级别覆盖这一项。
 log-level: info
 ipv6: true
 allow-lan: false
@@ -32,7 +39,7 @@ tun:
 
 dns:
   enable: true
-  # VPN 扩展启动时会强制改写为 redir-host，这里保持与 sample-profile.yaml 一致。
+  # VPN 扩展启动时会改写为 redir-host，这里保持与内置示例一致。
   enhanced-mode: fake-ip
   fake-ip-range: 198.18.0.1/16
   default-nameserver:
@@ -47,6 +54,7 @@ rule-providers:
     type: inline
     behavior: classical
     payload:
+      # QX 的 *.googlevideo.com 去掉 -redirector*.googlevideo.com。
       - 'DOMAIN-REGEX,^(?!redirector)[\w-]+\.googlevideo\.com$'
       - DOMAIN,www.youtube.com
       - DOMAIN,s.youtube.com
@@ -58,6 +66,7 @@ mitm:
     - rule-set:youtube-mitm-hosts
   ports: [443]
   encrypted-sni-policy: skip
+  # 顺序：视频广告请求 → 通用广告请求 → youtubei 响应改写（与 QX 配置一致）。
   rules:
     - url: '(^https?:\/\/(?!(?i:redirector))[\w-]+\.googlevideo\.com\/(?!dclk_video_ads).+?)&ctier=L(&.+?),ctier,(.+)'
       action: '302'
@@ -85,7 +94,7 @@ mitm:
     - url: '^https?:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/(browse|next|player|search|reel\/reel_watch_sequence|guide|account\/get_setting|get_watch)(?:\?|$)'
       action: response-js-binary
       author: Maasea (upstream), ProxyCat native adaptation
-      description: 改写 youtubei protobuf 响应
+      description: 改写 youtubei protobuf 响应（去广告、PiP、后台播放）
       script: |
         // Derived from Maasea/sgmodule, Apache-2.0, upstream build 2026/7/19.
         // https://github.com/Maasea/sgmodule/blob/65075cdb388fc5e3094afd7e7314c67b243f3525/Script/Youtube/youtube.response.js
@@ -128,14 +137,16 @@ mitm:
         return ii;
         })();
 
-proxy-groups:
-  - name: Proxy
-    type: select
-    proxies:
-      - DIRECT
-
 rules:
-  # 让需改写的主机回落到 TCP。
+  # QUIC 走 UDP，MITM 看不到；丢掉这些主机的 UDP 443，逼客户端回落到 TCP。
   - AND,((NETWORK,udp),(DST-PORT,443),(RULE-SET,youtube-mitm-hosts)),REJECT
+  # YouTube 出站规则。需要代理时，将以下域名规则的 DIRECT 改为代理组名。
+  - DOMAIN-SUFFIX,googlevideo.com,DIRECT
+  - DOMAIN-SUFFIX,youtube.com,DIRECT
+  - DOMAIN-SUFFIX,youtu.be,DIRECT
+  - DOMAIN-SUFFIX,ytimg.com,DIRECT
+  - DOMAIN-SUFFIX,ggpht.com,DIRECT
+  - DOMAIN-SUFFIX,googleusercontent.com,DIRECT
+  - DOMAIN,youtubei.googleapis.com,DIRECT
   - DOMAIN-SUFFIX,local,DIRECT
-  - MATCH,Proxy
+  - MATCH,DIRECT

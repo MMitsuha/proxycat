@@ -4,6 +4,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strings"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -42,6 +44,7 @@ func (m *moduleImporter) stash(source string) {
 					var spec struct {
 						Type, Title, Default string
 						Values               []string
+						Options              []struct{ Value *string }
 					}
 					if def.Decode(&spec) != nil {
 						m.warn("invalid Stash argument")
@@ -57,6 +60,11 @@ func (m *moduleImporter) stash(source string) {
 					case "input", "text", "string":
 						p.Kind = "text"
 					case "select":
+						for _, option := range spec.Options {
+							if option.Value != nil && !slices.Contains(spec.Values, *option.Value) {
+								spec.Values = append(spec.Values, *option.Value)
+							}
+						}
 						if len(spec.Values) == 0 {
 							m.warn("empty Stash argument choices")
 							continue
@@ -85,17 +93,19 @@ func (m *moduleImporter) stash(source string) {
 		}
 	}
 	var argument string
-	if version := root["arguments-version"].value; version != nil && version.Value == "1" && len(m.out.Parameters) > 0 {
-		values := map[string]any{}
+	if len(m.out.Parameters) > 0 {
+		m.stashArgs = make(map[string]any, len(m.out.Parameters))
 		for _, p := range m.out.Parameters {
 			if p.Kind == "toggle" {
-				values[p.Key] = m.values[p.Key] == "true"
+				m.stashArgs[p.Key] = m.values[p.Key] == "true"
 			} else {
-				values[p.Key] = m.values[p.Key]
+				m.stashArgs[p.Key] = m.values[p.Key]
 			}
 		}
-		b, _ := json.Marshal(values)
-		argument = string(b)
+		if version := root["arguments-version"].value; version != nil && version.Value == "1" {
+			b, _ := json.Marshal(m.stashArgs)
+			argument = string(b)
+		}
 	}
 	for _, section := range []string{"rules", "hosts"} {
 		value := root[section].value
@@ -153,7 +163,9 @@ func (m *moduleImporter) stash(source string) {
 				switch key.Value {
 				case "mitm", "force-http-engine":
 					m.hosts(m.fill(node.Value), key.Value == "force-http-engine")
-				case "url-rewrite", "rewrite", "body-rewrite", "header-rewrite":
+				case "header-rewrite":
+					m.stashHeader(m.fill(node.Value))
+				case "url-rewrite", "rewrite", "body-rewrite":
 					m.rewriteLine(m.fill(node.Value), key.Value == "body-rewrite")
 				case "script":
 					var opts map[string]string
@@ -211,4 +223,24 @@ func (m *moduleImporter) stash(source string) {
 			}
 		}
 	}
+}
+
+// In Stash, response-del and request-replace denote header operations only
+// under http.header-rewrite. Other sections may use similar body verbs.
+func (m *moduleImporter) stashHeader(line string) {
+	parts := moduleTokens(line, ' ')
+	if len(parts) >= 3 {
+		phase, op, _ := strings.Cut(strings.ToLower(parts[1]), "-")
+		if phase == "request" || phase == "response" {
+			switch op {
+			case "del", "delete", "add", "set", "replace", "replace-regex":
+				for i := 2; i < len(parts); i++ {
+					parts[i] = unquoteModule(parts[i])
+				}
+				m.headerOperations(unquoteModule(parts[0]), phase, op, parts[2:])
+				return
+			}
+		}
+	}
+	m.rewriteLine(line, false)
 }
