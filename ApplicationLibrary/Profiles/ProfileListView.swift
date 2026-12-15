@@ -25,6 +25,26 @@ public struct ProfileListView: View {
 
     public var body: some View {
         List {
+            if !isSelecting {
+                Section {
+                    NavigationLink {
+                        ModuleListView()
+                    } label: {
+                        HStack(spacing: 12) {
+                            ProxyCatIconTile(systemImage: "puzzlepiece.extension", tint: .teal)
+                            Text("Modules")
+                            Spacer()
+                            let modules = ModuleStore.shared.modules
+                            if !modules.isEmpty {
+                                Text(verbatim: "\(modules.filter(\.enabled).count) / \(modules.count)")
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("profiles.modules")
+                }
+            }
             if showProfileTips, let currentTip {
                 Section {
                     ProfileTipRow(tip: currentTip)

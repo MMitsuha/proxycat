@@ -17,8 +17,15 @@ public struct MainView: View {
 
     public var body: some View {
         @Bindable var bindableEnvironment = environment
+        @Bindable var inbox = ScriptNotificationInbox.shared
+        let pendingTap = isBootstrapped && environment.commandClient.isConnected ? inbox.pending.first : nil
         return content
             .modifier(ProxyCatEnvironment(environment: environment))
+            .sheet(item: $inbox.detail) { ScriptNotificationView(tap: $0) }
+            .task(id: pendingTap) {
+                guard let pendingTap, inbox.take(pendingTap) else { return }
+                try? await environment.commandClient.handleNotificationTap(pendingTap)
+            }
             .task {
                 environment.commandClient.setAppActive(scenePhase == .active)
                 #if os(macOS)
@@ -36,6 +43,10 @@ public struct MainView: View {
             .task(id: shouldAutomaticallyUpdateProfiles) {
                 guard shouldAutomaticallyUpdateProfiles else { return }
                 await ProfileStore.shared.runAutomaticUpdates()
+            }
+            .task(id: isBootstrapped && scenePhase == .active) {
+                guard isBootstrapped, scenePhase == .active else { return }
+                await ModuleStore.shared.refreshDueRemoteModules()
             }
             #if os(iOS)
             .onChange(of: environment.webConfig.state) { _, state in

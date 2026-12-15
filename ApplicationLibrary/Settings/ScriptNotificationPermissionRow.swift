@@ -42,7 +42,7 @@ struct ScriptNotificationPermissionRow: View {
         defer { requesting = false }
         requestError = nil
         do {
-            _ = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert])
+            _ = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
         } catch {
             requestError = error.localizedDescription
         }

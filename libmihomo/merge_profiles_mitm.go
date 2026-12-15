@@ -12,10 +12,12 @@ import (
 )
 
 type mitmScope struct {
-	Enable bool                     `yaml:"enable"`
-	Domain []string                 `yaml:"domain"`
-	Ports  []uint16                 `yaml:"ports"`
-	Policy C.MitmEncryptedSNIPolicy `yaml:"encrypted-sni-policy"`
+	Enable           bool                     `yaml:"enable"`
+	Domain           []string                 `yaml:"domain"`
+	ExcludeDomain    []string                 `yaml:"exclude-domain"`
+	AutoQUICFallback bool                     `yaml:"auto-quic-fallback"`
+	Ports            []uint16                 `yaml:"ports"`
+	Policy           C.MitmEncryptedSNIPolicy `yaml:"encrypted-sni-policy"`
 }
 
 type mitmPortScope struct {
@@ -29,6 +31,7 @@ func mergedMitmScope(roots []*yaml.Node) (mitmScope, error) {
 	byPort := map[uint16]*mitmPortScope{}
 	domains := map[string]bool{}
 	allDomains := false
+	var quicWithDomains bool
 	var fallback mitmScope
 	scopes := make([]mitmScope, len(roots))
 	disabledBlocks := make([]*yaml.Node, len(roots))
@@ -58,12 +61,30 @@ func mergedMitmScope(roots []*yaml.Node) (mitmScope, error) {
 		if len(scope.Ports) == 0 {
 			continue
 		}
+		if !combined.Enable {
+			combined.ExcludeDomain = scope.ExcludeDomain
+			combined.AutoQUICFallback = scope.AutoQUICFallback
+		} else if !slices.Equal(combined.ExcludeDomain, scope.ExcludeDomain) {
+			return mitmScope{}, errors.New("the selected profiles' MITM interception scopes have different exclude-domain lists")
+		}
+		if slices.Contains(scope.Ports, uint16(443)) {
+			// A port-only block never triggers fallback. Combining it with
+			// a narrower opt-in would silently remove the latter's scope.
+			if byPort[443] != nil && (combined.AutoQUICFallback != scope.AutoQUICFallback ||
+				scope.AutoQUICFallback && quicWithDomains != (len(scope.Domain) != 0)) {
+				return mitmScope{}, errors.New("the selected profiles' MITM interception scopes require different QUIC fallback settings")
+			}
+			combined.AutoQUICFallback = scope.AutoQUICFallback
+			quicWithDomains = len(scope.Domain) != 0
+		}
 		scopes[i] = scope
 		combined.Enable = true
 		policy := scope.Policy
 		if len(scope.Domain) == 0 {
 			allDomains = true
-			policy = C.MitmEncryptedSNIMitm
+			if len(scope.ExcludeDomain) == 0 {
+				policy = C.MitmEncryptedSNIMitm
+			}
 		}
 		for _, selector := range scope.Domain {
 			if !domains[selector] {
@@ -116,8 +137,11 @@ func mergedMitmScope(roots []*yaml.Node) (mitmScope, error) {
 	}
 	if allDomains {
 		combined.Domain = nil
-		combined.Policy = fallback.Policy
-	} else if err := checkMitmScopeProviders(roots, scopes); err != nil {
+		if len(combined.ExcludeDomain) == 0 {
+			combined.Policy = fallback.Policy
+		}
+	}
+	if err := checkMitmScopeProviders(roots, scopes, allDomains); err != nil {
 		return mitmScope{}, err
 	}
 	return combined, nil
@@ -147,9 +171,13 @@ func checkDisabledMitmEntries(block *yaml.Node, index int) error {
 	return nil
 }
 
-func checkMitmScopeProviders(roots []*yaml.Node, scopes []mitmScope) error {
+func checkMitmScopeProviders(roots []*yaml.Node, scopes []mitmScope, allDomains bool) error {
 	for i, scope := range scopes {
-		for _, selector := range scope.Domain {
+		selectors := scope.ExcludeDomain
+		if !allDomains {
+			selectors = slices.Concat(selectors, scope.Domain)
+		}
+		for _, selector := range selectors {
 			kind, names, _ := strings.Cut(selector, ":")
 			if !strings.EqualFold(kind, "rule-set") {
 				continue
@@ -191,6 +219,8 @@ func (m *profileMerger) applyMitmScope(scope mitmScope) error {
 	}{
 		{"enable", scope.Enable, existing.Enable == scope.Enable},
 		{"domain", scope.Domain, slices.Equal(existing.Domain, scope.Domain)},
+		{"exclude-domain", scope.ExcludeDomain, slices.Equal(existing.ExcludeDomain, scope.ExcludeDomain)},
+		{"auto-quic-fallback", scope.AutoQUICFallback, existing.AutoQUICFallback == scope.AutoQUICFallback},
 		{"ports", scope.Ports, slices.Equal(existing.Ports, scope.Ports)},
 		{"encrypted-sni-policy", scope.Policy, existing.Policy == scope.Policy},
 	} {

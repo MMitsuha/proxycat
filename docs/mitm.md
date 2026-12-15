@@ -1,13 +1,50 @@
 # MITM HTTPS Rewriting
 
-ProxyCat supports mihomo's `mitm` configuration block for HTTP and HTTPS rewrite rules. MITM is disabled by default and only runs for the active profile when both conditions are true:
+ProxyCat supports mihomo's `mitm` configuration block for HTTP and HTTPS rewrite rules. Profile MITM is disabled by default. A profile's own rules apply when both conditions are true:
 
 - `mitm.enable` is `true`.
 - The intercepted TCP destination port is listed in `mitm.ports`.
 
 If `mitm.domain` is configured, mihomo also prefilters the connection by TLS SNI or HTTP Host before MITM handling. If `mitm.domain` is empty, matching is port-only.
 
-UDP traffic, inner MITM upstream legs, traffic on unlisted ports, and traffic outside the configured domain filter bypass MITM.
+Inner MITM upstream legs, traffic on unlisted ports and traffic outside a scope's domain filter bypass that scope. UDP is never decrypted. With `auto-quic-fallback: true`, the core rejects UDP 443 for known hosts matching an enabled positive MITM scope on port 443, so clients can retry over TCP. Unknown hosts and names matching `exclude-domain` are not targeted by that scope. Legacy profiles default to no QUIC fallback.
+
+## Independent modules
+
+Open **Profiles → Modules** and add a file, text or HTTPS URL. New modules start disabled. An enabled module applies across profiles without changing the subscription. At startup and reload the tunnel reads the saved module sources, parameters and scripts locally. The first matching rule in each phase wins, starting with the highest module in the list and ending with the enabled profile's rules. Domain, exclusion and port checks stay separate for every scope. Turning on a module does not turn on a disabled profile's rules or jobs.
+
+Try the [demo module](examples/mitm-module.yaml). With the CA trusted, the module enabled and VPN connected, opening `https://example.com/proxycat` returns `Hello (green)` locally. Change the greeting or color in **Module Parameters**, save, then try the same address again. The script job is available under **Modules → Script Jobs**. The JSON and transparent examples require a matching upstream endpoint to have a visible effect.
+
+Native modules keep the profile's `mitm` structure. Top-level `name`, `description` and `parameters` are optional. Parameters use `key`, `title`, `default`, `kind` (text, toggle or choice) and `choices` for a picker. Quote placeholders like `'{{color}}'`. Expansion is in scalar values, not YAML keys. Parameters are literal substitutions, not JavaScript or regular-expression escaping. Use only trusted modules and values.
+
+- HTTPS rules require an explicit domain list; the default port is 443. For imported, exclusively plain HTTP rules without a host declaration, the importer can infer a host and port only from an anchored literal HTTP URL pattern. This scope never handles TLS or QUIC. Jobs alone need no domains. The module switch takes precedence over its YAML enable flag. Modules skip encrypted SNI and use the QUIC preference in their parameters (on by default).
+- **Allowed Network Hosts** in the module controls script networking, including for native modules; an empty list grants no network access. A remote module cannot grant this permission to itself. The profile's own scripts retain their original `network-hosts` behavior.
+- The importer recognizes common Surge, Loon, Quantumult X and Stash rewrite, parameter and script syntax. Review warnings and code before enabling. Map Local and echo-response support cached HTTPS resources and binary bodies. Explicit host ports remain separate, including HTTP and HTTPS lists.
+- **Allow Routing, Host Changes and Proxy Selection** is off by default. Opting in permits bounded domain and IP rules, static hosts, supported HTTPS rule sets, listing groups and selecting proxies. Existing profile Hosts take precedence. Only DIRECT, REJECT and REJECT-DROP route targets are supported. Catch-all rules and arbitrary proxy definitions are not imported.
+- **Allow Network Status and Mode Changes** is a second, independent consent under routing permission. It is off even for existing modules with proxy selection rights. It allows `proxycat.network()`, `proxycat.mode()` and `proxycat.setMode("rule" | "direct" | "global")`, plus compatible Surge, Loon and Quantumult X configuration methods. Network status reports interface class, not SSID or network addresses. A switch to global mode requires a valid selected exit.
+- Download or refresh explicitly, then save. Optional automatic refresh runs when foregrounded after 24 hours, only for enabled modules without routing permission. New resource URLs or changes to the scope key require manual review. Failures retain the previous snapshot. Limits: 2 MiB of source, 64 scripts of 256 KiB each, 64 resource files of 1 MiB each, 8 MiB for the entire catalog including disabled entries. Expanded modules have additional limits.
+
+### Panels, events and nodes
+
+Open [the panel example](examples/module-panel.yaml) as a local module. Static panels are available offline. Script panels run through the connected tunnel, manually or at the configured interval while visible (minimum 60 seconds). Native jobs return JSON text; compatible third-party jobs can call `$done({title, content, icon})`. A Surge `[Panel]` entry binds to a generic script by `script-name`. The script sees `$trigger` as `button` or `auto-interval`. Other generic jobs can run from the proxy node menu with the selected name in `$environment.params.node`.
+
+Module job kinds include manual, cron, panel, generic, network-changed and event. Supported event names include `network-changed`, `engine-started`, `profile-reloaded`, `notification` and `wake`. Network events use actual path changes or recovery, not every path monitor callback. A module cannot register arbitrary OS events.
+
+Common third-party interfaces include `$request`, `$response`, `$done`, `$argument`, `$persistentStore`, `$prefs`, `$httpClient`, `$task.fetch`, `$notification.post` and `$notify`. Scripts in the same installed module share storage; separate modules and standalone profile scripts remain isolated. Authorized scripts can use `proxycat.groups()`, `proxycat.selected(group)`, `proxycat.select(group, name)` and supported family-specific selectors. HTTP requests with an explicit policy must pass both the host and proxy permission checks. A denied named proxy never falls back to direct.
+
+### Browser and module compatibility
+
+- HTML is parsed as an inert document using `new DOMParser().parseFromString(source, "text/html")`. CSS selectors, attributes, class lists, datasets, inline style, fragment edits, tree traversal and serialization are available. The parser does not execute page scripts, request linked resources or render layout. HTML input is limited to 256 KiB, depth 64 and 8192 parsing events.
+- Modules can use `fetch`, `Headers`, `Request`, `Response`, `Blob`, `FormData`, abort signals, timers, text codecs and binary bodies. Cookies are isolated per invocation. Loon DNS queries honor the exact same host permissions and request count as HTTP; only A/AAAA queries via the configured resolver are supported.
+- The importer understands Loon conditional rules and scripts, typed arguments, single-URL capture references, QX `url-and-header` and JSON path operations, plus ordered Surge/Stash body replacements. QX matches a reconstructed request head, not the exact original wire bytes. Unsupported conditional structures are skipped rather than applied without their conditions.
+
+### Rich notifications
+
+Import [the Reading List example](examples/module-notification.yaml), enable it and connect the tunnel. Allow notifications in **Script Jobs**. Run **Reading List: Preview**. Tap the notification, then refresh the module panel. Its content should change from `None` to `News, Books`. No outbound access is needed to run the demo.
+
+`notify(title, body, options)`, `$notification.post(title, subtitle, body, options)` and `$notify` support `open-url`, `clipboard`, `sound`, `media-url` and `media-base64`. PNG, JPEG and GIF attachments are supported. The entire options object is limited to 400 KiB; HTTPS images must be on a permitted host and fit in 1 MiB. Invalid images fall back to text. Opening a link or writing the clipboard requires an explicit action in the app.
+
+Declare a job with `kind: event` and `event: notification` or use Surge `type=event,event-name=notification`. A tap sends the originating module a one-use event through the active tunnel. Read the original notification via `JSON.parse(event.input).notification` in native jobs, or `$event.notification` in compatible scripts. The image bytes are omitted. Only the latest 64 receipts are retained for up to 24 hours; stopping the tunnel clears them.
 
 ## Editing a profile on iOS
 
@@ -94,8 +131,12 @@ Request-side actions:
 - `reject-img`: return a 1x1 PNG.
 - `reject-dict`: return `{}` with JSON content type.
 - `reject-array`: return `[]` with JSON content type.
+- `reject-tinygif`, `reject-no-drop`, `reject-drop`: tiny GIF, explicit rejection, or termination without an HTTP reply.
 - `302`: return a `302` redirect to `new`.
 - `307`: return a `307` redirect to `new`.
+- `local-response`: reply directly with the text in `new`, optional `status` (default 200) and optional `headers` mapping. A request script can instead return `proxycat.respond({status: 200, headers: {"Content-Type": "text/plain"}, body: "ok"})` without forwarding the request.
+- `transparent`: send to a fixed HTTP(S) destination in `new` without a redirect. Path and query can use capture references. No HTTPS downgrade. Cross-origin changes are restricted to bodyless GET/HEAD and do not forward credentials.
+- `request-json`: transform a JSON request using a restricted jq expression in `new`, for example `del(.debug)`.
 - `request-header`: rewrite request headers with `old` and `new`.
 - `request-body`: rewrite request body with `old` and `new`.
 - `request-js`: pass a text request to an inline JavaScript function before forwarding.
@@ -105,12 +146,17 @@ Response-side actions:
 
 - `response-header`: rewrite response headers with `old` and `new`.
 - `response-body`: rewrite response body with `old` and `new`.
+- `response-json`: transform JSON using a restricted jq expression such as `del(.debug) | .preview = true`. The expression must yield one result. This is not an unrestricted jq runtime.
 - `response-js`: pass the upstream response with a text body to an inline JavaScript function before replying.
 - `response-js-binary`: pass a protobuf or octet-stream response to an inline function with a `Uint8Array` body.
 
 For `302` and `307`, `new` may reference URL capture groups as `$1`, `$2`, and so on. For header and body rewrites, `old` is the regular expression to replace and `new` may also reference capture groups. Omitting `old` replaces each header line or the entire body.
 
-Body rewrites apply to text, JSON, XML, Atom, XHTML, and form-encoded content. Requests need a known `Content-Length` and an uncompressed body. Responses can also be chunked or omit `Content-Length`. A changed gzip response is sent uncompressed with its new length.
+Rules can add `method`, `response-status`, `request-headers` and `response-headers` conditions (header values are regular expressions). Header actions can specify `header` and `operation` (add, delete, replace, replace-regex, set). Only header rules can opt into `continue: true` to apply additional matching rules. Legacy actions still stop on their first match.
+
+JSON actions support gojq expressions including functions, variables, interpolation, destructuring, `reduce`, `foreach`, `try/catch`, regex, grouping, dynamic paths and consumed generators. The program must produce one JSON document. The 8 KiB expression, 250 ms runtime, instruction, intermediate expansion and 1 MiB output budgets protect the tunnel. Failure or multiple results preserve the original body. System I/O, module loading, environment access and unbounded execution are not supported.
+
+Body rewrites apply to text, JSON, XML, Atom, XHTML, and form-encoded content. Requests need a known `Content-Length`. Responses can also be chunked or omit `Content-Length`. Supported single encodings include gzip, x-gzip, Brotli and deflate (raw or zlib). Changed bodies are sent uncompressed with their new length. Stacked or unsupported encodings pass through.
 
 The rewrite buffer accepts up to 1 MiB of wire data and 1 MiB of decoded data per body. Larger bodies, event streams, partial responses, and bodies with unsupported encodings pass through unchanged.
 
@@ -142,7 +188,7 @@ This is a working rule that forwards the message as received. To make a change, 
 | `bodyBytes` | Exact decoded bytes as a `Uint8Array`. Edit in place or assign a new array or subarray. | Same byte view, including on text rules. |
 | `request` | Absent. | Snapshot of the forwarded request’s `url`, `method` and `headers`. For example, `response.request.headers["User-Agent"]?.[0]` reads the client identifier. |
 
-Return the complete message or pass it to `done(message)` once. For asynchronous work, complete the call from the HTTP callback. Both body fields start from the same input. Change one view, or make both edits represent exactly the same bytes. Conflicting edits discard the entire rewrite. Each call starts in a fresh JavaScript environment. Use built-ins such as `JSON.parse`, `JSON.stringify` and string methods. Globals do not carry over between requests or phases, and the environment provides neither `fetch` nor Node’s `require`.
+Return the complete message or pass it to `done(message)` once. For asynchronous work, call `done` from a callback or promise continuation instead of returning a promise. Both body fields start from the same input. Change one view, or make both edits represent exactly the same bytes. Conflicting edits discard the entire rewrite. Each call starts in a fresh JavaScript environment. Globals do not carry over between requests or phases. Network-enabled profile scripts and modules have `fetch`; Node’s `require` is unavailable.
 
 Header keys arrive in canonical spelling, such as `Content-Type`. Set a single value with `message.headers["X-Preview"] = ["dark"]`, remove an ordinary header with `delete message.headers["X-Preview"]`, or read its first value with `(message.headers["X-Preview"] || [])[0]`. Keep repeated fields as arrays. Returning two keys that differ only in case invalidates the result. Leave transport headers such as `Host`, `Connection`, `Content-Encoding` and `Content-Length` as received. The engine updates framing when the body changes.
 
@@ -178,7 +224,7 @@ mitm:
         }
 ```
 
-In **Settings → Script Jobs**, select the task, optionally enter a label, and run it to see its result. Enable system notifications on the same screen to receive alerts. The five cron fields represent minute, hour, day of month, month and day of week in device local time. Omit `cron` for a manual-only task. The active tunnel runs the schedule. A new connection starts from the next scheduled time. Set `enabled: false` to disable the job.
+In **Settings → Script Jobs**, select the task, optionally enter a label, and run it to see its result. Enable system notifications on the same screen to receive alerts. The five cron fields represent minute, hour, day of month, month and day of week in device local time. Six fields add leading seconds; seven also add a year. The scheduler accepts `TZ=` or `CRON_TZ=`, aliases such as `@daily` and `@every 30m`, and calendar expressions such as `L`, `LW`, `15W` and `MON#2`. For example, `CRON_TZ=Asia/Shanghai 0 9 * * MON-FRI` runs on weekdays at 09:00 Shanghai time. Minimum interval: ten seconds. Omit `cron` for manual jobs. Schedules run while the tunnel is active. A new connection starts from the next scheduled time. Set `enabled: false` to disable the job.
 
 `run(event, done)` receives `event.trigger` (`"manual"` or `"cron"`) and `event.input` (a string, empty for scheduled runs). Return text directly or call `done(text)`. Input and output are each limited to 64 KiB. A job name identifies one task in the current profile. The same task runs at most once concurrently.
 
@@ -261,7 +307,7 @@ curl --http1.1 -i https://probe.example.test/preview/settings
 2. The response rule matches the **forwarded** URL ending in `/settings`. The client should receive status 200 and `{"theme":"dark","language":"zh"}`. A direct request to `/settings` also matches this response rule.
 3. To check the guard, have the origin return a 404. The script returns that response as received. If a 200 response advertises JSON but contains malformed JSON, `JSON.parse` throws and the client receives the original response.
 
-Each phase takes its first matching rule in profile order. Returning early, skipping an ineligible message or rejecting a script result ends processing for that phase. Put specific URL patterns before broader ones, and combine edits that need to run together in one function. The example patterns end in `$`, so a query string or trailing slash changes the match.
+Each phase stops on its first matching terminal rule. Returning early, skipping an ineligible message or rejecting a script result ends processing for that phase. Put specific URL patterns before broader ones, and combine script edits that need to run together in one function. The example patterns end in `$`, so a query string or trailing slash changes the match.
 
 ### Example 2 · Simulate a temporary service failure
 
@@ -290,8 +336,8 @@ The client should see status `503`, `Retry-After: 5`, `Content-Type: application
 ### Body eligibility and execution limits
 
 - An empty body can still run a script and change headers. Each binary action requires a recognized binary media type even for an empty body. For a message with a body, the engine checks eligibility **before** calling the function, even if the script only changes headers.
-- Text-mode scripts support UTF-8 text, JSON, XML, Atom, XHTML and form-encoded data. A request body needs a known positive length and identity encoding (or no content encoding). A response body may have unknown length or use gzip. When the script changes gzip-decoded text, the engine sends the replacement uncompressed with its new byte length. Header-only changes preserve the encoded body.
-- Each binary action accepts protobuf media types (`application/x-protobuf`, `application/protobuf`, `application/vnd.google.protobuf` and application subtypes ending in `+protobuf`) and `application/octet-stream`. It supports identity and gzip encoding. Unchanged bytes retain their original wire encoding. Changed bytes are sent uncompressed with the new length. Wire data, decoded data and the returned body each have a 1 MiB limit. Event streams, partial responses (206 or `Content-Range`) and unsupported encodings skip the script. A returned body change on a message with trailers is rejected.
+- Text-mode scripts support UTF-8 text, JSON, XML, Atom, XHTML and form-encoded data. A request body needs a known positive length. A response body may have unknown length. Text and binary scripts use the single encodings listed under Actions. Header-only changes preserve the encoded body.
+- Each binary action accepts protobuf media types (`application/x-protobuf`, `application/protobuf`, `application/vnd.google.protobuf` and application subtypes ending in `+protobuf`) and `application/octet-stream`. Unchanged bytes retain their original wire encoding. Changed bytes are sent uncompressed with the new length. Wire data, decoded data and the returned body each have a 1 MiB limit. Event streams, partial responses (206 or `Content-Range`) and unsupported encodings skip the script. A returned body change on a message with trailers is rejected.
 - Each script can contain up to 256 KiB of UTF-8 source. Each invocation has a 16 MiB heap and a wall-clock deadline of 250 ms, extended to 5 s for a script with declared network hosts. Waiting to open script storage or acquire its transaction lock counts toward the deadline. When the deadline expires, the HTTP message passes through. A storage write that has already started committing can finish in the background. Rewrite rules and script jobs share three execution slots. A message that cannot obtain a slot within 250 ms passes through.
 - An exception, timeout or invalid result discards all edits to that message, including earlier assignments in the same call. A successful request rewrite has already reached the origin by the time the response script runs.
 
@@ -316,6 +362,6 @@ If there is no script event even at Debug level, check the active profile, domai
 
 For ProxyCat profiles, keep `tun.enable: true`; the Network Extension still owns the TUN file descriptor and route setup. Do not add `tun.file-descriptor` manually.
 
-MITM only changes traffic that matches the `mitm` block. Normal routing, proxy selection, rules, and the native Proxies / Connections views continue to use the rest of the active mihomo profile.
+MITM only changes traffic that matches an enabled profile or module scope. Normal routing, proxy selection, rules, and the native Proxies / Connections views continue to use the rest of the active mihomo profile.
 
 On iOS and macOS, the VPN extension sets `dns.enhanced-mode` to `redir-host` each time it starts or reloads the active profile. This overrides `fake-ip` in the YAML whether MITM is enabled or disabled.

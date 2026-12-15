@@ -1,0 +1,41 @@
+name: ProxyCat Demo
+description: Local response, JSON rewrite, transparent URL change and manual job.
+parameters:
+  - key: greeting
+    title: Greeting
+    kind: text
+    default: Hello
+  - key: color
+    title: Color
+    kind: choice
+    choices: [green, orange, blue]
+    default: green
+  - key: showReply
+    title: Local response
+    kind: toggle
+    default: true
+mitm:
+  enable: true
+  domain: [example.com]
+  ports: [443]
+  rules:
+    - url: '^https://example[.]com/proxycat$'
+      enabled: '{{showReply}}'
+      action: local-response
+      status: 200
+      headers:
+        Content-Type: text/plain; charset=utf-8
+        Cache-Control: no-store
+      new: '{{greeting}} ({{color}})'
+    - url: '^https://example[.]com/preview[.]json$'
+      action: response-json
+      new: 'del(.debug) | .preview = true'
+    - url: '^https://example[.]com/old/(.*)'
+      action: transparent
+      new: 'https://example.com/new/$1'
+  jobs:
+    - name: Echo
+      script: |
+        function run(event) {
+          return event.input || "ProxyCat"
+        }

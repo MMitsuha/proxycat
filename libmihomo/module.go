@@ -1,0 +1,381 @@
+package libmihomo
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/metacubex/mihomo/config"
+	C "github.com/metacubex/mihomo/constant"
+	"github.com/metacubex/mihomo/rewrite"
+	"go.yaml.in/yaml/v3"
+)
+
+const maxModuleCatalog = 8 << 20
+
+type moduleInput struct {
+	ID           string            `json:"id"`
+	Enabled      bool              `json:"enabled"`
+	Source       string            `json:"source"`
+	URL          string            `json:"url"`
+	Values       map[string]string `json:"values"`
+	Scripts      map[string]string `json:"scripts"`
+	Files        map[string][]byte `json:"files"`
+	AllowPolicy  bool              `json:"allowPolicy"`
+	AllowControl bool              `json:"allowControl"`
+	NetworkHosts []string          `json:"networkHosts"`
+	AutoQUIC     bool              `json:"autoQUIC"`
+}
+
+type moduleParameter struct {
+	Key     string   `json:"key" yaml:"key"`
+	Title   string   `json:"title" yaml:"title"`
+	Default string   `json:"default" yaml:"default"`
+	Kind    string   `json:"kind" yaml:"kind"`
+	Choices []string `json:"choices" yaml:"choices"`
+}
+
+type moduleOutput struct {
+	ExtraScopes []modulePortScope `json:"-"`
+	Routes      moduleRoutes      `json:"-"`
+	ScopeKey    string            `json:"scopeKey"`
+	Panels      []modulePanel     `json:"panels"`
+	FileURLs    []string          `json:"fileURLs"`
+	Name        string            `json:"name"`
+	Format      string            `json:"format"`
+	Description string            `json:"description"`
+	YAML        string            `json:"yaml,omitempty"`
+	Parameters  []moduleParameter `json:"parameters"`
+	Warnings    []string          `json:"warnings"`
+	ScriptURLs  []string          `json:"scriptURLs"`
+	Error       string            `json:"error"`
+}
+
+// CompileModule is an offline preview. The extension recompiles the same
+// source and cached resources, never trusting a serialized executable plan.
+func CompileModule(inputJSON string) string {
+	var input moduleInput
+	var output moduleOutput
+	if len(inputJSON) > maxModuleCatalog || json.Unmarshal([]byte(inputJSON), &input) != nil {
+		output.Error = "Invalid module record"
+	} else {
+		result, modules, err := compileModule(input)
+		output = result
+		if err == nil {
+			err = new(config.Config).ApplyMitmModules(modules)
+			output.ScopeKey = moduleScopeKey(modules, input, output)
+		}
+		if err != nil {
+			output.Error = err.Error()
+		}
+	}
+	if output.Parameters == nil {
+		output.Parameters = []moduleParameter{}
+	}
+	if output.Warnings == nil {
+		output.Warnings = []string{}
+	}
+	if output.ScriptURLs == nil {
+		output.ScriptURLs = []string{}
+	}
+	if output.FileURLs == nil {
+		output.FileURLs = []string{}
+	}
+	if output.Panels == nil {
+		output.Panels = []modulePanel{}
+	}
+	for i := range output.Parameters {
+		if output.Parameters[i].Choices == nil {
+			output.Parameters[i].Choices = []string{}
+		}
+	}
+	data, _ := json.Marshal(output)
+	return string(data)
+}
+
+func loadModuleCatalog(path string, raw *config.RawConfig) ([]config.RawMitm, error) {
+	if path == "" {
+		return nil, nil
+	}
+	file, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("open modules: %w", err)
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, maxModuleCatalog+1))
+	if err != nil {
+		return nil, fmt.Errorf("read modules: %w", err)
+	}
+	var records []moduleInput
+	if len(data) > maxModuleCatalog || json.Unmarshal(data, &records) != nil || records == nil {
+		return nil, errors.New("invalid module catalog")
+	}
+	var modules []config.RawMitm
+	var routes moduleRoutes
+	for i, record := range records {
+		if !record.Enabled {
+			continue
+		}
+		result, scopes, err := compileModule(record)
+		if err != nil {
+			return nil, fmt.Errorf("module %d: %w", i+1, err)
+		}
+		for _, url := range result.ScriptURLs {
+			if record.Scripts[url] == "" {
+				return nil, fmt.Errorf("module %d: missing script", i+1)
+			}
+		}
+		for _, url := range result.FileURLs {
+			if _, ok := record.Files[url]; !ok {
+				return nil, fmt.Errorf("module %d: missing resource", i+1)
+			}
+		}
+		if err := routes.append(result.Routes); err != nil {
+			return nil, fmt.Errorf("module %d: %w", i+1, err)
+		}
+		modules = append(modules, scopes...)
+	}
+	routes.apply(raw)
+	return modules, nil
+}
+
+type nativeModule struct {
+	Panels      []modulePanel     `yaml:"panels"`
+	Name        string            `yaml:"name"`
+	Description string            `yaml:"description"`
+	Parameters  []moduleParameter `yaml:"parameters"`
+	Mitm        yaml.Node         `yaml:"mitm"`
+}
+
+func compileModule(input moduleInput) (moduleOutput, []config.RawMitm, error) {
+	var out moduleOutput
+	if len(input.Source) > 2<<20 || strings.TrimSpace(input.Source) == "" {
+		return out, nil, errors.New("invalid module source size")
+	}
+	if err := rewrite.ValidateScriptNetworkHosts(input.NetworkHosts); err != nil {
+		return out, nil, err
+	}
+	var native nativeModule
+	var blocks struct {
+		Mitm *config.RawMitm `yaml:"mitm"`
+		HTTP *config.RawMitm `yaml:"mitm-http"`
+	}
+	if err := yaml.Unmarshal([]byte(input.Source), &native); err == nil && (native.Mitm.Kind != 0 || len(native.Panels) > 0) {
+		out = moduleOutput{Name: native.Name, Description: native.Description, Format: "ProxyCat", Parameters: native.Parameters, Panels: native.Panels}
+		if err := expandModuleParameters(&native.Mitm, out.Parameters, input.Values); err != nil {
+			return out, nil, err
+		}
+		if native.Mitm.Kind != 0 {
+			blocks.Mitm = &config.RawMitm{}
+			if err := native.Mitm.Decode(blocks.Mitm); err != nil {
+				return out, nil, err
+			}
+		}
+	} else {
+		var err error
+		out, err = parseExternalModule(input)
+		if err != nil {
+			return out, nil, err
+		}
+		if len(out.YAML) > maxModuleCatalog {
+			return out, nil, errors.New("module expands beyond size limit")
+		}
+		if err := yaml.Unmarshal([]byte(out.YAML), &blocks); err != nil {
+			return out, nil, err
+		}
+	}
+	var scopes []config.RawMitm
+	if err := linkModulePanels(&out, blocks.Mitm, input.Scripts); err != nil {
+		return out, nil, err
+	}
+	for _, m := range []*config.RawMitm{blocks.Mitm, blocks.HTTP} {
+		if m == nil {
+			continue
+		}
+		if len(m.Rules) == 0 && len(m.Jobs) == 0 {
+			return out, nil, errors.New("module has no rules or jobs")
+		}
+		if len(m.Rules) > 4096 || len(m.Jobs) > 128 || len(m.Ports) > 256 || len(out.Name) > 1024 {
+			return out, nil, errors.New("module exceeds the rule, job, port or name limit")
+		}
+		// The catalog switch controls all scopes. A module may never opt an
+		// unknown ECH host into interception or grant its own scripts access.
+		m.Enable = true
+		m.HTTPOnly = m == blocks.HTTP
+		if input.AllowPolicy {
+			m.PolicyModule = input.ID
+			m.AllowControl = input.AllowControl
+		}
+		m.EncryptedSNIPolicy = C.MitmEncryptedSNISkip
+		m.AutoQUICFallback = input.AutoQUIC
+		if len(m.Rules) != 0 {
+			if len(m.Ports) == 0 {
+				m.Ports = []uint16{443}
+			}
+			if len(m.Domain) == 0 || slices.Contains(m.Ports, 0) {
+				return out, nil, errors.New("invalid MITM scope: expected domains and nonzero ports")
+			}
+		}
+		for i := range m.Rules {
+			r := &m.Rules[i]
+			r.ModuleID = input.ID
+			if strings.TrimSpace(r.Url) == "" {
+				return out, nil, fmt.Errorf("mitm.rules[%d].url: required", i)
+			}
+			if r.Script != "" {
+				r.NetworkHosts = input.NetworkHosts
+			}
+		}
+		for i := range m.Jobs {
+			m.Jobs[i].NetworkHosts = input.NetworkHosts
+			m.Jobs[i].ModuleID = input.ID
+			m.Jobs[i].RawName = strings.TrimSpace(m.Jobs[i].Name)
+			if out.Name != "" && strings.TrimSpace(m.Jobs[i].Name) != "" {
+				m.Jobs[i].Name = out.Name + ": " + m.Jobs[i].Name
+			}
+		}
+		for _, group := range out.ExtraScopes {
+			if group.Plain != (m == blocks.HTTP) {
+				continue
+			}
+			if len(group.Domains) == 0 {
+				if slices.Contains(m.Ports, group.Port) {
+					m.ExcludeDomain = append(m.ExcludeDomain, group.Exclude...)
+				}
+				continue
+			}
+			m.AdditionalScopes = append(m.AdditionalScopes, config.MitmPortScope{Port: group.Port, Domains: group.Domains, Exclude: group.Exclude})
+		}
+		scopes = append(scopes, *m)
+	}
+	if len(scopes) == 0 && len(out.ScriptURLs)+len(out.FileURLs)+len(out.Panels) == 0 && !out.Routes.hasPolicy() {
+		return out, nil, errors.New("module has no supported actions")
+	}
+	return out, scopes, nil
+}
+
+// Automatic refresh may update content, but not expand scope or introduce
+// another trigger. Only hash what affects authorization, never script source.
+func moduleScopeKey(scopes []config.RawMitm, input moduleInput, output moduleOutput) string {
+	h := sha256.New()
+	enc := json.NewEncoder(h)
+	_ = enc.Encode([]any{input.NetworkHosts, input.AllowPolicy, input.AllowControl, input.AutoQUIC})
+	_ = enc.Encode([]any{output.Routes.rules, output.Routes.hosts})
+	for _, p := range output.Panels {
+		_ = enc.Encode([]any{p.Job, p.Interval})
+	}
+	for _, s := range scopes {
+		_ = enc.Encode([]any{s.Domain, s.ExcludeDomain, s.Ports, s.AdditionalScopes, s.HTTPOnly})
+		for _, j := range s.Jobs {
+			_ = enc.Encode([]any{j.Kind, j.Event, j.Cron, j.Enabled})
+		}
+	}
+	return fmt.Sprintf("%x", h.Sum(nil))
+}
+
+var moduleKey = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,80}$`)
+var moduleToken = regexp.MustCompile(`\{\{[a-zA-Z0-9_.-]{1,80}\}\}`)
+
+// Substitute scalar values after parsing, so punctuation in a parameter
+// cannot add YAML keys or turn a rule into another document.
+func expandModuleParameters(node *yaml.Node, params []moduleParameter, provided map[string]string) error {
+	if len(params) == 0 {
+		return nil
+	}
+	values := make(map[string]string)
+	if len(params) > 128 {
+		return errors.New("too many module parameters")
+	}
+	for i := range params {
+		p := &params[i]
+		if _, exists := values[p.Key]; exists || !moduleKey.MatchString(p.Key) {
+			return fmt.Errorf("invalid or duplicate parameter: %s", p.Key)
+		}
+		if p.Title == "" {
+			p.Title = p.Key
+		}
+		if p.Kind == "" {
+			p.Kind = "text"
+		}
+		if p.Kind == "toggle" && p.Default == "" {
+			p.Default = "false"
+		}
+		if p.Kind == "choice" && p.Default == "" && len(p.Choices) > 0 {
+			p.Default = p.Choices[0]
+		}
+		value, ok := provided[p.Key]
+		if !ok {
+			value = p.Default
+		}
+		if len(value) > 4096 {
+			return fmt.Errorf("parameter %s exceeds 4096 bytes", p.Key)
+		}
+		switch p.Kind {
+		case "choice":
+			if !slices.Contains(p.Choices, value) {
+				return fmt.Errorf("invalid choice for %s", p.Key)
+			}
+		case "toggle":
+			if value != "true" && value != "false" {
+				return fmt.Errorf("invalid toggle for %s", p.Key)
+			}
+		case "text":
+		default:
+			return fmt.Errorf("invalid parameter kind: %s", p.Kind)
+		}
+		values[p.Key] = value
+	}
+	var expanded int
+	var visit func(*yaml.Node, string) error
+	visit = func(n *yaml.Node, field string) error {
+		if n.Kind == yaml.ScalarNode && strings.Contains(n.Value, "{{") {
+			n.Value = moduleToken.ReplaceAllStringFunc(n.Value, func(token string) string {
+				value, ok := values[token[2:len(token)-2]]
+				if !ok {
+					return token
+				}
+				expanded += len(value)
+				if expanded > maxModuleCatalog {
+					return ""
+				}
+				return value
+			})
+			if expanded > maxModuleCatalog {
+				return errors.New("expanded module too large")
+			}
+			// Template placeholders are quoted in YAML. Decode typed fields as
+			// their declared type, without re-parsing the expanded text as YAML.
+			switch field {
+			case "enabled", "enable", "auto-quic-fallback":
+				if n.Value == "true" || n.Value == "false" {
+					n.Tag = "!!bool"
+				}
+			case "ports", "status":
+				n.Tag = "!!int"
+			}
+		}
+		for i, v := range n.Content {
+			key := field
+			if n.Kind == yaml.MappingNode {
+				if i%2 == 0 {
+					continue
+				}
+				key = n.Content[i-1].Value
+			}
+			if err := visit(v, key); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return visit(node, "")
+}

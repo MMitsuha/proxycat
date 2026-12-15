@@ -3,12 +3,16 @@ import SwiftUI
 
 struct ScriptJobsView: View {
     @Environment(CommandClient.self) private var client
+    var node: String? = nil
     @State private var jobs: [ScriptJobInfo]?
     @State private var loadError: String?
     @State private var refreshID = UUID()
 
     var body: some View {
         Form {
+            if let node {
+                LabeledContent("Node", value: node)
+            }
             Section {
                 if !client.isConnected {
                     Text("Connect to the VPN to run script jobs.")
@@ -17,12 +21,16 @@ struct ScriptJobsView: View {
                         .textSelection(.enabled)
                 } else if let jobs {
                     if jobs.isEmpty {
-                        Text("No enabled jobs in the active profile. Add jobs under mitm.jobs in the profile YAML.")
-                            .foregroundStyle(.secondary)
+                        if node != nil {
+                            Text("No enabled node scripts.").foregroundStyle(.secondary)
+                        } else {
+                            Text("No enabled script jobs in the active profile or modules.")
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     ForEach(jobs) { job in
                         NavigationLink {
-                            ScriptJobRunView(job: job)
+                            ScriptJobRunView(job: job, node: node)
                         } label: {
                             VStack(alignment: .leading) {
                                 Text(verbatim: job.name)
@@ -43,7 +51,7 @@ struct ScriptJobsView: View {
             }
         }
         .proxyCatForm()
-        .navigationTitle("Script Jobs")
+        .navigationTitle(node == nil ? Text("Script Jobs") : Text("Node Scripts"))
         .toolbar {
             Button {
                 refreshID = UUID()
@@ -59,7 +67,9 @@ struct ScriptJobsView: View {
             guard client.isConnected else { return }
             do {
                 let available = try await client.listScriptJobs()
-                if !Task.isCancelled { jobs = available }
+                if !Task.isCancelled {
+                    jobs = node == nil ? available : available.filter { $0.kind == "generic" }
+                }
             } catch {
                 if !Task.isCancelled { loadError = error.localizedDescription }
             }
@@ -69,6 +79,7 @@ struct ScriptJobsView: View {
 
 private struct ScriptJobRunView: View {
     let job: ScriptJobInfo
+    let node: String?
 
     @Environment(CommandClient.self) private var client
     @State private var input = ""
@@ -79,12 +90,16 @@ private struct ScriptJobRunView: View {
     var body: some View {
         Form {
             Section {
-                TextField("Script input (optional)", text: $input, axis: .vertical)
-                    .lineLimit(1...8)
-                    .autocorrectionDisabled()
-                    .proxyCatUncapitalizedInput()
-                    .accessibilityIdentifier("scriptJob.input")
-                    .disabled(isRunning)
+                if let node {
+                    LabeledContent("Node", value: node)
+                } else {
+                    TextField("Script input (optional)", text: $input, axis: .vertical)
+                        .lineLimit(1...8)
+                        .autocorrectionDisabled()
+                        .proxyCatUncapitalizedInput()
+                        .accessibilityIdentifier("scriptJob.input")
+                        .disabled(isRunning)
+                }
                 Button {
                     isRunning = true
                     output = nil
@@ -92,7 +107,7 @@ private struct ScriptJobRunView: View {
                     Task {
                         defer { isRunning = false }
                         do {
-                            output = try await client.runScriptJob(job, input: input)
+                            output = try await client.runScriptJob(job, input: node ?? input)
                         } catch {
                             failure = error.localizedDescription
                         }

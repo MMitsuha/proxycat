@@ -1,0 +1,72 @@
+package libmihomo
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/metacubex/mihomo/config"
+)
+
+// Feed the same 100 URL patterns to the app's offline preview entry point.
+// Fixture generation and verification are outside the measured loop.
+func BenchmarkModulePreview(b *testing.B) {
+	for _, tc := range []struct{ format, header, rule string }{
+		{"ProxyCat", "mitm:\n  domain: [bench.example.org]\n  ports: [443]\n  rules:\n", "    - {url: '%s', action: reject}\n"},
+		{"Surge", "[MITM]\nhostname = bench.example.org\n[URL Rewrite]\n", "%s - reject\n"},
+		{"Loon", "[MITM]\nhostname = bench.example.org\n[Rewrite]\n", "%s reject\n"},
+		{"Quantumult X", "hostname = bench.example.org\n", "%s url reject\n"},
+		{"Stash", "http:\n  mitm: [bench.example.org]\n  url-rewrite:\n", "    - '%s - reject'\n"},
+	} {
+		b.Run(tc.format, func(b *testing.B) {
+			var source strings.Builder
+			source.WriteString(tc.header)
+			for i := range 100 {
+				fmt.Fprintf(&source, tc.rule, fmt.Sprintf("^https://bench[.]example[.]org/items/%04d$", i))
+			}
+			input := moduleInput{Source: source.String(), AutoQUIC: true}
+			out, scopes, err := compileModule(input)
+			if err != nil || out.Format != tc.format || len(out.Warnings) != 0 || len(scopes) != 1 || len(scopes[0].Rules) != 100 {
+				b.Fatalf("invalid %s fixture: %v, %v", tc.format, err, out.Warnings)
+			}
+			data, err := json.Marshal(input)
+			if err != nil {
+				b.Fatal(err)
+			}
+			record := string(data)
+			var result string
+			for b.Loop() {
+				result = CompileModule(record)
+			}
+			var preview moduleOutput
+			if err := json.Unmarshal([]byte(result), &preview); err != nil || preview.Error != "" || preview.Format != tc.format {
+				b.Fatalf("preview failed: %v, %s", err, preview.Error)
+			}
+		})
+	}
+}
+
+// Optional user-supplied offline catalog. Reading the file is timed; applying
+// to a fresh Config compiles jobs and rewrites without starting the tunnel.
+func BenchmarkModuleCatalog(b *testing.B) {
+	path := os.Getenv("PROXYCAT_BENCH_CATALOG")
+	if path == "" {
+		b.Skip("set PROXYCAT_BENCH_CATALOG to a local modules.json with cached resources")
+	}
+	for b.Loop() {
+		raw := new(config.RawConfig)
+		modules, err := loadModuleCatalog(path, raw)
+		if err != nil {
+			b.Fatal(err)
+		}
+		cfg := new(config.Config)
+		if err := cfg.ApplyMitmModules(modules); err != nil {
+			b.Fatal(err)
+		}
+		if cfg.Mitm == nil && len(raw.Rule) == 0 && len(raw.Hosts) == 0 {
+			b.Fatal("no enabled modules with executable rules or tasks")
+		}
+	}
+}

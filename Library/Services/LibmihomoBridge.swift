@@ -154,6 +154,10 @@ public enum LibmihomoBridge {
         LibmihomoSetProfileIndexPath(path)
     }
 
+    public static func setModuleFilePath(_ path: String) {
+        LibmihomoSetModuleFilePath(path)
+    }
+
     /// Pass a per-process memory budget in bytes to the Go watchdog.
     /// Go uses 40 MiB when the input is 0 and caps iOS budgets at 40 MiB.
     public static func setMemoryLimit(_ limit: Int64) {
@@ -249,6 +253,14 @@ public enum LibmihomoBridge {
     /// table via AF_ROUTE — a syscall the NE sandbox blocks.
     public static func notifyDefaultInterfaceChanged() {
         LibmihomoNotifyDefaultInterfaceChanged()
+    }
+
+    public static func notifyModuleEvent(_ event: String) {
+        LibmihomoNotifyModuleEvent(event)
+    }
+
+    public static func setScriptNetworkType(_ kind: String) {
+        LibmihomoSetScriptNetworkType(kind)
     }
 
     /// Identifying information about the embedded mihomo core. Cached

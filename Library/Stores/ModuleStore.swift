@@ -1,0 +1,239 @@
+import Foundation
+import Libmihomo
+import Observation
+
+/// Only the host writes this catalog. A single atomic replacement publishes source,
+/// parameter values and script bodies together to the extension, in priority order.
+@MainActor @Observable
+public final class ModuleStore {
+    public static let shared = ModuleStore(file: FilePath.moduleFilePath)
+    public private(set) var modules: [MitmModule] = []
+    public private(set) var loadError: String?
+    public private(set) var refreshErrors: [UUID: String] = [:]
+
+    private static let maximumCatalogBytes = 8 * 1024 * 1024
+    private static let maximumScriptBytes = 256 * 1024
+    private static let maximumFileBytes = 1024 * 1024
+    private let file: URL
+    private let fetch: @Sendable (URL, Int, Bool) async throws -> Data
+    @ObservationIgnored private var refreshing = false
+    @ObservationIgnored private var lastAttempt: [UUID: Date] = [:]
+
+    init(file: URL, fetch: @escaping @Sendable (URL, Int, Bool) async throws -> Data = ModuleResourceFetcher.fetch) {
+        self.file = file
+        self.fetch = fetch
+        reload()
+    }
+
+    public func reload() {
+        do {
+            let data = try Data(contentsOf: file)
+            guard data.count <= Self.maximumCatalogBytes else { throw ModuleStoreError.tooLarge }
+            let saved = try JSONDecoder().decode([MitmModule].self, from: data)
+            guard saved.allSatisfy({ $0.revision != nil }), Set(saved.map(\.id)).count == saved.count else {
+                throw ModuleStoreError.unreadable
+            }
+            modules = saved
+            loadError = nil
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            modules = []
+            loadError = nil
+        } catch {
+            loadError = ModuleStoreError.unreadable.localizedDescription
+        }
+    }
+
+    private struct Compilation: Decodable {
+        var name, format, description, error, scopeKey: String?
+        var parameters: [ModuleParameter]?
+        var warnings, scriptURLs, fileURLs: [String]?
+        var panels: [ModulePanel]?
+    }
+
+    /// Offline: missing scripts are listed so the user can review their URLs before downloading.
+    public func preview(_ module: MitmModule) throws -> MitmModule {
+        guard module.source.utf8.count <= MitmModule.maximumSourceBytes else { throw ModuleStoreError.tooLarge }
+        if !module.url.isEmpty {
+            _ = try ModuleResourceFetcher.checkedURL(module.url)
+            guard module.updatedAt != nil else { throw ModuleStoreError.changed }
+        }
+        let input = try JSONEncoder().encode(module)
+        guard input.count <= Self.maximumCatalogBytes else { throw ModuleStoreError.tooLarge }
+        let result = LibmihomoCompileModule(String(decoding: input, as: UTF8.self))
+        guard let compiled = try? JSONDecoder().decode(Compilation.self, from: Data(result.utf8)) else {
+            throw ModuleStoreError.invalid
+        }
+        if let error = compiled.error, !error.isEmpty { throw ProfileValidationError(message: error) }
+        guard let format = compiled.format, !format.isEmpty else { throw ModuleStoreError.invalid }
+        var draft = module
+        draft.format = format
+        if draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            draft.name = compiled.name.flatMap { $0.isEmpty ? nil : $0 } ?? format
+        }
+        draft.description = compiled.description ?? ""
+        draft.parameters = compiled.parameters ?? []
+        draft.warnings = compiled.warnings ?? []
+        draft.scriptURLs = compiled.scriptURLs ?? []
+        draft.fileURLs = compiled.fileURLs ?? []
+        draft.panels = compiled.panels ?? []
+        draft.scopeKey = compiled.scopeKey
+        let scripts = Set(draft.scriptURLs), files = Set(draft.fileURLs)
+        guard scripts.count <= 64, files.count <= 64 else { throw ModuleStoreError.tooLarge }
+        draft.scripts = draft.scripts.filter { scripts.contains($0.key) }
+        draft.files = draft.files.filter { files.contains($0.key) }
+        return draft
+    }
+
+    private func resource(_ address: String, limit: Int, automatic: Bool) async throws -> Data {
+        try Task.checkCancellation()
+        guard limit > 0 else { throw ModuleStoreError.tooLarge }
+        let url = try ModuleResourceFetcher.checkedURL(address)
+        let data = try await fetch(url, limit, automatic)
+        guard data.count <= limit else { throw ModuleStoreError.tooLarge }
+        return data
+    }
+
+    private func text(_ address: String, limit: Int, automatic: Bool) async throws -> String {
+        let data = try await resource(address, limit: limit, automatic: automatic)
+        guard let value = String(data: data, encoding: .utf8) else { throw ModuleStoreError.notText }
+        return value
+    }
+
+    /// A failed or cancelled refresh never touches the installed snapshot.
+    public func download(_ module: MitmModule) async throws -> MitmModule {
+        try await download(module, automatic: false)
+    }
+
+    private func download(_ module: MitmModule, automatic: Bool) async throws -> MitmModule {
+        var draft = module
+        if !draft.url.isEmpty {
+            draft.source = try await text(draft.url, limit: MitmModule.maximumSourceBytes, automatic: automatic)
+        }
+        draft.updatedAt = .now
+        draft.scripts = [:]
+        draft.files = [:]
+        draft = try preview(draft)
+        // Review new remote resources before contacting them, not after downloading.
+        if automatic, !Set(draft.scriptURLs).isSubset(of: module.scripts.keys) ||
+            !Set(draft.fileURLs).isSubset(of: module.files.keys) {
+            throw ModuleStoreError.review
+        }
+        var remaining = Self.maximumCatalogBytes - draft.source.utf8.count
+        for address in draft.scriptURLs where draft.scripts[address] == nil {
+            let limit = min(remaining, Self.maximumScriptBytes)
+            let script = try await text(address, limit: limit, automatic: automatic)
+            draft.scripts[address] = script
+            remaining -= script.utf8.count
+        }
+        for address in draft.fileURLs where draft.files[address] == nil {
+            let limit = min(remaining, Self.maximumFileBytes)
+            let data = try await resource(address, limit: limit, automatic: automatic)
+            draft.files[address] = data
+            remaining -= data.count
+        }
+        try Task.checkCancellation()
+        return draft.scriptURLs.isEmpty && draft.fileURLs.isEmpty ? draft : try preview(draft)
+    }
+
+    /// Foreground checks only. Do not refresh a disabled module or one with policy access.
+    public func refreshDueRemoteModules(at now: Date = .now) async {
+        guard !refreshing, loadError == nil else { return }
+        refreshing = true
+        defer { refreshing = false }
+        for id in modules.map(\.id) {
+            guard !Task.isCancelled else { return }
+            guard let saved = modules.first(where: { $0.id == id }), saved.automaticallyUpdates,
+                  saved.enabled, !saved.allowPolicy, !saved.url.isEmpty, let checked = saved.updatedAt,
+                  now.timeIntervalSince(max(checked, lastAttempt[id] ?? .distantPast)) >= 86_400 else { continue }
+            lastAttempt[id] = now
+            do {
+                var draft = try await download(saved, automatic: true)
+                guard let key = saved.scopeKey, !key.isEmpty, key == draft.scopeKey else {
+                    throw ModuleStoreError.review
+                }
+                draft.updatedAt = now
+                try save(draft)
+            } catch {
+                guard !Task.isCancelled else { return }
+                if modules.first(where: { $0.id == id })?.revision == saved.revision {
+                    refreshErrors[id] = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    public func save(_ module: MitmModule) throws {
+        guard loadError == nil else { throw ModuleStoreError.unreadable }
+        let index = modules.firstIndex { $0.id == module.id }
+        guard index.flatMap({ modules[$0].revision }) == module.revision else { throw ModuleStoreError.changed }
+        var draft = try preview(module)
+        if !draft.allowPolicy { draft.allowControl = false }
+        if draft.allowPolicy || draft.url.isEmpty { draft.automaticallyUpdates = false }
+        if draft.enabled, !draft.scriptURLs.allSatisfy({ draft.scripts[$0] != nil }) {
+            throw ModuleStoreError.missingScripts
+        }
+        if draft.enabled, !draft.fileURLs.allSatisfy({ draft.files[$0] != nil }) {
+            throw ModuleStoreError.missingFiles
+        }
+        if let index, modules[index] == draft { return }
+        var next = modules
+        draft.revision = UUID()
+        if let index { next[index] = draft } else { next.append(draft) }
+        try publish(next)
+        refreshErrors[module.id] = nil
+    }
+
+    public func setEnabled(_ enabled: Bool, id: UUID) throws {
+        guard let index = modules.firstIndex(where: { $0.id == id }) else { throw ModuleStoreError.changed }
+        guard modules[index].enabled != enabled else { return }
+        if enabled {
+            var draft = modules[index]
+            draft.enabled = true
+            try save(draft)
+        } else {
+            // Even modules no longer understood by the compiler can be switched off.
+            var next = modules
+            next[index].enabled = false
+            next[index].revision = UUID()
+            try publish(next)
+        }
+    }
+
+    public func remove(id: UUID) throws {
+        try publish(modules.filter { $0.id != id })
+        refreshErrors[id] = nil
+        lastAttempt[id] = nil
+    }
+
+    public func move(fromOffsets offsets: IndexSet, toOffset destination: Int) throws {
+        guard offsets.allSatisfy(modules.indices.contains), (0...modules.count).contains(destination) else {
+            throw ModuleStoreError.changed
+        }
+        var next = modules
+        let items = offsets.map { modules[$0] }
+        for index in offsets.reversed() { next.remove(at: index) }
+        next.insert(contentsOf: items, at: destination - offsets.count(in: 0..<destination))
+        try publish(next)
+    }
+
+    private static func sameRuntimeInput(_ lhs: MitmModule, _ rhs: MitmModule) -> Bool {
+        lhs.id == rhs.id && lhs.url == rhs.url && lhs.source == rhs.source &&
+            lhs.values == rhs.values && lhs.scripts == rhs.scripts && lhs.files == rhs.files &&
+            lhs.allowPolicy == rhs.allowPolicy && lhs.allowControl == rhs.allowControl &&
+            lhs.networkHosts == rhs.networkHosts && lhs.autoQUIC == rhs.autoQUIC
+    }
+
+    private func publish(_ next: [MitmModule]) throws {
+        guard loadError == nil else { throw ModuleStoreError.unreadable }
+        guard next != modules else { return }
+        let data = try JSONEncoder().encode(next)
+        guard data.count <= Self.maximumCatalogBytes else { throw ModuleStoreError.tooLarge }
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: file, options: .atomic)
+        let needsReload = !modules.filter(\.enabled).elementsEqual(next.filter(\.enabled), by: Self.sameRuntimeInput)
+        modules = next
+        if needsReload {
+            NotificationCenter.default.post(name: ProfileStore.activeContentDidChange, object: self)
+        }
+    }
+}

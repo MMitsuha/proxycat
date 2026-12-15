@@ -4,7 +4,13 @@ import (
 	"github.com/metacubex/mihomo/component/iface"
 	"github.com/metacubex/mihomo/component/resolver"
 	"github.com/metacubex/mihomo/log"
+	"github.com/metacubex/mihomo/rewrite"
 )
+
+// SetScriptNetworkType conveys a coarse interface class, never an SSID or address.
+func SetScriptNetworkType(kind string) {
+	rewrite.SetScriptNetworkType(kind)
+}
 
 // NotifyDefaultInterfaceChanged tells mihomo that the OS-supplied default
 // network interface (Wi-Fi → cellular, post-sleep reconnect, etc.) may have

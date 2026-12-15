@@ -69,8 +69,79 @@ func TestScriptJobsFollowCoreLifecycle(t *testing.T) {
 	if err := Reload(); err != nil {
 		t.Fatal(err)
 	}
+	checkNotificationModule(t, dir)
 	Stop()
 	if got := listScriptJobs(); got != "[]" {
 		t.Fatalf("stopped core retained jobs %s", got)
+	}
+}
+
+func checkNotificationModule(t *testing.T, dir string) {
+	t.Helper()
+	source, err := os.ReadFile("../docs/examples/module-notification.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog, err := json.Marshal([]moduleInput{{ID: "cc2052eb-c5e0-42ee-8200-2fa402fc9d6d", Enabled: true, Source: string(source)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "modules.json")
+	if err := os.WriteFile(path, catalog, 0600); err != nil {
+		t.Fatal(err)
+	}
+	SetModuleFilePath(path)
+	if err := Reload(); err != nil {
+		t.Fatal(err)
+	}
+	sink := new(notificationSink)
+	SetRichScriptNotifier(sink)
+	defer SetRichScriptNotifier(nil)
+	// Darwin limits Unix socket path length; t.TempDir() may exceed it.
+	socketDir, err := os.MkdirTemp("/tmp", "pc-tap-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(socketDir)
+	socket := filepath.Join(socketDir, "tap.sock")
+	if err := StartCommandServer(socket); err != nil {
+		t.Fatal(err)
+	}
+	defer StopCommandServer()
+	client := NewCommandClient(nil, nil)
+	if err := client.Connect(socket); err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	run := func(name string) string {
+		t.Helper()
+		for _, job := range scriptjob.Active.List() {
+			if job.RawName != name {
+				continue
+			}
+			reply, err := client.RunScriptJob(job.Name, job.ID, "button")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return reply.Output
+		}
+		t.Fatalf("missing job: %s", name)
+		return ""
+	}
+	if got := run("Preview"); got != "Queued" || len(sink.notices) != 1 {
+		t.Fatalf("unexpected result %q", got)
+	}
+	notice := sink.notices[0]
+	if notice.Body != "News, Books" || notice.MediaBase64 == "" {
+		t.Fatalf("unexpected content: %+v", notice)
+	}
+	if got := run("Latest"); !strings.Contains(got, "None") {
+		t.Fatalf("unexpected initial panel: %s", got)
+	}
+	if err := client.HandleNotificationTap(notice.Token); err != nil {
+		t.Fatal(err)
+	}
+	if got := run("Latest"); !strings.Contains(got, "News, Books") {
+		t.Fatalf("tap not delivered: %s", got)
 	}
 }

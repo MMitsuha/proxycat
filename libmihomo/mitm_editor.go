@@ -247,7 +247,7 @@ func projectEditorRule(n *yaml.Node) (editorRule, error) {
 		}
 	}
 	action, known := C.RewriteTypeMapping[rule.Action]
-	if !known || strings.TrimSpace(rule.URL) == "" {
+	if !known || action > C.MitmRequestJSBinary || strings.TrimSpace(rule.URL) == "" {
 		return rule, editorError(path, n, "this URL or action needs the YAML editor")
 	}
 	scriptAction := action == C.MitmRequestJS || action == C.MitmRequestJSBinary || action == C.MitmResponseJS || action == C.MitmResponseJSBinary
