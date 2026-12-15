@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"testing"
@@ -74,6 +75,70 @@ func TestSessionScopeChangeRequiresReconnect(t *testing.T) {
 	p.RouteMode = "full"
 	if err := p.checkSessionRoutes(options); err == nil || !strings.Contains(err.Error(), "reconnect") {
 		t.Fatalf("scope change = %v", err)
+	}
+}
+
+func TestPreparedSessionMemoryPolicy(t *testing.T) {
+	path := tunnelTestSession(t)
+	if path == "" {
+		return
+	}
+	const previous = 512 << 20
+	defer debug.SetMemoryLimit(debug.SetMemoryLimit(previous))
+	defer Stop()
+
+	for range 2 {
+		if _, err := PrepareIOSNetworkPlan(); err != nil {
+			t.Fatal(err)
+		}
+		if killer.Load() == nil || debug.SetMemoryLimit(-1) >= previous {
+			t.Fatal("prepared session is not covered by the tunnel memory budget")
+		}
+	}
+	Stop() // NE failed to install the routes before Start.
+	checkStopped := func() {
+		t.Helper()
+		if killer.Load() != nil || pendingSession != nil || debug.SetMemoryLimit(-1) != previous {
+			t.Fatal("aborted preparation retained the session or runtime policy")
+		}
+	}
+	checkStopped()
+	writeTunnelTestFile(t, path, "[broken")
+	if _, err := PrepareIOSNetworkPlan(); err == nil {
+		t.Fatal("accepted malformed profile")
+	}
+	checkStopped()
+}
+
+func TestTunnelDNSCacheDefaults(t *testing.T) {
+	previous := runningSession
+	t.Cleanup(func() { runningSession = previous })
+	t.Setenv("SKIP_SYSTEM_IPV6_CHECK", "true")
+	for _, tc := range []struct {
+		name    string
+		session *iosNetworkPlan
+		dns     string
+		want    int
+	}{
+		{"desktop", nil, "{}", 0},
+		{"iOS default", &iosNetworkPlan{}, "{}", 1024},
+		{"iOS smaller", &iosNetworkPlan{}, "{cache-max-size: 64}", 64},
+		{"iOS larger", &iosNetworkPlan{}, "{cache-max-size: 8192}", 8192},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runningSession = tc.session
+			profile, err := decodeMobileProfile([]byte("dns: " + tc.dns))
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := prepareDecodedConfig(profile.RawConfig, 0, defaultSettings())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := cfg.DNS.CacheMaxSize; got != tc.want {
+				t.Fatalf("cache-max-size = %d, want %d", got, tc.want)
+			}
+		})
 	}
 }
 

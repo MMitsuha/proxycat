@@ -159,7 +159,7 @@ public enum LibmihomoBridge {
     }
 
     /// Pass a per-process memory budget in bytes to the Go watchdog.
-    /// Go uses 40 MiB when the input is 0 and caps iOS budgets at 40 MiB.
+    /// Go uses 45 MiB when the input is 0 and caps iOS budgets at 45 MiB.
     public static func setMemoryLimit(_ limit: Int64) {
         LibmihomoSetMemoryLimit(limit)
     }

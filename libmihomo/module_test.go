@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/metacubex/mihomo/config"
@@ -101,6 +102,30 @@ func TestModuleCatalogOverlay(t *testing.T) {
 	write([]moduleInput{one})
 	if scopes, err := loadModuleCatalog(path, &config.RawConfig{}); err != nil || len(scopes) != 0 {
 		t.Fatal("disabled module still active")
+	}
+}
+
+func TestModuleCatalogRequiresOneBoundedArray(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "modules.json")
+	load := func(data string) error {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := loadModuleCatalog(path, new(config.RawConfig))
+		return err
+	}
+	for _, input := range []string{"", "null", "{}", "[{}", "[{},]", "[{}] []", "[{}] garbage"} {
+		if load(input) == nil {
+			t.Errorf("accepted invalid catalog %q", input)
+		}
+	}
+	atLimit := "[]" + strings.Repeat(" ", maxModuleCatalog-2)
+	if err := load(atLimit); err != nil {
+		t.Fatalf("valid catalog at size limit: %v", err)
+	}
+	if load(atLimit+" ") == nil {
+		t.Fatal("accepted oversized catalog with trailing whitespace")
 	}
 }
 

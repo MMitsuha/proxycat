@@ -19,7 +19,7 @@ import (
 // iOS jetsam compares a process' phys_footprint against an undocumented
 // per-process budget. Swift estimates that budget as
 // footprint + os_proc_available_memory() at tunnel start and passes it through
-// SetMemoryLimit. On iOS, cap that estimate at 40 MiB to leave room for
+// SetMemoryLimit. On iOS, cap that estimate at 45 MiB to leave room for
 // allocation spikes when the system budget is higher. The Go side then:
 //
 //  1. Configure a soft runtime memory limit before the trigger point so GC
@@ -30,7 +30,7 @@ import (
 //     Reclaim unused memory before considering a bounded batch of idle flows.
 
 const (
-	defaultMemoryLimit  = 40 * 1024 * 1024
+	defaultMemoryLimit  = 45 * 1024 * 1024
 	defaultMemorySafety = 5 * 1024 * 1024
 	tunnelGCPercent     = 50
 
@@ -78,7 +78,7 @@ var (
 )
 
 // SetMemoryLimit configures the per-process memory budget (bytes) used by the
-// OOM watchdog. Pass 0 to use the default of 40 MiB. iOS estimates are capped
+// OOM watchdog. Pass 0 to use the default of 45 MiB. iOS estimates are capped
 // at that default. Calls made while the watchdog is running take effect immediately.
 func SetMemoryLimit(limit int64) {
 	if limit < 0 {

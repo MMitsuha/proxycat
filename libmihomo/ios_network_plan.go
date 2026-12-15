@@ -145,6 +145,7 @@ var runningSession *iosNetworkPlan
 
 // PrepareIOSNetworkPlan snapshots the selected profile before NE installs
 // routes. Start consumes this very same profile even if the host edits it.
+// Call Stop if the system fails to install the routes.
 func PrepareIOSNetworkPlan() (string, error) {
 	startMu.Lock()
 	defer startMu.Unlock()
@@ -155,6 +156,13 @@ func PrepareIOSNetworkPlan() (string, error) {
 		return "", errMihomoStopping
 	}
 	pendingSession = nil
+	// Profile decoding happens before the extension can call Start.
+	startOOMKiller()
+	defer func() {
+		if pendingSession == nil {
+			stopOOMKiller()
+		}
+	}()
 	initialBytes := MemoryUsage()
 	settings := refreshRecordingLogLevel()
 	data, err := loadActiveYAML(settings)

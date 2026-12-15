@@ -4,11 +4,41 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/metacubex/mihomo/config"
 )
+
+// Exercise the catalog reader independently of the size of a user's scripts.
+// Disabled modules can own shared scripts, but their other resources should
+// not be kept alive while later modules compile.
+func BenchmarkModuleCatalogResources(b *testing.B) {
+	records := make([]moduleInput, 48)
+	for i := range records {
+		records[i] = moduleInput{
+			Source:  "mitm:\n  domain: [bench.example.org]\n  rules: [{url: '^https://bench', action: reject}]",
+			Enabled: i%2 == 0,
+			Files:   map[string][]byte{"https://bench.example.org/data": make([]byte, 48<<10)},
+		}
+	}
+	path := filepath.Join(b.TempDir(), "modules.json")
+	data, err := json.Marshal(records)
+	if err != nil {
+		b.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		modules, err := loadModuleCatalog(path, new(config.RawConfig))
+		if err != nil || len(modules) != 24 {
+			b.Fatalf("loaded %d modules: %v", len(modules), err)
+		}
+	}
+}
 
 // Feed the same 100 URL patterns to the app's offline preview entry point.
 // Fixture generation and verification are outside the measured loop.

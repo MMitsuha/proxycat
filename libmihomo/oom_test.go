@@ -13,17 +13,17 @@ import (
 
 func TestNewOOMPolicyDefaultsAndThresholds(t *testing.T) {
 	policy := newOOMPolicy(0, "ios")
-	if policy.limit != 40<<20 {
-		t.Fatalf("limit = %d MiB, want 40 MiB", policy.limit>>20)
+	if policy.limit != 45<<20 {
+		t.Fatalf("limit = %d MiB, want 45 MiB", policy.limit>>20)
 	}
 	if policy.safety != defaultMemorySafety {
 		t.Fatalf("safety = %d, want %d", policy.safety, defaultMemorySafety)
 	}
-	if policy.triggerAt != 35<<20 {
-		t.Fatalf("triggerAt = %d MiB, want 35 MiB", policy.triggerAt>>20)
+	if policy.triggerAt != 40<<20 {
+		t.Fatalf("triggerAt = %d MiB, want 40 MiB", policy.triggerAt>>20)
 	}
-	if policy.warnAt != 30<<20 {
-		t.Fatalf("warnAt = %d MiB, want 30 MiB", policy.warnAt>>20)
+	if policy.warnAt != 35<<20 {
+		t.Fatalf("warnAt = %d MiB, want 35 MiB", policy.warnAt>>20)
 	}
 }
 
@@ -34,8 +34,8 @@ func TestNewOOMPolicyCapsIOSBudget(t *testing.T) {
 		estimate       int64
 		want           uint64
 	}{
-		{"iOS estimate above cap", "ios", 50, 40},
-		{"iOS estimate below cap", "ios", 38, 38},
+		{"iOS estimate above cap", "ios", 50, 45},
+		{"iOS estimate below cap", "ios", 43, 43},
 		{"macOS budget", "darwin", 256, 256},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -143,7 +143,7 @@ func TestWatchdogRestoresPreviousRuntimeSettings(t *testing.T) {
 	defer debug.SetGCPercent(debug.SetGCPercent(75))
 	startOOMKiller()
 	defer stopOOMKiller()
-	if got := debug.SetMemoryLimit(-1); got > 30<<20 || got <= 0 {
+	if got := debug.SetMemoryLimit(-1); got > 35<<20 || got <= 0 {
 		t.Fatalf("running Go limit = %d, want within the default warning budget", got)
 	}
 	stopOOMKiller()

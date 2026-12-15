@@ -71,7 +71,7 @@ func CompileModule(inputJSON string) string {
 	var output moduleOutput
 	if len(inputJSON) > maxModuleCatalog || json.Unmarshal([]byte(inputJSON), &input) != nil {
 		output.Error = "Invalid module record"
-	} else if err := input.resolveScripts([]moduleInput{input}); err != nil {
+	} else if err := input.resolveScripts(map[int]moduleInput{0: input}); err != nil {
 		output.Error = err.Error()
 	} else {
 		result, modules, err := compileModule(input)
@@ -108,7 +108,7 @@ func CompileModule(inputJSON string) string {
 	return string(data)
 }
 
-func (in *moduleInput) resolveScripts(records []moduleInput) error {
+func (in *moduleInput) resolveScripts(owners map[int]moduleInput) error {
 	if len(in.Scripts)+len(in.ScriptRefs) > 64 {
 		return errors.New("too many script resources")
 	}
@@ -116,13 +116,14 @@ func (in *moduleInput) resolveScripts(records []moduleInput) error {
 		in.Scripts = make(map[string]string)
 	}
 	for address, ref := range in.ScriptRefs {
-		if _, exists := in.Scripts[address]; ref.Index < 0 || ref.Index >= len(records) || ref.URL == "" || exists {
+		owner, ok := owners[ref.Index]
+		if _, exists := in.Scripts[address]; !ok || ref.URL == "" || exists {
 			return errors.New("invalid cached script reference")
 		}
-		if _, indirect := records[ref.Index].ScriptRefs[ref.URL]; indirect {
+		if _, indirect := owner.ScriptRefs[ref.URL]; indirect {
 			return errors.New("indirect cached script reference")
 		}
-		source := records[ref.Index].Scripts[ref.URL]
+		source := owner.Scripts[ref.URL]
 		if source == "" {
 			return errors.New("missing cached script body")
 		}
@@ -143,21 +144,36 @@ func loadModuleCatalog(path string, raw *config.RawConfig) ([]config.RawMitm, er
 		return nil, fmt.Errorf("open modules: %w", err)
 	}
 	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, maxModuleCatalog+1))
+	info, err := file.Stat()
 	if err != nil {
 		return nil, fmt.Errorf("read modules: %w", err)
 	}
-	var records []moduleInput
-	if len(data) > maxModuleCatalog || json.Unmarshal(data, &records) != nil || records == nil {
-		return nil, errors.New("invalid module catalog")
+	invalid := errors.New("invalid module catalog")
+	if info.Size() > maxModuleCatalog {
+		return nil, invalid
 	}
+	reader := &io.LimitedReader{R: file, N: maxModuleCatalog + 1}
+	dec := json.NewDecoder(reader)
+	if token, err := dec.Token(); err != nil || token != json.Delim('[') {
+		return nil, invalid
+	}
+	// References can point to the current or an earlier record, including
+	// disabled owners. Keep only script maps, not sources or decoded files.
+	owners := make(map[int]moduleInput)
 	var modules []config.RawMitm
 	var routes moduleRoutes
-	for i, record := range records {
+	for i := 0; dec.More(); i++ {
+		var record moduleInput
+		if err := dec.Decode(&record); err != nil {
+			return nil, invalid
+		}
+		if len(record.Scripts) != 0 {
+			owners[i] = moduleInput{Scripts: record.Scripts, ScriptRefs: record.ScriptRefs}
+		}
 		if !record.Enabled {
 			continue
 		}
-		if err := record.resolveScripts(records[:i+1]); err != nil {
+		if err := record.resolveScripts(owners); err != nil {
 			return nil, fmt.Errorf("module %d: %w", i+1, err)
 		}
 		result, scopes, err := compileModule(record)
@@ -178,6 +194,12 @@ func loadModuleCatalog(path string, raw *config.RawConfig) ([]config.RawMitm, er
 			return nil, fmt.Errorf("module %d: %w", i+1, err)
 		}
 		modules = append(modules, scopes...)
+	}
+	if token, err := dec.Token(); err != nil || token != json.Delim(']') {
+		return nil, invalid
+	}
+	if _, err := dec.Token(); err != io.EOF || reader.N == 0 {
+		return nil, invalid
 	}
 	routes.apply(raw)
 	return modules, nil

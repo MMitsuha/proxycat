@@ -61,7 +61,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         // 1. Configure tunnel network settings *before* taking the fd. iOS
         //    materializes the utun device only after this completes.
         configureLibmihomoPaths()
+        startMemoryMonitor()
         #if os(iOS)
+        // Preparing routes decodes the entire profile, before utun exists.
+        LibmihomoBridge.setMemoryLimit(Int64(MemoryMonitor.snapshot().estimatedLimit))
         let plan = try LibmihomoBridge.prepareIOSNetworkPlan()
         #else
         let plan = TunnelNetworkPlan.full
@@ -79,11 +82,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
         Self.logger.info("packet flow fd = \(fd)")
 
-        // 3. Wire memory monitor *before* loading mihomo so we can already
-        //    react if the bind itself spikes memory.
-        startMemoryMonitor()
-
-        // 4a. Seed compile-time bundled geo databases and external UI
+        // 3. Seed compile-time bundled geo databases and external UI
         //     into the working directory so mihomo finds them on first
         //     run before any download happens. Idempotent — already-up-
         //     to-date assets are skipped. Copied off the extension's
@@ -93,9 +92,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             BundledAssets.installIfNeeded()
         }.value
 
-        // 4b. Give the Go watchdog a system budget estimate before mihomo
-        //     allocates much. Go applies the iOS cap and reports the
-        //     effective budget in its watchdog log.
+        // 4a. Account for native allocations made during network setup
+        //     when calculating the Go budget, including on iOS.
         let memory = MemoryMonitor.snapshot()
         #if os(macOS)
         let budget = Int64(max(256 * 1024 * 1024, memory.estimatedLimit))
@@ -107,12 +105,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             Self.logger.info("OOM budget input=\(budget) (resident=\(memory.resident) available=\(memory.available))")
         }
 
-        // 4c. Push the iOS fd into mihomo before starting so the parsed
+        // 4b. Push the iOS fd into mihomo before starting so the parsed
         //     YAML's TUN inbound binds to the kernel-supplied fd and we
         //     overwrite address fields that don't apply on iOS.
         try LibmihomoBridge.setTunFd(Int(fd))
 
-        // 4d. Open a per-session log file and tee mihomo's log stream
+        // 4c. Open a per-session log file and tee mihomo's log stream
         //     into it. The host app reads from FilePath.logsDirectory
         //     to surface them in the Saved Logs list. Failures here
         //     are non-fatal: the live log stream still works.

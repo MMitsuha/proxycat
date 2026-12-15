@@ -466,6 +466,11 @@ func prepareDecodedConfig(raw *config.RawConfig, size int, settings RuntimeSetti
 // user's manual proxy selection survives reloads.
 func applyIOSDefaults(cfg *config.Config) {
 	cfg.DNS.Enable = true
+	// Only iOS prepares a network plan. Each resolver caches full replies;
+	// leave explicit profile sizes and the separate redir-host map alone.
+	if runningSession != nil && cfg.DNS.CacheMaxSize == 0 {
+		cfg.DNS.CacheMaxSize = 1024
+	}
 	cfg.Profile.StoreSelected = true
 	cfg.Profile.StoreFakeIP = true
 }
@@ -569,6 +574,8 @@ func Stop() {
 	runningSession = nil
 	pendingFd = 0
 	if !started.Swap(false) {
+		// A prepared iOS session owns the watchdog even before Start.
+		stopOOMKiller()
 		startMu.Unlock()
 		return
 	}
