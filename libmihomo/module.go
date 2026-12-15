@@ -20,17 +20,23 @@ import (
 const maxModuleCatalog = 8 << 20
 
 type moduleInput struct {
-	ID           string            `json:"id"`
-	Enabled      bool              `json:"enabled"`
-	Source       string            `json:"source"`
-	URL          string            `json:"url"`
-	Values       map[string]string `json:"values"`
-	Scripts      map[string]string `json:"scripts"`
-	Files        map[string][]byte `json:"files"`
-	AllowPolicy  bool              `json:"allowPolicy"`
-	AllowControl bool              `json:"allowControl"`
-	NetworkHosts []string          `json:"networkHosts"`
-	AutoQUIC     bool              `json:"autoQUIC"`
+	ID           string                     `json:"id"`
+	Enabled      bool                       `json:"enabled"`
+	Source       string                     `json:"source"`
+	URL          string                     `json:"url"`
+	Values       map[string]string          `json:"values"`
+	Scripts      map[string]string          `json:"scripts"`
+	ScriptRefs   map[string]moduleScriptRef `json:"scriptRefs"`
+	Files        map[string][]byte          `json:"files"`
+	AllowPolicy  bool                       `json:"allowPolicy"`
+	AllowControl bool                       `json:"allowControl"`
+	NetworkHosts []string                   `json:"networkHosts"`
+	AutoQUIC     bool                       `json:"autoQUIC"`
+}
+
+type moduleScriptRef struct {
+	Index int    `json:"index"`
+	URL   string `json:"url"`
 }
 
 type moduleParameter struct {
@@ -42,6 +48,7 @@ type moduleParameter struct {
 }
 
 type moduleOutput struct {
+	Bypass      []string          `json:"-"`
 	ExtraScopes []modulePortScope `json:"-"`
 	Routes      moduleRoutes      `json:"-"`
 	ScopeKey    string            `json:"scopeKey"`
@@ -64,6 +71,8 @@ func CompileModule(inputJSON string) string {
 	var output moduleOutput
 	if len(inputJSON) > maxModuleCatalog || json.Unmarshal([]byte(inputJSON), &input) != nil {
 		output.Error = "Invalid module record"
+	} else if err := input.resolveScripts([]moduleInput{input}); err != nil {
+		output.Error = err.Error()
 	} else {
 		result, modules, err := compileModule(input)
 		output = result
@@ -99,6 +108,29 @@ func CompileModule(inputJSON string) string {
 	return string(data)
 }
 
+func (in *moduleInput) resolveScripts(records []moduleInput) error {
+	if len(in.Scripts)+len(in.ScriptRefs) > 64 {
+		return errors.New("too many script resources")
+	}
+	if len(in.ScriptRefs) > 0 && in.Scripts == nil {
+		in.Scripts = make(map[string]string)
+	}
+	for address, ref := range in.ScriptRefs {
+		if _, exists := in.Scripts[address]; ref.Index < 0 || ref.Index >= len(records) || ref.URL == "" || exists {
+			return errors.New("invalid cached script reference")
+		}
+		if _, indirect := records[ref.Index].ScriptRefs[ref.URL]; indirect {
+			return errors.New("indirect cached script reference")
+		}
+		source := records[ref.Index].Scripts[ref.URL]
+		if source == "" {
+			return errors.New("missing cached script body")
+		}
+		in.Scripts[address] = source
+	}
+	return nil
+}
+
 func loadModuleCatalog(path string, raw *config.RawConfig) ([]config.RawMitm, error) {
 	if path == "" {
 		return nil, nil
@@ -124,6 +156,9 @@ func loadModuleCatalog(path string, raw *config.RawConfig) ([]config.RawMitm, er
 	for i, record := range records {
 		if !record.Enabled {
 			continue
+		}
+		if err := record.resolveScripts(records[:i+1]); err != nil {
+			return nil, fmt.Errorf("module %d: %w", i+1, err)
 		}
 		result, scopes, err := compileModule(record)
 		if err != nil {
@@ -194,6 +229,9 @@ func compileModule(input moduleInput) (moduleOutput, []config.RawMitm, error) {
 		}
 	}
 	var scopes []config.RawMitm
+	if len(out.Bypass) > 0 {
+		scopes = append(scopes, config.RawMitm{Enable: true, Bypass: out.Bypass})
+	}
 	if err := linkModulePanels(&out, blocks.Mitm, input.Scripts); err != nil {
 		return out, nil, err
 	}
@@ -221,6 +259,9 @@ func compileModule(input moduleInput) (moduleOutput, []config.RawMitm, error) {
 			if len(m.Ports) == 0 {
 				m.Ports = []uint16{443}
 			}
+			if out.Format != "ProxyCat" {
+				applyModulePorts(m, out.ExtraScopes)
+			}
 			if len(m.Domain) == 0 || slices.Contains(m.Ports, 0) {
 				return out, nil, errors.New("invalid MITM scope: expected domains and nonzero ports")
 			}
@@ -243,18 +284,6 @@ func compileModule(input moduleInput) (moduleOutput, []config.RawMitm, error) {
 				m.Jobs[i].Name = out.Name + ": " + m.Jobs[i].Name
 			}
 		}
-		for _, group := range out.ExtraScopes {
-			if group.Plain != (m == blocks.HTTP) {
-				continue
-			}
-			if len(group.Domains) == 0 {
-				if slices.Contains(m.Ports, group.Port) {
-					m.ExcludeDomain = append(m.ExcludeDomain, group.Exclude...)
-				}
-				continue
-			}
-			m.AdditionalScopes = append(m.AdditionalScopes, config.MitmPortScope{Port: group.Port, Domains: group.Domains, Exclude: group.Exclude})
-		}
 		scopes = append(scopes, *m)
 	}
 	if len(scopes) == 0 && len(out.ScriptURLs)+len(out.FileURLs)+len(out.Panels) == 0 && !out.Routes.hasPolicy() {
@@ -270,11 +299,18 @@ func moduleScopeKey(scopes []config.RawMitm, input moduleInput, output moduleOut
 	enc := json.NewEncoder(h)
 	_ = enc.Encode([]any{input.NetworkHosts, input.AllowPolicy, input.AllowControl, input.AutoQUIC})
 	_ = enc.Encode([]any{output.Routes.rules, output.Routes.hosts})
+	// Preserve the existing digest for catalogs using only fixed ports.
+	if len(output.Routes.pre) > 0 {
+		_ = enc.Encode(output.Routes.pre)
+	}
 	for _, p := range output.Panels {
 		_ = enc.Encode([]any{p.Job, p.Interval})
 	}
 	for _, s := range scopes {
 		_ = enc.Encode([]any{s.Domain, s.ExcludeDomain, s.Ports, s.AdditionalScopes, s.HTTPOnly})
+		if s.AllPorts || len(s.Bypass) > 0 {
+			_ = enc.Encode([]any{s.AllPorts, s.Bypass})
+		}
 		for _, j := range s.Jobs {
 			_ = enc.Encode([]any{j.Kind, j.Event, j.Cron, j.Enabled})
 		}

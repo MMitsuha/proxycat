@@ -19,6 +19,12 @@ public struct MitmModule: Identifiable, Codable, Equatable, Sendable {
     public var allowControl = false
     public var automaticallyUpdates = false
     public internal(set) var scripts: [String: String] = [:]
+    // Only used in the atomic catalog snapshot, never in an editor draft.
+    struct ScriptReference: Codable, Equatable, Sendable {
+        let index: Int
+        let url: String
+    }
+    var scriptRefs: [String: ScriptReference]?
     public internal(set) var files: [String: Data] = [:]
     public internal(set) var updatedAt: Date?
     public internal(set) var format = ""
@@ -48,6 +54,7 @@ public struct MitmModule: Identifiable, Codable, Equatable, Sendable {
         networkHosts = try fields.decode([String].self, forKey: .networkHosts)
         autoQUIC = try fields.decode(Bool.self, forKey: .autoQUIC)
         scripts = try fields.decode([String: String].self, forKey: .scripts)
+        scriptRefs = try fields.decodeIfPresent([String: ScriptReference].self, forKey: .scriptRefs)
         updatedAt = try fields.decodeIfPresent(Date.self, forKey: .updatedAt)
         format = try fields.decode(String.self, forKey: .format)
         description = try fields.decode(String.self, forKey: .description)

@@ -28,6 +28,7 @@ type moduleImporter struct {
 	values        map[string]string
 	stashArgs     map[string]any
 	types         map[string]string
+	scripts       map[scriptKey]*sharedScript
 	tls, http     importedMITM
 	line          int
 	pendingRules  bool
@@ -57,6 +58,15 @@ func parseExternalModule(input moduleInput) (moduleOutput, error) {
 	}
 	m.inferPlainHTTP()
 	tls, plain := m.tls, m.http
+	// Negative-only all-port lists are bypass policies, never an instruction
+	// to intercept every other connection.
+	if len(tls.Domain) == 0 && len(tls.Rules) == 0 && !m.pendingRules {
+		for _, s := range m.out.ExtraScopes {
+			if !s.Plain && s.Port == 0 && len(s.Exclude) > 0 && m.policyAllowed() {
+				m.out.Bypass = s.Exclude
+			}
+		}
+	}
 	for _, rule := range tls.Rules {
 		if pattern, ok := rule["url"].(string); ok {
 			rule["url"] = normalizeImportedPattern(pattern)
@@ -101,7 +111,7 @@ func parseExternalModule(input moduleInput) (moduleOutput, error) {
 }
 
 var stashModuleKey = regexp.MustCompile("(?m)^(?:http|script-providers|cron|rules|hosts):[ \\t]*(?:$|[\\r\\n#{])")
-var qxRoute = regexp.MustCompile(`(?i)^(?:host(?:-suffix)?|domain(?:-suffix)?|ip-cidr6?|ip6-cidr)\s*,`)
+var qxRoute = regexp.MustCompile(`(?i)^(?:(?:host|domain)(?:-suffix|-keyword|-wildcard)?|ip-cidr6?|ip6-cidr|and|or|not)\s*,`)
 
 // Some ICU-style resource lists escape underscores. Leave escaped backslashes
 // intact: the same spelling after a literal backslash has a different meaning.
@@ -355,7 +365,7 @@ func (m *moduleImporter) sections(text, path string) {
 		case section == "panel":
 			m.panel(line)
 		case section == "rule" || section == "filter_local" || section == "" && qxRoute.MatchString(line):
-			m.routeRule(line)
+			m.routeRule(line, e.text)
 		case section == "host" && hasValue:
 			m.routeHost(key, strings.TrimSpace(value))
 		case section == "task_local":
@@ -445,6 +455,10 @@ func (m *moduleImporter) loonParameter(line string) {
 // Tokenize either a positional rule or a comma-separated option list. Regex
 // escapes must survive, and commas inside JSON or regex quantifiers are data.
 func moduleTokens(s string, separator byte) []string {
+	return splitModuleTokens(s, separator, false)
+}
+
+func splitModuleTokens(s string, separator byte, strict bool) []string {
 	var tokens []string
 	var quote byte
 	start, depth := 0, 0
@@ -471,15 +485,22 @@ func moduleTokens(s string, separator byte) []string {
 			case '}', ']', ')':
 				if depth > 0 {
 					depth--
+				} else if strict {
+					return nil
 				}
 			}
 		}
 		if depth == 0 && (c == separator || (separator == ' ' && c == '\t')) {
 			if token := strings.TrimSpace(s[start:i]); token != "" {
 				tokens = append(tokens, token)
+			} else if strict {
+				return nil
 			}
 			start = i + 1
 		}
+	}
+	if strict && (quote != 0 || depth != 0 || strings.TrimSpace(s[start:]) == "") {
+		return nil
 	}
 	if token := strings.TrimSpace(s[start:]); token != "" {
 		tokens = append(tokens, token)

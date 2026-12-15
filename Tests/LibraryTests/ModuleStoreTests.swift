@@ -101,7 +101,7 @@ struct ModuleStoreTests {
         let script = "https://assets.test/test.js"
         let store = ModuleStore(file: file) { url, limit, _ in
             #expect(url.absoluteString == script)
-            #expect(limit == 256 * 1024)
+            #expect(limit == 2 * 1024 * 1024)
             return Data("$done({});".utf8)
         }
         var draft = MitmModule()
@@ -150,6 +150,29 @@ struct ModuleStoreTests {
         await #expect(throws: URLError.self) { try await offline.download(saved) }
         try offline.setEnabled(true, id: saved.id)
         #expect(ModuleStore(file: file).modules.first?.source == source)
+    }
+
+    @Test func sharedLargeScriptsSurviveReorderAndOwnerRemoval() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let body = "/*" + String(repeating: "x", count: 320 * 1024) + "*/\n$done({})"
+        let store = ModuleStore(file: file) { _, _, _ in Data(body.utf8) }
+        for name in ["a", "b"] {
+            var module = MitmModule()
+            module.source = """
+            hostname = example.org
+            ^https://example.org/\(name) url script-response-body https://files.example/\(name).js
+            """
+            try store.save(try await store.download(module))
+        }
+        let stored = try Data(contentsOf: file)
+        #expect(stored.count < body.utf8.count + 8192)
+        let loaded = ModuleStore(file: file)
+        #expect(loaded.modules == store.modules)
+        try loaded.move(fromOffsets: IndexSet(integer: 1), toOffset: 0)
+        let owner = try #require(loaded.modules.first)
+        try loaded.remove(id: owner.id)
+        let remaining = try #require(ModuleStore(file: file).modules.first)
+        #expect(remaining.scripts["https://files.example/a.js"] == body)
     }
 
     @Test func binaryResourcesAreCheckedBeforeEnablingAndPersistOffline() async throws {

@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/metacubex/mihomo/config"
+	C "github.com/metacubex/mihomo/constant"
+	"github.com/metacubex/mihomo/rewrite"
 )
 
 func TestModuleRoutesRequirePermission(t *testing.T) {
@@ -26,9 +28,89 @@ func TestModuleRoutesRejectBroadPolicies(t *testing.T) {
 		"DOMAIN,*.example.org,DIRECT", "DOMAIN,example.org,Custom", "HOST-KEYWORD,com,REJECT",
 		"IP-CIDR,0.0.0.0/0,REJECT", "IP-CIDR6,::/0,DIRECT", "RULE-SET,http://example.org/list,REJECT",
 		"RULE-SET,https://bad.example/set,Custom", "DOMAIN,example.org,DIRECT,unknown",
+		"DOMAIN-WILDCARD,*.co.uk,REJECT", "DOMAIN-KEYWORD,net,REJECT",
+		"OR,((DOMAIN,api.example.org),(NETWORK,UDP)),REJECT",
+		"AND,((NOT,((DOMAIN,example.org))),(DST-PORT,443)),REJECT",
+		"AND,((DOMAIN,example.org),(DST-PORT,0)),REJECT",
+		"AND,((DOMAIN,example.org),(UNKNOWN,true)),REJECT",
+		"AND,((DOMAIN,example.org),,(NETWORK,TCP)),REJECT",
+		"AND,((DOMAIN,example.org),(NETWORK,TCP)broken),REJECT",
+		"AND,((DOMAIN,example.org),(NOT,((NETWORK,TCP),(NETWORK,UDP)))),REJECT",
+		"AND,((DOMAIN,example.org),(IP-CIDR,0.0.0.0/0)),DIRECT",
+		"AND,((DOMAIN,example.org),(NETWORK,TCP)),REJECT,unsupported",
 	} {
 		if _, err := parseExternalModule(moduleInput{Source: "[Rule]\n" + rule, AllowPolicy: true}); err == nil {
 			t.Errorf("unsupported rule accepted: %s", rule)
+		}
+	}
+}
+
+func TestModuleRoutesLogic(t *testing.T) {
+	const source = `[Rule]
+DOMAIN-SUFFIX,example.org,DIRECT
+AND,((OR,((DOMAIN,api.example.org),(DOMAIN,cdn.example.org))),(NETWORK,UDP),(DST-PORT,443),(NOT,((DOMAIN-KEYWORD,cdn)))),REJECT,pre-matching,no-track
+AND,((DOMAIN-WILDCARD,*.test.org),(PROTOCOL,QUIC)),REJECT
+AND,((DST-PORT,443),(IP-CIDR,192.0.2.1/32,no-resolve)),DIRECT
+DOMAIN-KEYWORD,httpdns,REJECT`
+	denied, err := parseExternalModule(moduleInput{Source: source})
+	if err != nil || len(denied.Routes.rules) != 0 || !denied.Routes.present {
+		t.Fatalf("unapproved routing: %+v, %v", denied.Routes, err)
+	}
+	out, err := parseExternalModule(moduleInput{Source: source, AllowPolicy: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := config.DefaultRawConfig()
+	out.Routes.apply(raw)
+	if len(raw.Rule) != 5 || !strings.HasPrefix(raw.Rule[0], "AND,") || !strings.Contains(raw.Rule[3], "/32,no-resolve") {
+		t.Fatalf("normalized: %v; warnings %v", raw.Rule, out.Warnings)
+	}
+	cfg, err := config.ParseRawConfig(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta := C.Metadata{Host: "api.example.org", NetWork: C.UDP, DstPort: 443}
+	check := func(rule int, want bool) {
+		t.Helper()
+		if ok, _ := cfg.Rules[rule].Match(&meta, C.RuleMatchHelper{}); ok != want {
+			t.Errorf("rule %d: host %s port %d matched %t", rule, meta.Host, meta.DstPort, ok)
+		}
+	}
+	check(0, true)
+	meta.DstPort = 8443
+	check(0, false)
+	meta.DstPort = 443
+	meta.Host = "cdn.example.org"
+	check(0, false)
+	meta.Host = "cdn.test.org"
+	check(2, false)
+	meta.QUIC = true
+	check(2, true)
+	meta.NetWork = C.TCP
+	check(2, false)
+	meta.Host = "other.example.org"
+	meta.NetWork = C.UDP
+	check(2, false)
+}
+
+func TestModuleRouteHTTPConditions(t *testing.T) {
+	const source = `[MITM]
+hostname=api.example.org
+[Rule]
+AND,((URL-REGEX,"^https://api.example.org/item/\d{2,4}$"),(USER-AGENT,"App.iOS*")),REJECT,no-track
+AND,((URL-REGEX,^https://),(UNSUPPORTED,x)),REJECT`
+	_, scopes, err := compileModule(moduleInput{Source: source})
+	if err != nil || len(scopes) != 1 || len(scopes[0].Rules) != 1 {
+		t.Fatalf("expected exactly one HTTP action, got %v, %v", scopes, err)
+	}
+	rule := scopes[0].Rules[0]
+	expr, err := rewrite.CompileRulePattern(rule.RequestHeaders["User-Agent"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for ua, want := range map[string]bool{"App.iOS/5": true, "AppXiOS": false, "Other": false} {
+		if got, err := expr.MatchString(ua); err != nil || got != want {
+			t.Errorf("%q matched %t: %v", ua, got, err)
 		}
 	}
 }
@@ -105,6 +187,59 @@ hosts:
 	out, err := parseExternalModule(input)
 	if err != nil || len(out.Warnings) != 0 || out.Routes.hosts["test.example.org"] != "2001:db8::1" || !slices.Equal(out.Routes.rules, []string{"DOMAIN,example.org,DIRECT"}) {
 		t.Fatalf("stash: %+v %v", out, err)
+	}
+}
+
+func TestModuleProxyRouteNeedsExistingGroup(t *testing.T) {
+	out, err := parseExternalModule(moduleInput{Source: "[Rule]\nDOMAIN,example.org,PROXY\nIP-CIDR,192.0.2.1/32,PROXY,no-resolve", AllowPolicy: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := config.DefaultRawConfig()
+	raw.Rule = []string{"MATCH,DIRECT"}
+	out.Routes.apply(raw)
+	if !slices.Equal(raw.Rule, []string{"MATCH,DIRECT"}) {
+		t.Fatalf("missing target: %v", raw.Rule)
+	}
+	raw.ProxyGroup = []map[string]any{{"name": "PROXY", "type": "select", "proxies": []any{"DIRECT"}}}
+	out.Routes.apply(raw)
+	if len(raw.Rule) != 3 {
+		t.Fatalf("existing target: %v", raw.Rule)
+	}
+	if _, err := config.ParseRawConfig(raw); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestModuleCustomExitRequiresExplicitChoice(t *testing.T) {
+	const source = `arguments:
+  egress: {type: input, default: 'Office'}
+rules:
+  - 'AND,((DST-PORT,443),(IP-CIDR,192.0.2.1/32,no-resolve)),${args.egress}'
+  - 'DOMAIN,example.org,DIRECT'
+`
+	in := moduleInput{AllowPolicy: true, Source: source}
+	for _, choice := range []string{"", "Office", "office", "Office,unknown"} {
+		if choice != "" {
+			in.Values = map[string]string{"egress": choice}
+		}
+		out, err := parseExternalModule(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw := config.DefaultRawConfig()
+		raw.ProxyGroup = []map[string]any{{"name": "Office", "type": "select", "proxies": []any{"DIRECT"}}}
+		out.Routes.apply(raw)
+		want := []string{"DOMAIN,example.org,DIRECT"}
+		if choice == "Office" {
+			want = append([]string{"AND,((DST-PORT,443),(IP-CIDR,192.0.2.1/32,no-resolve)),Office"}, want...)
+		}
+		if !slices.Equal(raw.Rule, want) {
+			t.Errorf("choice %q: %v", choice, raw.Rule)
+		}
+		if _, err := config.ParseRawConfig(raw); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

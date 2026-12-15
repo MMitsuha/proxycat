@@ -9,7 +9,29 @@ import (
 
 	"github.com/metacubex/mihomo/component/scriptjob"
 	"github.com/metacubex/mihomo/rewrite"
+	"go.yaml.in/yaml/v3"
 )
+
+type scriptKey struct {
+	source, family string
+	job, object    bool
+}
+
+// The first occurrence in the emitted YAML owns the scalar. Subsequent
+// references (including plain HTTP versus HTTPS) use a YAML alias.
+type sharedScript struct {
+	node     yaml.Node
+	argument string
+	written  bool
+}
+
+func (s *sharedScript) MarshalYAML() (any, error) {
+	if s.written {
+		return &yaml.Node{Kind: yaml.AliasNode, Value: s.node.Anchor, Alias: &s.node}, nil
+	}
+	s.written = true
+	return &s.node, nil
+}
 
 func (m *moduleImporter) scriptLine(line string) {
 	words := moduleTokens(line, ' ')
@@ -211,18 +233,40 @@ func (m *moduleImporter) addScript(name string, opts map[string]string, source s
 			return
 		}
 	}
-	family := strings.ReplaceAll(m.out.Format, " ", "")
-	adapter := rewrite.CompatScript
-	if opts["__typed-argument"] == "true" {
-		adapter = rewrite.CompatScriptObject
-	}
-	code := adapter(source, opts["argument"], family, job)
-	m.size += len(code)
-	if m.size > 4<<20 {
-		m.err = fmt.Errorf("expanded module is too large")
+	if len(source) > rewrite.MaxModuleScriptBytes {
+		m.err = fmt.Errorf("line %d: module script exceeds 2 MiB", m.line)
 		return
 	}
-	entry := map[string]any{"script": code}
+	if m.scripts == nil {
+		m.scripts = make(map[scriptKey]*sharedScript)
+	}
+	key := scriptKey{source: source, family: strings.ReplaceAll(m.out.Format, " ", ""), job: job, object: opts["__typed-argument"] == "true"}
+	script := m.scripts[key]
+	if script == nil {
+		adapter := rewrite.CompatScript
+		if key.object {
+			adapter = rewrite.CompatScriptObject
+		}
+		code := adapter(source, opts["argument"], key.family, job)
+		m.size += len(code)
+		// The task and HTTP adapters have distinct entry points but their
+		// common input is still a single module resource.
+		other := key
+		other.job = !job
+		if m.scripts[other] != nil {
+			m.size -= len(source)
+		}
+		if m.size > 4<<20 {
+			m.err = fmt.Errorf("expanded module is too large")
+			return
+		}
+		script = &sharedScript{argument: opts["argument"], node: yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Anchor: fmt.Sprintf("script%d", len(m.scripts)), Value: code}}
+		m.scripts[key] = script
+	}
+	entry := map[string]any{"script": script}
+	if opts["argument"] != script.argument {
+		entry["script-argument"] = opts["argument"]
+	}
 	// The source URL and intercepted hosts are not outbound authorizations.
 	if len(m.input.NetworkHosts) > 0 {
 		entry["network-hosts"] = m.input.NetworkHosts

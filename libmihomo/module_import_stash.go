@@ -116,7 +116,7 @@ func (m *moduleImporter) stash(source string) {
 		if section == "rules" && value.Kind == yaml.SequenceNode {
 			for _, n := range value.Content {
 				m.line = n.Line
-				m.routeRule(m.fill(n.Value))
+				m.routeRule(m.fill(n.Value), n.Value)
 			}
 		} else if section == "hosts" && value.Kind == yaml.MappingNode {
 			for j := 0; j < len(value.Content); j += 2 {

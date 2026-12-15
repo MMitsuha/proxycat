@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/metacubex/mihomo/config"
+	"github.com/metacubex/mihomo/rules/common"
 	"golang.org/x/net/publicsuffix"
 )
 
@@ -20,18 +21,22 @@ const (
 // Only normalized, explicitly permitted entries reach the runtime profile.
 // Keep the presence bit separate so a denied module can still be previewed.
 type moduleRoutes struct {
-	present bool
-	rules   []string
-	hosts   map[string]string
+	present               bool
+	rules                 []string
+	pre                   []string
+	noTrack, namedTargets bool
+	hosts                 map[string]string
 }
 
 func (r moduleRoutes) hasPolicy() bool { return r.present }
 
 func (r *moduleRoutes) append(other moduleRoutes) error {
-	if len(r.rules)+len(other.rules) > maxModuleRouteRules || len(r.hosts)+len(other.hosts) > maxModuleRouteHosts {
+	if len(r.rules)+len(r.pre)+len(other.rules)+len(other.pre) > maxModuleRouteRules || len(r.hosts)+len(other.hosts) > maxModuleRouteHosts {
 		return errors.New("too many module routing rules or hosts")
 	}
 	r.present = r.present || other.present
+	r.namedTargets = r.namedTargets || other.namedTargets
+	r.pre = append(r.pre, other.pre...)
 	r.rules = append(r.rules, other.rules...)
 	if len(other.hosts) != 0 && r.hosts == nil {
 		r.hosts = make(map[string]string)
@@ -45,8 +50,24 @@ func (r *moduleRoutes) append(other moduleRoutes) error {
 }
 
 func (r moduleRoutes) apply(raw *config.RawConfig) {
-	if len(r.rules) > 0 {
-		raw.Rule = slices.Concat(r.rules, raw.Rule)
+	if len(r.rules)+len(r.pre) > 0 {
+		rules := slices.Concat(r.pre, r.rules)
+		if r.namedTargets {
+			// Recheck on every profile switch. Never fall back to DIRECT.
+			available := map[string]bool{"DIRECT": true, "REJECT": true, "REJECT-DROP": true}
+			for _, list := range [][]map[string]any{raw.ProxyGroup, raw.Proxy} {
+				for _, v := range list {
+					if name, ok := v["name"].(string); ok && name != "" {
+						available[name] = true
+					}
+				}
+			}
+			rules = slices.DeleteFunc(rules, func(line string) bool {
+				_, _, target, _ := common.ParseRulePayload(line, true)
+				return !available[target]
+			})
+		}
+		raw.Rule = slices.Concat(rules, raw.Rule)
 	}
 	if len(r.hosts) == 0 {
 		return
@@ -117,36 +138,58 @@ func (m *moduleImporter) routeHost(name, value string) {
 	hosts[domain] = ip.String()
 }
 
-func (m *moduleImporter) routeRule(line string) {
-	// URL-REGEX is evaluated against decrypted HTTP, never by the routing
-	// engine. The module must still supply a positive HTTP or MITM scope.
-	if kind, rest, found := strings.Cut(line, ","); found && strings.EqualFold(strings.TrimSpace(kind), "URL-REGEX") {
-		last := strings.LastIndexByte(rest, ',')
-		if last > 0 {
-			action := strings.ToLower(strings.TrimSpace(rest[last+1:]))
-			pattern := unquoteModule(rest[:last])
-			if pattern != "" && (action == "reject" || action == "reject-drop" || action == "reject-no-drop") {
-				m.tls.Rules = append(m.tls.Rules, map[string]any{"action": action, "url": pattern})
-				return
+type routeOptions struct {
+	noResolve, pre, noTrack bool
+}
+
+func (m *moduleImporter) routeRule(line, template string) {
+	parts := splitModuleTokens(line, ',', true)
+	if len(parts) < 3 {
+		m.warn("incomplete routing rule")
+		return
+	}
+	var opts routeOptions
+	for len(parts) > 3 {
+		switch strings.ToLower(parts[len(parts)-1]) {
+		case "no-resolve":
+			opts.noResolve = true
+		case "pre-matching":
+			opts.pre = true
+		case "no-track":
+			opts.noTrack = true
+		default:
+			// A bare URL regex may contain unescaped commas.
+			if strings.EqualFold(parts[0], "URL-REGEX") {
+				parts = []string{parts[0], strings.Join(parts[1:len(parts)-1], ","), parts[len(parts)-1]}
+				continue
 			}
+			m.warn("unsupported routing option")
+			return
 		}
-		m.warn("unsupported URL-REGEX action")
+		parts = parts[:len(parts)-1]
+	}
+	kind, value, target := strings.ToUpper(parts[0]), unquoteModule(parts[1]), strings.ToUpper(parts[2])
+	http := kind == "URL-REGEX" || kind == "AND" && strings.Contains(strings.ToUpper(value), "URL-REGEX,")
+	if opts.noTrack && !m.out.Routes.noTrack && (m.input.AllowPolicy || http) {
+		m.out.Routes.noTrack = true
+		m.warn("no-track does not change local connection logging")
+	}
+	if http {
+		m.httpRoute(kind, value, target)
 		return
 	}
-	parts := strings.SplitN(line, ",", 5)
-	if len(parts) < 3 || len(parts) > 4 || len(parts) == 4 && !strings.EqualFold(strings.TrimSpace(parts[3]), "no-resolve") {
-		m.warn("unsupported routing rule or option")
-		return
-	}
-	kind := strings.ToUpper(strings.TrimSpace(parts[0]))
-	target := strings.ToUpper(strings.TrimSpace(parts[2]))
 	switch target {
-	case "DIRECT", "REJECT", "REJECT-DROP":
+	case "DIRECT", "REJECT", "REJECT-DROP", "PROXY":
 	default:
-		m.warn("unsupported routing policy")
-		return
+		// Only an explicit choice in the parameters page may supply a
+		// custom exit. A module's own default is not user authorization.
+		fields := splitModuleTokens(template, ',', true)
+		if len(fields) < 3 || !m.chosenRouteTarget(fields[2], parts[2]) {
+			m.warn("unsupported routing policy")
+			return
+		}
+		target = parts[2]
 	}
-	value := unquoteModule(parts[1])
 	if kind == "RULE-SET" || kind == "DOMAIN-SET" {
 		ref, err := url.Parse(value)
 		if err != nil || ref.Scheme != "https" || ref.Hostname() == "" || ref.User != nil {
@@ -154,53 +197,57 @@ func (m *moduleImporter) routeRule(line string) {
 			return
 		}
 		if m.policyAllowed() {
-			m.routeSet(kind, value, target, len(parts) == 4)
+			m.routeSet(kind, value, target, opts)
 		}
 		return
 	}
-	m.routeEntry(kind, value, target, len(parts) == 4)
+	m.routeEntry(kind, value, target, opts)
 }
 
-func (m *moduleImporter) routeEntry(kind, value, target string, noResolve bool) {
-	switch kind {
-	case "DOMAIN", "DOMAIN-SUFFIX", "HOST", "HOST-SUFFIX":
-		name, ok := moduleRouteName(value)
-		if !ok {
-			m.warn("invalid routing domain")
-			return
-		}
-		kind = strings.Replace(kind, "HOST", "DOMAIN", 1)
-		value = name
-	case "IP-CIDR", "IP-CIDR6", "IP6-CIDR":
-		prefix, err := netip.ParsePrefix(value)
-		if err != nil || prefix.Addr().Is4In6() || prefix.Addr().Is4() != (kind == "IP-CIDR") ||
-			prefix.Addr().Is4() && prefix.Bits() < 24 || prefix.Addr().Is6() && prefix.Bits() < 48 {
-			m.warn("invalid or overly broad routing network")
-			return
-		}
-		if kind == "IP6-CIDR" {
-			kind = "IP-CIDR6"
-		}
-		value = prefix.Masked().String()
-		if noResolve {
-			target += ",no-resolve"
-		}
-	default:
-		m.warn("unsupported routing rule")
+func (m *moduleImporter) chosenRouteTarget(token, target string) bool {
+	if target == "" || len(target) > 256 || strings.ContainsAny(target, ",\r\n\x00") {
+		return false
+	}
+	if !strings.HasPrefix(token, "${args.") && !strings.HasPrefix(token, "{{{") && !(m.out.Format == "Loon" && strings.HasPrefix(token, "{")) {
+		return false
+	}
+	key := strings.TrimPrefix(strings.TrimSpace(strings.Trim(strings.TrimPrefix(token, "$"), "{}")), "args.")
+	return m.input.Values[key] == target && m.values[key] == target
+}
+
+func (m *moduleImporter) routeEntry(kind, value, target string, opts routeOptions) {
+	budget := 128
+	selector, bounded := moduleSelector(kind, value, opts.noResolve, 0, &budget)
+	if selector == "" || !bounded {
+		m.warn("unsupported or overly broad routing selector")
 		return
 	}
 	if !m.policyAllowed() {
 		return
 	}
-	if len(m.out.Routes.rules) >= maxModuleRouteRules {
+	r := &m.out.Routes
+	if len(r.rules)+len(r.pre) >= maxModuleRouteRules {
 		m.err = errors.New("too many module routing rules")
 		return
 	}
-	m.out.Routes.rules = append(m.out.Routes.rules, kind+","+value+","+target)
+	if target != "DIRECT" && target != "REJECT" && target != "REJECT-DROP" && !r.namedTargets {
+		r.namedTargets = true
+		m.warn("named routing targets require an exact proxy or group name in the active profile")
+	}
+	// mihomo puts no-resolve after the top-level target, but inside
+	// each CIDR leaf of a logical expression.
+	if before, found := strings.CutSuffix(selector, ",no-resolve"); found {
+		selector, target = before, target+",no-resolve"
+	}
+	dst := &r.rules
+	if opts.pre {
+		dst = &r.pre
+	}
+	*dst = append(*dst, selector+","+target)
 }
 
 // A downloaded set supplies selectors only, never policies or further URLs.
-func (m *moduleImporter) routeSet(kind, address, target string, noResolve bool) {
+func (m *moduleImporter) routeSet(kind, address, target string, opts routeOptions) {
 	data, ready := m.cachedModuleFile(address)
 	if !ready {
 		return
@@ -219,17 +266,19 @@ func (m *moduleImporter) routeSet(kind, address, target string, noResolve bool) 
 		}
 		if kind == "DOMAIN-SET" {
 			if suffix, found := strings.CutPrefix(line, "."); found {
-				m.routeEntry("DOMAIN-SUFFIX", suffix, target, false)
+				m.routeEntry("DOMAIN-SUFFIX", suffix, target, opts)
 			} else {
-				m.routeEntry("DOMAIN", line, target, false)
+				m.routeEntry("DOMAIN", line, target, opts)
 			}
 			continue
 		}
-		fields := strings.SplitN(line, ",", 3)
-		if len(fields) < 2 || len(fields) == 3 && !strings.EqualFold(strings.TrimSpace(fields[2]), "no-resolve") {
+		fields := splitModuleTokens(line, ',', true)
+		if len(fields) < 2 || len(fields) > 3 || len(fields) == 3 && !strings.EqualFold(fields[2], "no-resolve") {
 			m.warn("unsupported rule set entry")
 			continue
 		}
-		m.routeEntry(strings.ToUpper(strings.TrimSpace(fields[0])), strings.TrimSpace(fields[1]), target, noResolve || len(fields) == 3)
+		entry := opts
+		entry.noResolve = opts.noResolve || len(fields) == 3
+		m.routeEntry(strings.ToUpper(fields[0]), unquoteModule(fields[1]), target, entry)
 	}
 }

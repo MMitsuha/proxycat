@@ -12,7 +12,7 @@ public final class ModuleStore {
     public private(set) var refreshErrors: [UUID: String] = [:]
 
     private static let maximumCatalogBytes = 8 * 1024 * 1024
-    private static let maximumScriptBytes = 256 * 1024
+    private static let maximumScriptBytes = 2 * 1024 * 1024
     private static let maximumFileBytes = 1024 * 1024
     private let file: URL
     private let fetch: @Sendable (URL, Int, Bool) async throws -> Data
@@ -29,9 +29,24 @@ public final class ModuleStore {
         do {
             let data = try Data(contentsOf: file)
             guard data.count <= Self.maximumCatalogBytes else { throw ModuleStoreError.tooLarge }
-            let saved = try JSONDecoder().decode([MitmModule].self, from: data)
+            var saved = try JSONDecoder().decode([MitmModule].self, from: data)
             guard saved.allSatisfy({ $0.revision != nil }), Set(saved.map(\.id)).count == saved.count else {
                 throw ModuleStoreError.unreadable
+            }
+            // Resolve only direct references to original bodies. Reverse
+            // order keeps earlier owners intact while checking their URLs.
+            for index in saved.indices.reversed() {
+                guard let refs = saved[index].scriptRefs else { continue }
+                guard refs.count + saved[index].scripts.count <= 64 else { throw ModuleStoreError.unreadable }
+                for (url, ref) in refs {
+                    guard (0...index).contains(ref.index), !ref.url.isEmpty, saved[index].scripts[url] == nil,
+                          saved[ref.index].scriptRefs?[ref.url] == nil,
+                          let script = saved[ref.index].scripts[ref.url], !script.isEmpty else {
+                        throw ModuleStoreError.unreadable
+                    }
+                    saved[index].scripts[url] = script
+                }
+                saved[index].scriptRefs = nil
             }
             modules = saved
             loadError = nil
@@ -57,7 +72,7 @@ public final class ModuleStore {
             _ = try ModuleResourceFetcher.checkedURL(module.url)
             guard module.updatedAt != nil else { throw ModuleStoreError.changed }
         }
-        let input = try JSONEncoder().encode(module)
+        let input = try JSONEncoder().encode(Self.compacted([module])[0])
         guard input.count <= Self.maximumCatalogBytes else { throw ModuleStoreError.tooLarge }
         let result = LibmihomoCompileModule(String(decoding: input, as: UTF8.self))
         guard let compiled = try? JSONDecoder().decode(Compilation.self, from: Data(result.utf8)) else {
@@ -119,11 +134,18 @@ public final class ModuleStore {
             throw ModuleStoreError.review
         }
         var remaining = Self.maximumCatalogBytes - draft.source.utf8.count
+        var bodies: [Data: String] = [:]
         for address in draft.scriptURLs where draft.scripts[address] == nil {
             let limit = min(remaining, Self.maximumScriptBytes)
-            let script = try await text(address, limit: limit, automatic: automatic)
+            let bytes = try await resource(address, limit: limit, automatic: automatic)
+            if let existing = bodies[bytes] {
+                draft.scripts[address] = existing
+                continue
+            }
+            guard let script = String(data: bytes, encoding: .utf8) else { throw ModuleStoreError.notText }
+            bodies[bytes] = script
             draft.scripts[address] = script
-            remaining -= script.utf8.count
+            remaining -= bytes.count
         }
         for address in draft.fileURLs where draft.files[address] == nil {
             let limit = min(remaining, Self.maximumFileBytes)
@@ -223,10 +245,32 @@ public final class ModuleStore {
             lhs.networkHosts == rhs.networkHosts && lhs.autoQUIC == rhs.autoQUIC
     }
 
+    // Rebuild references on every write so reordering or deleting the first
+    // module can never leave a stale owner. Equal URLs can have different versions.
+    private static func compacted(_ records: [MitmModule]) -> [MitmModule] {
+        var owners: [Data: MitmModule.ScriptReference] = [:]
+        var result = records
+        for (index, record) in records.enumerated() {
+            var refs: [String: MitmModule.ScriptReference] = [:]
+            for url in record.scripts.keys.sorted() {
+                guard let body = record.scripts[url] else { continue }
+                let key = Data(body.utf8)
+                if let owner = owners[key] {
+                    refs[url] = owner
+                    result[index].scripts.removeValue(forKey: url)
+                } else {
+                    owners[key] = .init(index: index, url: url)
+                }
+            }
+            result[index].scriptRefs = refs.isEmpty ? nil : refs
+        }
+        return result
+    }
+
     private func publish(_ next: [MitmModule]) throws {
         guard loadError == nil else { throw ModuleStoreError.unreadable }
         guard next != modules else { return }
-        let data = try JSONEncoder().encode(next)
+        let data = try JSONEncoder().encode(Self.compacted(next))
         guard data.count <= Self.maximumCatalogBytes else { throw ModuleStoreError.tooLarge }
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: file, options: .atomic)
