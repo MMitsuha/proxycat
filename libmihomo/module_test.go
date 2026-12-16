@@ -83,7 +83,7 @@ func TestModuleCatalogOverlay(t *testing.T) {
 	}
 	one := moduleInput{ID: "one", Enabled: true, Source: sampleModule}
 	write([]moduleInput{{ID: "two", Source: "garbage"}, one})
-	scopes, err := loadModuleCatalog(path, &config.RawConfig{})
+	scopes, err := loadModuleCatalog(path, &config.RawConfig{}, 0)
 	if err != nil || len(scopes) != 1 {
 		t.Fatalf("catalog: %v, %v", scopes, err)
 	}
@@ -95,12 +95,12 @@ func TestModuleCatalogOverlay(t *testing.T) {
 		t.Fatalf("unexpected MITM config: %+v", cfg.Mitm)
 	}
 	write([]moduleInput{one, {ID: "two", Enabled: true, Source: "garbage"}})
-	if scopes, err := loadModuleCatalog(path, &config.RawConfig{}); err == nil || len(scopes) > 0 {
+	if scopes, err := loadModuleCatalog(path, &config.RawConfig{}, 0); err == nil || len(scopes) > 0 {
 		t.Fatal("partial catalog applied")
 	}
 	one.Enabled = false
 	write([]moduleInput{one})
-	if scopes, err := loadModuleCatalog(path, &config.RawConfig{}); err != nil || len(scopes) != 0 {
+	if scopes, err := loadModuleCatalog(path, &config.RawConfig{}, 0); err != nil || len(scopes) != 0 {
 		t.Fatal("disabled module still active")
 	}
 }
@@ -112,7 +112,7 @@ func TestModuleCatalogRequiresOneBoundedArray(t *testing.T) {
 		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
 			t.Fatal(err)
 		}
-		_, err := loadModuleCatalog(path, new(config.RawConfig))
+		_, err := loadModuleCatalog(path, new(config.RawConfig), 0)
 		return err
 	}
 	for _, input := range []string{"", "null", "{}", "[{}", "[{},]", "[{}] []", "[{}] garbage"} {

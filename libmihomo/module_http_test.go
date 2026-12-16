@@ -37,6 +37,31 @@ http-response ^http:\/\/news\.example\.test:8080\/app\/v1\.json script-path=` + 
 	}
 }
 
+func TestModuleInferredHTTPBeforeFileDownload(t *testing.T) {
+	const asset = "https://cdn.example.test/data"
+	const pattern = "^http://news\\.example\\.test/picture"
+	for _, source := range []string{
+		"[Map Local]\n" + pattern + " data-type=file, data=" + asset,
+		pattern + " url echo-response text/plain echo-response " + asset,
+		"[Body Rewrite]\nhttp-response-jq " + pattern + " jq-path=" + asset,
+	} {
+		in := moduleInput{Source: source}
+		preview, _, err := compileModule(in)
+		if err != nil || !slices.Equal(preview.FileURLs, []string{asset}) {
+			t.Fatalf("discovery for %q: %+v, %v", source, preview, err)
+		}
+		in.Files = map[string][]byte{asset: []byte(".")}
+		_, scopes, err := compileModule(in)
+		if err != nil || len(scopes) != 1 || !scopes[0].HTTPOnly || !slices.Equal(scopes[0].Domain, []string{"news.example.test"}) {
+			t.Fatalf("cached %q: %+v, %v", source, scopes, err)
+		}
+	}
+	mixed := pattern + " url reject\n[Map Local]\n^https://other\\.example\\.test/ data-type=file, data=" + asset
+	if _, _, err := compileModule(moduleInput{Source: mixed}); err == nil {
+		t.Fatal("unresolved HTTPS file rule allowed implicit scope")
+	}
+}
+
 func TestModulePlainHTTPDoesNotExpandScope(t *testing.T) {
 	for _, pattern := range []string{
 		`http://news\.example\.test/`, `^https://news\.example\.test/`, `^https?://news\.example\.test/`, `^http://news.example.test/`,

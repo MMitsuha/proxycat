@@ -1,6 +1,7 @@
 package libmihomo
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -9,6 +10,32 @@ import (
 	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/rewrite"
 )
+
+func TestModuleCatalogRouteLimits(t *testing.T) {
+	first := moduleInput{Enabled: true, AllowPolicy: true, Source: "[Rule]\n" +
+		strings.Repeat("DOMAIN,one.example.org,REJECT,pre-matching\n", maxModuleRouteRules-1)}
+	next := moduleInput{Enabled: true, AllowPolicy: true, Source: "[Rule]\nDOMAIN,two.example.org,DIRECT"}
+	check := func(wantLimit bool) {
+		t.Helper()
+		catalog, err := json.Marshal([]moduleInput{first, next})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, raw := range []*config.RawConfig{nil, config.DefaultRawConfig()} {
+			_, err = decodeModuleCatalog(strings.NewReader(string(catalog)), raw)
+			if (err != nil) != wantLimit || IsModuleRouteLimitError(err) != wantLimit {
+				t.Fatalf("want route limit %t, got %v", wantLimit, err)
+			}
+		}
+	}
+	check(false)
+	next.Source += "\nDOMAIN,three.example.org,DIRECT"
+	check(true)
+	next.AllowPolicy = false
+	check(false)
+	next.AllowPolicy, next.Enabled = true, false
+	check(false)
+}
 
 func TestModuleRoutesRequirePermission(t *testing.T) {
 	const source = `[Rule]

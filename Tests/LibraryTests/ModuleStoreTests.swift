@@ -55,6 +55,84 @@ struct ModuleStoreTests {
         }
     }
 
+    @Test func combinedPolicyLimitsRejectChangesBeforePublication() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = ModuleStore(file: file)
+        func hosts(_ range: ClosedRange<Int>) -> String {
+            "[Host]\n" + range.map { "h\($0).example.org = 192.0.2.1" }.joined(separator: "\n")
+        }
+        var first = MitmModule()
+        first.enabled = true
+        first.allowPolicy = true
+        first.source = hosts(1...300)
+        try store.save(first)
+        var second = MitmModule()
+        second.allowPolicy = true
+        second.source = hosts(301...600)
+        try store.save(second)
+        let saved = try Data(contentsOf: file)
+        #expect(throws: ModuleStoreError.routeLimit) { try store.setEnabled(true, id: second.id) }
+        #expect(try Data(contentsOf: file) == saved)
+        #expect(store.modules.map(\.enabled) == [true, false])
+        second = try #require(store.modules.last)
+        second.enabled = true
+        second.source = hosts(301...512)
+        try store.save(second)
+        let atLimit = try Data(contentsOf: file)
+        second = try #require(store.modules.last)
+        second.source = hosts(301...513)
+        #expect(throws: ModuleStoreError.routeLimit) { try store.save(second) }
+        #expect(try Data(contentsOf: file) == atLimit)
+        try store.setEnabled(false, id: first.id)
+        try store.save(second)
+        #expect(ModuleStore(file: file).modules.map(\.enabled) == [false, true])
+    }
+
+    @Test func cancelledRefreshCanRetryOnNextForeground() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        actor Fetcher {
+            var attempts = 0
+            let started = AsyncOneShot()
+            let finish = AsyncOneShot()
+            func fetch(_ data: Data, automatic: Bool) async throws -> Data {
+                if automatic {
+                    attempts += 1
+                    if attempts == 1 {
+                        started.signal()
+                        await finish.wait()
+                        try Task.checkCancellation()
+                    }
+                }
+                return data
+            }
+        }
+        let fetcher = Fetcher()
+        let source = Data(local("Auto").source.utf8)
+        let store = ModuleStore(file: file) { _, _, automatic in
+            try await fetcher.fetch(source, automatic: automatic)
+        }
+        var remote = MitmModule()
+        remote.url = "https://modules.example.org/demo"
+        remote.enabled = true
+        remote.automaticallyUpdates = true
+        try store.save(try await store.download(remote))
+        let before = store.modules
+        let due = Date.now.addingTimeInterval(86_401)
+        let original = Task { await store.refreshDueRemoteModules(at: due) }
+        await fetcher.started.wait()
+        original.cancel()
+        #expect(store.refreshErrors.isEmpty)
+        #expect(store.modules == before)
+        let retry = due.addingTimeInterval(1)
+        // Release the old download after the next foreground check begins.
+        Task { @MainActor in fetcher.finish.signal() }
+        await store.refreshDueRemoteModules(at: retry)
+        await original.value
+        #expect(store.refreshErrors.isEmpty)
+        #expect(await fetcher.attempts == 2)
+        #expect(store.modules.first?.updatedAt == retry)
+    }
+
     @Test func staleEditCannotReenableOrRecreateDeletedModule() throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let store = ModuleStore(file: file)

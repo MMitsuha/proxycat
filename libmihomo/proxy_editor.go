@@ -234,7 +234,15 @@ func normalizeEncodedVLESS(body string) (*url.URL, error) {
 	if !ok || strings.ContainsAny(string(decoded), "/?#\r\n") || strings.Contains(endpoint, "@") {
 		return nil, errInvalidProxyLink
 	}
-	uuid := strings.TrimPrefix(strings.TrimPrefix(userinfo, "auto:"), ":")
+	uuid := userinfo
+	if cipher, id, found := strings.Cut(userinfo, ":"); found {
+		switch strings.ToLower(cipher) {
+		case "", "auto", "none":
+			uuid = id
+		default:
+			return nil, errInvalidProxyLink
+		}
+	}
 	if uuid == "" || strings.Contains(uuid, ":") {
 		return nil, errInvalidProxyLink
 	}

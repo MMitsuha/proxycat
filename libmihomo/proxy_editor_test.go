@@ -95,6 +95,7 @@ func TestProxyEditorImportEncodedVLESS(t *testing.T) {
 	}{
 		{"empty cipher and escaped scheme", `vless\://` + base64.RawStdEncoding.EncodeToString([]byte(":"+uuid+"@edge.example:443")) + query, "edge.example"},
 		{"auto cipher and IPv6", "vless://" + base64.URLEncoding.EncodeToString([]byte("auto:"+uuid+"@[2001:db8::1]:443")) + query, "2001:db8::1"},
+		{"none cipher", "vless://" + base64.RawStdEncoding.EncodeToString([]byte("none:"+uuid+"@edge.example:443")) + query, "edge.example"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			data, err := ImportProxyLink(" \n" + tc.link + "\n ")
@@ -138,6 +139,8 @@ func TestProxyEditorRejectsInvalidChanges(t *testing.T) {
 		"something invalid",
 		"trojan://a@edge.example:443#A\ntrojan://b@edge.example:443#B",
 		"vless://" + base64.RawStdEncoding.EncodeToString([]byte("edge.example:443")),
+		"vless://" + base64.RawStdEncoding.EncodeToString([]byte("other:abc@edge.example:443")),
+		"vless://" + base64.RawStdEncoding.EncodeToString([]byte("none::abc@edge.example:443")),
 	} {
 		if _, err := ImportProxyLink(link); err == nil {
 			t.Fatal("accepted invalid or multiple links")

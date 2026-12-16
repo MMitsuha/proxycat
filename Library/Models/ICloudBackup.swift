@@ -82,14 +82,36 @@ public struct ICloudBackupSnapshot: Codable, Equatable, Sendable {
     }
 
     public static func checksum(for content: ICloudBackupContent) throws -> String {
-        let data = try canonicalEncoder.encode(content)
-        let digest = SHA256.hash(data: data)
+        // Devices may check a subscription at different times. Its URL,
+        // update policy and actual YAML still participate in conflict detection.
+        var normalized = content
+        for index in normalized.profiles.indices where normalized.profiles[index].profile.remoteURL != nil {
+            normalized.profiles[index].profile.lastUpdated = nil
+        }
+        return try digest(normalized, encoder: canonicalEncoder)
+    }
+
+    // Recognize existing baselines with check dates, both before and after
+    // the runtime preferences were added. The next sync stores the new hash.
+    static func matchesPreviousChecksum(_ previous: String?, content: ICloudBackupContent, checksum: String) throws -> Bool {
+        guard let previous else { return false }
+        if previous == checksum { return true }
+        if content.profiles.contains(where: { $0.profile.remoteURL != nil && $0.profile.lastUpdated != nil }),
+           try digest(content, encoder: canonicalEncoder) == previous { return true }
+        let expanded = canonicalEncoder
+        expanded.userInfo[RuntimeSettings.Snapshot.omitDefaultPreferences] = nil
+        return try digest(content, encoder: expanded) == previous
+    }
+
+    private static func digest(_ content: ICloudBackupContent, encoder: JSONEncoder) throws -> String {
+        let digest = try SHA256.hash(data: encoder.encode(content))
         return digest.map { String(format: "%02x", $0) }.joined()
     }
 
     nonisolated static var canonicalEncoder: JSONEncoder {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
+        encoder.userInfo[RuntimeSettings.Snapshot.omitDefaultPreferences] = true
         return encoder
     }
 

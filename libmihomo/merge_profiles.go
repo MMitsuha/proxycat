@@ -24,8 +24,8 @@ import (
 //     rules, keeping source order within each set.
 //   - mitm: enabled interception scopes are unioned when a single block
 //     can represent the result. Rules are appended with exact duplicates
-//     dropped. The merge refuses to activate rules or jobs from a disabled
-//     MITM block. Other mitm keys keep the first value.
+//     dropped. Jobs keep the first definition of each name. The merge
+//     refuses to broaden a rule's scope or activate disabled blocks.
 //
 // Content moved out of a later profile must not use YAML anchors or
 // aliases; the merge fails instead of producing a document whose
@@ -590,6 +590,10 @@ func (m *profileMerger) mergeMitm(fields []mergeField, index int, enabledMitm bo
 			if err := m.mergeMitmRules(baseMitm, f.value, index); err != nil {
 				return err
 			}
+		case "jobs":
+			if err := mergeMitmJobs(baseMitm, f.value, index); err != nil {
+				return err
+			}
 		default:
 			if enabledMitm && (f.key.Value == "encrypted-sni-policy" || f.key.Value == "auto-quic-fallback") {
 				continue
@@ -598,6 +602,34 @@ func (m *profileMerger) mergeMitm(fields []mergeField, index int, enabledMitm bo
 				continue
 			}
 			baseMitm.Content = append(baseMitm.Content, f.key, f.value)
+		}
+	}
+	return nil
+}
+
+func mergeMitmJobs(block, src *yaml.Node, index int) error {
+	if src.ShortTag() == "!!null" {
+		return nil
+	}
+	if src.Kind != yaml.SequenceNode {
+		return fmt.Errorf("profile %d: mitm.jobs must be a list", index+1)
+	}
+	dst, err := listInSection(block, "jobs", "mitm.jobs")
+	if err != nil {
+		return err
+	}
+	seen := make(map[string]bool)
+	for _, list := range []*yaml.Node{dst, src} {
+		for _, item := range list.Content {
+			var job struct{ Name string }
+			if err := item.Decode(&job); err != nil {
+				return fmt.Errorf("invalid mitm.jobs entry: %w", err)
+			}
+			name := strings.TrimSpace(job.Name)
+			if list == src && (name == "" || !seen[name]) {
+				dst.Content = append(dst.Content, item)
+			}
+			seen[name] = true
 		}
 	}
 	return nil

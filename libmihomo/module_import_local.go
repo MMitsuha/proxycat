@@ -58,9 +58,13 @@ func (m *moduleImporter) cachedModuleFile(raw string) ([]byte, bool) {
 	return data, true
 }
 
-func (m *moduleImporter) cachedRewriteFile(raw string) ([]byte, bool) {
-	m.pendingRules = true
-	return m.cachedModuleFile(raw)
+func (m *moduleImporter) cachedRewriteFile(raw, pattern string) ([]byte, bool) {
+	data, ready := m.cachedModuleFile(raw)
+	if !ready {
+		m.pendingRules = true
+		m.pendingHTTP = append(m.pendingHTTP, pattern)
+	}
+	return data, ready
 }
 
 func (m *moduleImporter) simpleResponse(pattern, text string) {
@@ -106,7 +110,7 @@ func (m *moduleImporter) echoResponse(pattern string, args []string) {
 		m.warn("invalid echo-response headers")
 		return
 	}
-	data, ready := m.cachedRewriteFile(args[len(args)-1])
+	data, ready := m.cachedRewriteFile(args[len(args)-1], pattern)
 	if ready {
 		m.localAnswer(pattern, data, "200", headers)
 	}
@@ -184,7 +188,7 @@ func (m *moduleImporter) mapLocal(line string) {
 	}
 	if source != "" {
 		var ready bool
-		body, ready = m.cachedRewriteFile(source)
+		body, ready = m.cachedRewriteFile(source, pattern)
 		if !ready {
 			return
 		}

@@ -178,7 +178,9 @@ public final class ICloudBackupStore {
                     }
                 } else if let cloud {
                     let cloudChecksum = try ICloudBackupSnapshot.checksum(for: cloud.content)
-                    guard cloudChecksum == state.lastSyncedChecksum || cloudChecksum == checksum else {
+                    guard try cloudChecksum == checksum || ICloudBackupSnapshot.matchesPreviousChecksum(
+                        state.lastSyncedChecksum, content: cloud.content, checksum: cloudChecksum
+                    ) else {
                         throw SyncInterruption.cloudBackupChanged(cloud)
                     }
                 }
@@ -242,10 +244,10 @@ public final class ICloudBackupStore {
         guard let lastSyncedChecksum = state.lastSyncedChecksum else {
             throw ICloudBackupError.conflict
         }
-        if localChecksum == lastSyncedChecksum {
+        if try ICloudBackupSnapshot.matchesPreviousChecksum(lastSyncedChecksum, content: localContent, checksum: localChecksum) {
             try await apply(cloudSnapshot, replacing: local)
             updateSyncedState(snapshot: cloudSnapshot, checksum: cloudChecksum)
-        } else if cloudChecksum == lastSyncedChecksum {
+        } else if try ICloudBackupSnapshot.matchesPreviousChecksum(lastSyncedChecksum, content: cloudSnapshot.content, checksum: cloudChecksum) {
             try await upload(localContent, checksum: localChecksum, replacing: cloudSnapshot, to: url)
         } else {
             throw ICloudBackupError.conflict

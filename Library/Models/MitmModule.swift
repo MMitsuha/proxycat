@@ -115,12 +115,13 @@ public struct ModuleParameter: Identifiable, Codable, Equatable, Sendable {
 }
 
 enum ModuleStoreError: LocalizedError, Equatable {
-    case invalidURL, tooLarge, notText, missingScripts, missingFiles, changed, unreadable, invalid, review
+    case invalidURL, tooLarge, notText, missingScripts, missingFiles, changed, unreadable, invalid, review, routeLimit
 
     var errorDescription: String? {
         switch self {
         case .invalidURL: String(localized: "Enter an HTTPS URL without credentials.", bundle: .main)
         case .tooLarge: String(localized: "The module or its resources exceed the size limit.", bundle: .main)
+        case .routeLimit: String(localized: "Enabled modules can contain up to 4096 routing rules and 512 host overrides in total.", bundle: .main)
         case .notText: String(localized: "The module source must be UTF-8 text.", bundle: .main)
         case .missingScripts: String(localized: "Download the referenced scripts before enabling this module.", bundle: .main)
         case .missingFiles: String(localized: "Download the referenced files before enabling this module.", bundle: .main)

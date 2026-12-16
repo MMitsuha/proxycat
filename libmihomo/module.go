@@ -1,6 +1,7 @@
 package libmihomo
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -132,7 +133,22 @@ func (in *moduleInput) resolveScripts(owners map[int]moduleInput) error {
 	return nil
 }
 
-func loadModuleCatalog(path string, raw *config.RawConfig) ([]config.RawMitm, error) {
+// ValidateModuleRoutes checks the same enabled policy entries, in the same
+// order, as the tunnel. Non-policy records can still own shared scripts.
+func ValidateModuleRoutes(catalog []byte) error {
+	_, err := decodeModuleCatalog(bytes.NewReader(catalog), nil)
+	return err
+}
+
+func loadModuleCatalog(path string, raw *config.RawConfig, profileBytes int) ([]config.RawMitm, error) {
+	guard := activeReloadGuard()
+	var providers int64
+	if guard != nil {
+		providers = cachedProviderBytes(raw)
+		if err := guard.check(int64(profileBytes), providers); err != nil {
+			return nil, err
+		}
+	}
 	if path == "" {
 		return nil, nil
 	}
@@ -148,11 +164,22 @@ func loadModuleCatalog(path string, raw *config.RawConfig) ([]config.RawMitm, er
 	if err != nil {
 		return nil, fmt.Errorf("read modules: %w", err)
 	}
-	invalid := errors.New("invalid module catalog")
-	if info.Size() > maxModuleCatalog {
-		return nil, invalid
+	if !info.Mode().IsRegular() || info.Size() > maxModuleCatalog {
+		return nil, errors.New("invalid module catalog")
 	}
-	reader := &io.LimitedReader{R: file, N: maxModuleCatalog + 1}
+	if guard != nil {
+		// Imported modules expand into YAML and compiled scripts. Charge the
+		// same per-byte allowance as profile YAML, on the descriptor we read.
+		if err := guard.check(int64(profileBytes)+info.Size(), providers); err != nil {
+			return nil, err
+		}
+	}
+	return decodeModuleCatalog(file, raw)
+}
+
+func decodeModuleCatalog(source io.Reader, raw *config.RawConfig) ([]config.RawMitm, error) {
+	invalid := errors.New("invalid module catalog")
+	reader := &io.LimitedReader{R: source, N: maxModuleCatalog + 1}
 	dec := json.NewDecoder(reader)
 	if token, err := dec.Token(); err != nil || token != json.Delim('[') {
 		return nil, invalid
@@ -170,7 +197,7 @@ func loadModuleCatalog(path string, raw *config.RawConfig) ([]config.RawMitm, er
 		if len(record.Scripts) != 0 {
 			owners[i] = moduleInput{Scripts: record.Scripts, ScriptRefs: record.ScriptRefs}
 		}
-		if !record.Enabled {
+		if !record.Enabled || (raw == nil && !record.AllowPolicy) {
 			continue
 		}
 		if err := record.resolveScripts(owners); err != nil {
@@ -193,7 +220,9 @@ func loadModuleCatalog(path string, raw *config.RawConfig) ([]config.RawMitm, er
 		if err := routes.append(result.Routes); err != nil {
 			return nil, fmt.Errorf("module %d: %w", i+1, err)
 		}
-		modules = append(modules, scopes...)
+		if raw != nil {
+			modules = append(modules, scopes...)
+		}
 	}
 	if token, err := dec.Token(); err != nil || token != json.Delim(']') {
 		return nil, invalid
@@ -201,7 +230,9 @@ func loadModuleCatalog(path string, raw *config.RawConfig) ([]config.RawMitm, er
 	if _, err := dec.Token(); err != io.EOF || reader.N == 0 {
 		return nil, invalid
 	}
-	routes.apply(raw)
+	if raw != nil {
+		routes.apply(raw)
+	}
 	return modules, nil
 }
 

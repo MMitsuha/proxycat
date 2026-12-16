@@ -45,6 +45,7 @@ mitm:
     - a.example
   ports:
     - 443
+    - 80
   rules:
     - url: "https://a.example/rewrite.js"
       action: reject
@@ -252,6 +253,41 @@ func TestMergeProfilesCombinesEverything(t *testing.T) {
 	ruleList, ok := mitm["rules"].([]any)
 	if !ok || len(ruleList) != 2 {
 		t.Fatalf("mitm.rules = %#v, want both distinct rules", mitm["rules"])
+	}
+}
+
+func TestMergeProfilesKeepsRulesWithinOriginalScope(t *testing.T) {
+	const rule = "rules: [{url: '.*', action: reject}]"
+	const a = "mitm: {enable: true, domain: [a.example], ports: [443], " + rule + "}"
+	const noPorts = "mitm: {enable: true, domain: [a.example], " + rule + "}"
+	for _, pair := range [][2]string{
+		{a, "mitm: {enable: true, domain: [b.example], ports: [443]}"},
+		{a, "mitm: {enable: true, ports: [443]}"},
+		{a, "mitm: {enable: true, domain: [a.example], ports: [80]}"},
+		{noPorts, a},
+	} {
+		for _, sources := range [][]string{{pair[0], pair[1]}, {pair[1], pair[0]}} {
+			data, _ := json.Marshal(sources)
+			if out, err := MergeProfiles(data); err == nil || !strings.Contains(err.Error(), "mitm.rules") {
+				t.Fatalf("expected rule scope refusal for %v, got %s, %v", sources, out, err)
+			}
+		}
+	}
+	wide := "mitm: {enable: true, domain: [b.example, a.example], ports: [443], " + rule + "}"
+	mergeProfiles(t, wide, "mitm: {enable: true, domain: [a.example], ports: [443]}")
+	mergeProfiles(t, wide, strings.Replace(a, "action: reject", "action: reject, enabled: false", 1))
+}
+
+func TestMergeProfilesPreservesNamedJobs(t *testing.T) {
+	const a = "mitm: {enable: true, jobs: [{name: alpha, script: 'function run() { return 1 }'}]}"
+	const b = "mitm: {enable: true, jobs: [{name: beta, script: 'function run() { return 2 }'}, {name: ' alpha ', script: 'function run() { return 3 }'}]}"
+	merged := mergeProfiles(t, a, b)
+	if err := Validate([]byte(merged)); err != nil {
+		t.Fatal(err)
+	}
+	jobs := mergedRoot(t, merged)["mitm"].(map[string]any)["jobs"]
+	if !slices.Equal(mappingNames(t, jobs), []string{"alpha", "beta"}) || !strings.Contains(merged, "return 1") || strings.Contains(merged, "return 3") {
+		t.Fatalf("incorrect jobs: %s", merged)
 	}
 }
 

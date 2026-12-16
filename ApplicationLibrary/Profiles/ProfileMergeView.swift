@@ -23,8 +23,8 @@ struct ProfileMergeView: View {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(profile.name)
-                            if let url = profile.remoteURL {
-                                Text(url.absoluteString)
+                            if let host = profile.remoteURL?.host() {
+                                Text(verbatim: host)
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)

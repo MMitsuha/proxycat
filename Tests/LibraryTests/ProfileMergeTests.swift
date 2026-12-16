@@ -67,6 +67,12 @@ import Testing
         try await LibmihomoBridge.validateAsync(yaml: Data(merged.utf8))
     }
 
+    @Test func rejectsWideningRewriteScopeAcrossTheGoBridge() {
+        let a = "mitm: {enable: true, ports: [443], domain: [a.example], rules: [{url: '.*', action: reject}]}"
+        let b = "mitm: {enable: true, ports: [443], domain: [b.example]}"
+        #expect(throws: ProfileMergeError.ruleScope) { try ProfileMerge.merge(sources: [a, b]) }
+    }
+
     @Test func specificRulesPrecedeFallbackAcrossTheGoBridge() throws {
         let merged = try ProfileMerge.merge(sources: ["rules: ['MATCH,DIRECT']", "rules: ['DOMAIN,example.org,REJECT']"])
         let specific = try #require(merged.range(of: "DOMAIN,example.org,REJECT"))

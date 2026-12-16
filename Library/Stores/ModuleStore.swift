@@ -16,7 +16,7 @@ public final class ModuleStore {
     private static let maximumFileBytes = 1024 * 1024
     private let file: URL
     private let fetch: @Sendable (URL, Int, Bool) async throws -> Data
-    @ObservationIgnored private var refreshing = false
+    @ObservationIgnored private var refreshFinished: AsyncOneShot?
     @ObservationIgnored private var lastAttempt: [UUID: Date] = [:]
 
     init(file: URL, fetch: @escaping @Sendable (URL, Int, Bool) async throws -> Data = ModuleResourceFetcher.fetch) {
@@ -159,17 +159,27 @@ public final class ModuleStore {
 
     /// Foreground checks only. Do not refresh a disabled module or one with policy access.
     public func refreshDueRemoteModules(at now: Date = .now) async {
-        guard !refreshing, loadError == nil else { return }
-        refreshing = true
-        defer { refreshing = false }
+        // SwiftUI may start a new foreground check before the cancelled
+        // download has unwound. Recheck eligibility once it finishes.
+        while let pending = refreshFinished {
+            guard !Task.isCancelled else { return }
+            await pending.wait()
+        }
+        guard !Task.isCancelled, loadError == nil else { return }
+        let finished = AsyncOneShot()
+        refreshFinished = finished
+        defer {
+            refreshFinished = nil
+            finished.signal()
+        }
         for id in modules.map(\.id) {
             guard !Task.isCancelled else { return }
             guard let saved = modules.first(where: { $0.id == id }), saved.automaticallyUpdates,
                   saved.enabled, !saved.allowPolicy, !saved.url.isEmpty, let checked = saved.updatedAt,
                   now.timeIntervalSince(max(checked, lastAttempt[id] ?? .distantPast)) >= 86_400 else { continue }
-            lastAttempt[id] = now
             do {
                 var draft = try await download(saved, automatic: true)
+                try Task.checkCancellation()
                 guard let key = saved.scopeKey, !key.isEmpty, key == draft.scopeKey else {
                     throw ModuleStoreError.review
                 }
@@ -177,7 +187,9 @@ public final class ModuleStore {
                 try save(draft)
             } catch {
                 guard !Task.isCancelled else { return }
+                if error is CancellationError || (error as? URLError)?.code == .cancelled { continue }
                 if modules.first(where: { $0.id == id })?.revision == saved.revision {
+                    lastAttempt[id] = now
                     refreshErrors[id] = error.localizedDescription
                 }
             }
@@ -201,8 +213,9 @@ public final class ModuleStore {
         var next = modules
         draft.revision = UUID()
         if let index { next[index] = draft } else { next.append(draft) }
-        try publish(next)
+        try publish(next, checkRoutes: draft.enabled && draft.allowPolicy)
         refreshErrors[module.id] = nil
+        lastAttempt[module.id] = nil
     }
 
     public func setEnabled(_ enabled: Bool, id: UUID) throws {
@@ -235,7 +248,7 @@ public final class ModuleStore {
         let items = offsets.map { modules[$0] }
         for index in offsets.reversed() { next.remove(at: index) }
         next.insert(contentsOf: items, at: destination - offsets.count(in: 0..<destination))
-        try publish(next)
+        try publish(next, checkRoutes: true)
     }
 
     private static func sameRuntimeInput(_ lhs: MitmModule, _ rhs: MitmModule) -> Bool {
@@ -267,11 +280,21 @@ public final class ModuleStore {
         return result
     }
 
-    private func publish(_ next: [MitmModule]) throws {
+    private func publish(_ next: [MitmModule], checkRoutes: Bool = false) throws {
         guard loadError == nil else { throw ModuleStoreError.unreadable }
         guard next != modules else { return }
         let data = try JSONEncoder().encode(Self.compacted(next))
         guard data.count <= Self.maximumCatalogBytes else { throw ModuleStoreError.tooLarge }
+        // Preview already enforces per-module limits. Always permit disabling
+        // or removing modules, including from older, over-limit catalogs.
+        if checkRoutes, next.lazy.filter({ $0.enabled && $0.allowPolicy }).prefix(2).count == 2 {
+            var error: NSError?
+            LibmihomoValidateModuleRoutes(data, &error)
+            if let error {
+                if LibmihomoIsModuleRouteLimitError(error) { throw ModuleStoreError.routeLimit }
+                throw ProfileValidationError(message: error.localizedDescription)
+            }
+        }
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: file, options: .atomic)
         let needsReload = !modules.filter(\.enabled).elementsEqual(next.filter(\.enabled), by: Self.sameRuntimeInput)

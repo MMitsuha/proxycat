@@ -20,12 +20,7 @@ var controllerUploadMu sync.Mutex
 // Both entry points have decoded the YAML once at this point. Provider
 // payloads and rule matchers have yet to be built.
 func parseReloadCandidate(raw *config.RawConfig, profileBytes int) (*config.Config, error) {
-	if guard := activeReloadGuard(); guard != nil {
-		if err := guard.check(int64(profileBytes), cachedProviderBytes(raw)); err != nil {
-			return nil, err
-		}
-	}
-	modules, err := loadModuleCatalog(moduleFilePath.Load(), raw)
+	modules, err := loadModuleCatalog(moduleFilePath.Load(), raw, profileBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -126,5 +121,6 @@ func reloadFromController(ctx context.Context, body io.Reader, contentLength int
 	if err != nil {
 		return http.StatusBadRequest, err
 	}
+	NotifyModuleEvent("profile-reloaded")
 	return http.StatusNoContent, nil
 }

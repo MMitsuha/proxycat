@@ -16,6 +16,7 @@ public enum ProfileMerge {
         let input = try JSONEncoder().encode(sources)
         var error: NSError?
         let result = LibmihomoMergeProfiles(input, &error)
+        if let error, LibmihomoIsMergeRuleScopeError(error) { throw ProfileMergeError.ruleScope }
         if let error { throw error }
         guard let result, !result.isEmpty else {
             throw ProfileMergeError.emptyResult
@@ -27,6 +28,7 @@ public enum ProfileMerge {
 public enum ProfileMergeError: LocalizedError {
     case notEnoughProfiles
     case emptyResult
+    case ruleScope
 
     public var errorDescription: String? {
         switch self {
@@ -34,6 +36,8 @@ public enum ProfileMergeError: LocalizedError {
             return String(localized: "Select at least two profiles to merge.", bundle: .main)
         case .emptyResult:
             return String(localized: "Merging produced an empty configuration.", bundle: .main)
+        case .ruleScope:
+            return String(localized: "Merging would apply MITM rules to additional traffic. Check the domains, ports and encrypted SNI settings.", bundle: .main)
         }
     }
 }

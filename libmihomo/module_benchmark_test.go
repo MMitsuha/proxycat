@@ -33,7 +33,7 @@ func BenchmarkModuleCatalogResources(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		modules, err := loadModuleCatalog(path, new(config.RawConfig))
+		modules, err := loadModuleCatalog(path, new(config.RawConfig), 0)
 		if err != nil || len(modules) != 24 {
 			b.Fatalf("loaded %d modules: %v", len(modules), err)
 		}
@@ -87,7 +87,7 @@ func BenchmarkModuleCatalog(b *testing.B) {
 	}
 	for b.Loop() {
 		raw := new(config.RawConfig)
-		modules, err := loadModuleCatalog(path, raw)
+		modules, err := loadModuleCatalog(path, raw, 0)
 		if err != nil {
 			b.Fatal(err)
 		}

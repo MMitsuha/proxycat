@@ -5378,6 +5378,35 @@
         }
       }
     },
+    "Enabled modules can contain up to 4096 routing rules and 512 host overrides in total." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يمكن أن تتضمن الوحدات المفعّلة ما مجموعه 4096 قاعدة توجيه و512 تعيينًا للمضيفين كحد أقصى."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有効なモジュール全体で、ルーティングルールは4096件、ホストの上書きは512件までです。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Во всех включённых модулях суммарно допускается до 4096 правил маршрутизации и 512 переопределений хостов."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已启用的模块合计最多可包含 4096 条分流规则和 512 条主机映射。"
+          }
+        }
+      }
+    },
     "Encrypted SNI" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8312,6 +8341,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "合并配置"
+          }
+        }
+      }
+    },
+    "Merging would apply MITM rules to additional traffic. Check the domains, ports and encrypted SNI settings." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "سيؤدي الدمج إلى تطبيق قواعد MITM على حركة مرور إضافية. تحقّق من النطاقات والمنافذ وإعدادات SNI المشفّر."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結合すると MITM ルールの適用範囲が広がります。ドメイン、ポート、暗号化 SNI の設定を確認してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "После объединения правила MITM будут применяться к дополнительному трафику. Проверьте домены, порты и настройки зашифрованного SNI."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "合并会扩大 MITM 规则的作用范围。请检查域名、端口和加密 SNI 设置。"
           }
         }
       }

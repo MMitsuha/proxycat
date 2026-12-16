@@ -2,6 +2,7 @@ package libmihomo
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,9 +14,58 @@ import (
 	"time"
 
 	"github.com/metacubex/mihomo/log"
+	"github.com/metacubex/mihomo/rewrite"
 	"github.com/metacubex/mihomo/tunnel"
 	pb "github.com/proxycat/libmihomo/proto/command"
 )
+
+func TestControllerReloadDispatchesEventToNewModule(t *testing.T) {
+	profile := tunnelTestSession(t)
+	if profile == "" {
+		return
+	}
+	if err := Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer Stop()
+	const script = "https://assets.example.org/event.js"
+	catalog, err := json.Marshal([]moduleInput{{
+		ID: "cc2052eb-c5e0-42ee-8200-2fa402fc9d6d", Enabled: true,
+		Source:  "[Script]\nReload = type=event,event-name=profile-reloaded,script-path=" + script,
+		Scripts: map[string]string{script: `$notification.post("Reload","",$event.event);$done({})`},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(filepath.Dir(profile), "modules.json")
+	writeTunnelTestFile(t, path, string(catalog))
+	SetModuleFilePath(path)
+	seen := make(chan string, 2)
+	rewrite.SetScriptNotifier(func(_, body string) bool { seen <- body; return true })
+	defer rewrite.SetScriptNotifier(nil)
+	reload := func(body string, want int) {
+		t.Helper()
+		status, err := reloadFromController(t.Context(), strings.NewReader(body), int64(len(body)), true)
+		if status != want {
+			t.Fatalf("reload returned %d, want %d: %v", status, want, err)
+		}
+	}
+	reload(`{"payload":"rules: ['MATCH,REJECT']"}`, http.StatusNoContent)
+	select {
+	case event := <-seen:
+		if event != "profile-reloaded" {
+			t.Fatalf("unexpected event %q", event)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("new module did not receive reload event")
+	}
+	reload(`{"payload":"[invalid"}`, http.StatusBadRequest)
+	select {
+	case event := <-seen:
+		t.Fatalf("unexpected additional event %q", event)
+	case <-time.After(100 * time.Millisecond):
+	}
+}
 
 func TestControllerReloadDoesNotBlockStopOrApplyAfterRestart(t *testing.T) {
 	if tunnelTestSession(t) == "" {

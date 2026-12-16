@@ -86,6 +86,20 @@ func TestReloadRefusesBeforeApplyingCandidate(t *testing.T) {
 	if len(tunnel.Rules()) != 1 || tunnel.Rules()[0].Adapter() != "DIRECT" {
 		t.Fatal("provider refusal displaced the active rules")
 	}
+	write(path, "rules: [\"MATCH,REJECT\"]\n")
+	catalog := filepath.Join(dir, "modules.json")
+	write(catalog, "[invalid")
+	if err := os.Truncate(catalog, 2<<20); err != nil {
+		t.Fatal(err)
+	}
+	SetModuleFilePath(catalog)
+	if err := Reload(); !errors.Is(err, errReloadMemory) {
+		t.Fatalf("large catalog: got %v, want refusal before decoding", err)
+	}
+	if len(tunnel.Rules()) != 1 || tunnel.Rules()[0].Adapter() != "DIRECT" {
+		t.Fatal("catalog refusal displaced the active rules")
+	}
+	write(catalog, "[]")
 	checkWebReload(t, &available, dir)
 	write(path, "rules: [\"MATCH,REJECT\"]\n")
 	if err := Reload(); err != nil {

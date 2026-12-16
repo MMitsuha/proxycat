@@ -18,6 +18,9 @@ type mitmScope struct {
 	AutoQUICFallback bool                     `yaml:"auto-quic-fallback"`
 	Ports            []uint16                 `yaml:"ports"`
 	Policy           C.MitmEncryptedSNIPolicy `yaml:"encrypted-sni-policy"`
+	Rules            []struct {
+		Enabled *bool `yaml:"enabled"`
+	} `yaml:"rules"`
 }
 
 type mitmPortScope struct {
@@ -25,6 +28,11 @@ type mitmPortScope struct {
 	domains    map[string]bool
 	policy     C.MitmEncryptedSNIPolicy
 }
+
+var errMergeRuleScope = errors.New("merging would expand the interception scope of mitm.rules")
+
+// IsMergeRuleScopeError lets the app localize a refused rule scope change.
+func IsMergeRuleScopeError(err error) bool { return errors.Is(err, errMergeRuleScope) }
 
 func mergedMitmScope(roots []*yaml.Node) (mitmScope, error) {
 	var combined mitmScope
@@ -58,6 +66,7 @@ func mergedMitmScope(roots []*yaml.Node) (mitmScope, error) {
 		if !fallback.Enable {
 			fallback = scope
 		}
+		scopes[i] = scope
 		if len(scope.Ports) == 0 {
 			continue
 		}
@@ -77,7 +86,6 @@ func mergedMitmScope(roots []*yaml.Node) (mitmScope, error) {
 			combined.AutoQUICFallback = scope.AutoQUICFallback
 			quicWithDomains = len(scope.Domain) != 0
 		}
-		scopes[i] = scope
 		combined.Enable = true
 		policy := scope.Policy
 		if len(scope.Domain) == 0 {
@@ -141,10 +149,38 @@ func mergedMitmScope(roots []*yaml.Node) (mitmScope, error) {
 			combined.Policy = fallback.Policy
 		}
 	}
+	// The output has one rule list. Even a URL that looks host-specific
+	// can be an unanchored regexp, so never infer a narrower rule scope.
+	for i, scope := range scopes {
+		for _, rule := range scope.Rules {
+			if rule.Enabled != nil && !*rule.Enabled {
+				continue
+			}
+			if !coversMitmSelectors(scope.Ports, combined.Ports) ||
+				(len(scope.Domain) > 0 && (allDomains || !coversMitmSelectors(scope.Domain, combined.Domain))) ||
+				(scope.Policy != combined.Policy && (!allDomains || len(scope.ExcludeDomain) > 0)) {
+				return mitmScope{}, fmt.Errorf("profile %d: %w", i+1, errMergeRuleScope)
+			}
+			break
+		}
+	}
 	if err := checkMitmScopeProviders(roots, scopes, allDomains); err != nil {
 		return mitmScope{}, err
 	}
 	return combined, nil
+}
+
+func coversMitmSelectors[T comparable](source, combined []T) bool {
+	have := make(map[T]bool, len(source))
+	for _, item := range source {
+		have[item] = true
+	}
+	for _, item := range combined {
+		if !have[item] {
+			return false
+		}
+	}
+	return true
 }
 
 func checkDisabledMitmEntries(block *yaml.Node, index int) error {
@@ -173,6 +209,9 @@ func checkDisabledMitmEntries(block *yaml.Node, index int) error {
 
 func checkMitmScopeProviders(roots []*yaml.Node, scopes []mitmScope, allDomains bool) error {
 	for i, scope := range scopes {
+		if len(scope.Ports) == 0 {
+			continue
+		}
 		selectors := scope.ExcludeDomain
 		if !allDomains {
 			selectors = slices.Concat(selectors, scope.Domain)

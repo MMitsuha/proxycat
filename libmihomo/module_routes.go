@@ -30,9 +30,14 @@ type moduleRoutes struct {
 
 func (r moduleRoutes) hasPolicy() bool { return r.present }
 
+var errModuleRouteLimit = errors.New("too many module routing rules or hosts")
+
+// IsModuleRouteLimitError identifies an aggregate catalog limit rejection.
+func IsModuleRouteLimitError(err error) bool { return errors.Is(err, errModuleRouteLimit) }
+
 func (r *moduleRoutes) append(other moduleRoutes) error {
-	if len(r.rules)+len(r.pre)+len(other.rules)+len(other.pre) > maxModuleRouteRules || len(r.hosts)+len(other.hosts) > maxModuleRouteHosts {
-		return errors.New("too many module routing rules or hosts")
+	if len(r.rules)+len(r.pre)+len(other.rules)+len(other.pre) > maxModuleRouteRules {
+		return errModuleRouteLimit
 	}
 	r.present = r.present || other.present
 	r.namedTargets = r.namedTargets || other.namedTargets
@@ -43,6 +48,10 @@ func (r *moduleRoutes) append(other moduleRoutes) error {
 	}
 	for name, target := range other.hosts {
 		if _, exists := r.hosts[name]; !exists {
+			// Duplicate names retain their first definition and consume one slot.
+			if len(r.hosts) >= maxModuleRouteHosts {
+				return errModuleRouteLimit
+			}
 			r.hosts[name] = target
 		}
 	}

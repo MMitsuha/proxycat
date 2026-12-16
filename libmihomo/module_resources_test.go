@@ -67,7 +67,7 @@ func TestModuleScriptReferenceOwnership(t *testing.T) {
 		if err = os.WriteFile(path, data, 0600); err != nil {
 			t.Fatal(err)
 		}
-		return loadModuleCatalog(path, config.DefaultRawConfig())
+		return loadModuleCatalog(path, config.DefaultRawConfig(), 0)
 	}
 	scopes, err := parse(owner, other)
 	if err != nil || len(scopes) != 1 || len(scopes[0].Rules) != 1 {

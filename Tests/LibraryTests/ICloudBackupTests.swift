@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Testing
 @testable import Library
@@ -368,6 +369,66 @@ import Testing
         let webEditor = try #require(object["webEditor"] as? [String: Any])
         #expect(webEditor["isEnabled"] as? Bool == true)
         #expect(webEditor["port"] as? Int == 9_000)
+    }
+
+    @Test func canonicalChecksumPreservesLegacyDefaultsAndDetectsRealChanges() throws {
+        let original = #"{"hostSettings":{"autoConnect":{"cellular":0,"enabled":false,"fallback":0,"ssidRules":[]},"logRetention":0},"profiles":[],"runtimeSettings":{"disableExternalController":false,"logLevel":2}}"#
+        let data = Data(original.utf8)
+        let content = try JSONDecoder().decode(ICloudBackupContent.self, from: data)
+        #expect(try ICloudBackupSnapshot.canonicalEncoder.encode(content) == data)
+        let baseline = try ICloudBackupSnapshot.checksum(for: content)
+        for key in [\RuntimeSettings.Snapshot.enableLocalDevVPNLoopback, \.hideVPNIcon, \.enableAutoLatencyTest] {
+            var updated = content
+            updated.runtimeSettings[keyPath: key].toggle()
+            #expect(try ICloudBackupSnapshot.checksum(for: updated) != baseline)
+        }
+    }
+
+    @MainActor @Test(arguments: [false, true])
+    func upgradesSubscriptionChecksumWithoutOverwritingLocalEdits(expanded: Bool) async throws {
+        let fixture = try SyncFixture()
+        defer { fixture.cleanUp() }
+        let profile = try await fixture.profiles.importYAML(
+            .init(content: "mode: rule\n"), name: "Subscription", remoteURL: URL(string: "https://example.org")
+        )
+        await fixture.makeStore().backUpNow()
+        let original = try #require(try await ICloudBackupStore.readSnapshotIfExists(at: fixture.cloudURL))
+        let encoder = expanded ? JSONEncoder() : ICloudBackupSnapshot.canonicalEncoder
+        encoder.outputFormatting = [.sortedKeys]
+        let baseline = try SHA256.hash(data: encoder.encode(original.content)).map { String(format: "%02x", $0) }.joined()
+        try Data("""
+        {"isEnabled":true,"deviceID":"\(UUID().uuidString)","lastSyncedChecksum":"\(baseline)"}
+        """.utf8).write(to: URL(fileURLWithPath: fixture.statePath))
+        try await fixture.profiles.updateContent(of: profile, validatedYAML: .init(content: "mode: direct\n"))
+        let store = fixture.makeStore()
+        await store.syncNow()
+        #expect(store.phase == .ready)
+        let uploaded = try #require(try await ICloudBackupStore.readSnapshotIfExists(at: fixture.cloudURL))
+        #expect(uploaded.content.profiles.first?.yaml == "mode: direct\n")
+    }
+
+    @MainActor @Test func simultaneousSubscriptionChecksDoNotConflictOrRewriteBackup() async throws {
+        let fixture = try SyncFixture()
+        defer { fixture.cleanUp() }
+        let yaml = "mode: rule\n"
+        let profile = try await fixture.profiles.importYAML(
+            .init(content: yaml), name: "Subscription", remoteURL: URL(string: "https://example.org")
+        )
+        let store = fixture.makeStore()
+        await store.syncNow()
+        var cloud = try #require(try await ICloudBackupStore.readSnapshotIfExists(at: fixture.cloudURL))
+        cloud.content.profiles[0].profile.lastUpdated = Date(timeIntervalSince1970: 1_700_000_000)
+        try ICloudBackupSnapshot.fileEncoder.encode(cloud).write(to: fixture.cloudURL)
+        try await fixture.profiles.updateContent(of: profile, validatedYAML: .init(content: yaml))
+        await store.syncNow()
+        #expect(store.phase == .ready)
+        #expect(try await ICloudBackupStore.readSnapshotIfExists(at: fixture.cloudURL) == cloud)
+        #expect(fixture.profiles.active?.lastUpdated != cloud.content.profiles.first?.profile.lastUpdated)
+        cloud.content.profiles[0].yaml = "mode: global\n"
+        try ICloudBackupSnapshot.fileEncoder.encode(cloud).write(to: fixture.cloudURL)
+        try await fixture.profiles.updateContent(of: profile, validatedYAML: .init(content: "mode: direct\n"))
+        await store.syncNow()
+        #expect(store.phase == .conflict)
     }
 
     @Test func checksumTracksContentOnly() throws {

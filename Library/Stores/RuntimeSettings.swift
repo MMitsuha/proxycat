@@ -261,6 +261,33 @@ public final class RuntimeSettings {
 }
 
 extension RuntimeSettings.Snapshot {
+    private enum CodingKeys: String, CodingKey {
+        case activeProfileID, disableExternalController, logLevel
+        case enableLocalDevVPNLoopback, loopbackOnlyMode, hideVPNIcon, enableAutoLatencyTest
+    }
+
+    // Preserve the runtime file's explicit booleans, but keep the original
+    // checksum representation for preferences absent from older backups.
+    static let omitDefaultPreferences = CodingUserInfoKey(rawValue: "io.proxycat.omitDefaultPreferences")!
+
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        let compact = encoder.userInfo[Self.omitDefaultPreferences] as? Bool == true
+        try values.encodeIfPresent(activeProfileID, forKey: .activeProfileID)
+        try values.encode(disableExternalController, forKey: .disableExternalController)
+        try values.encode(logLevel, forKey: .logLevel)
+        try values.encodeIfPresent(loopbackOnlyMode, forKey: .loopbackOnlyMode)
+        if !compact || enableLocalDevVPNLoopback {
+            try values.encode(enableLocalDevVPNLoopback, forKey: .enableLocalDevVPNLoopback)
+        }
+        if !compact || hideVPNIcon {
+            try values.encode(hideVPNIcon, forKey: .hideVPNIcon)
+        }
+        if !compact || !enableAutoLatencyTest {
+            try values.encode(enableAutoLatencyTest, forKey: .enableAutoLatencyTest)
+        }
+    }
+
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         activeProfileID = try values.decodeIfPresent(UUID.self, forKey: .activeProfileID)

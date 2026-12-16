@@ -175,7 +175,7 @@ func (m *moduleImporter) rewriteLine(line string, bodySection bool) {
 func (m *moduleImporter) jsonRule(pattern, action string, args []string) {
 	expr := unquoteModule(strings.Join(args, " "))
 	if key, value, ok := strings.Cut(expr, "="); ok && strings.EqualFold(strings.TrimSpace(key), "jq-path") {
-		data, ready := m.cachedRewriteFile(unquoteModule(value))
+		data, ready := m.cachedRewriteFile(unquoteModule(value), pattern)
 		if !ready {
 			return
 		}
