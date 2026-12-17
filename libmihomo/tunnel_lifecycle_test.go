@@ -166,7 +166,7 @@ func TestStartFailsWhenTunCannotInitialize(t *testing.T) {
 	if err := Start(); err == nil || !strings.Contains(err.Error(), "TUN") {
 		t.Fatalf("Start with invalid TUN descriptor returned %v", err)
 	}
-	if started.Load() || listener.GetTunConf().Enable || cmdSrv.Load() != nil {
+	if started.Load() || listener.GetTunConf().Enable || cmdSrv.Load() != nil || tunnelSockets != nil {
 		t.Fatal("failed startup published a running session")
 	}
 	if err := Reload(); !errors.Is(err, errMihomoNotStarted) {

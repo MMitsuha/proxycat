@@ -131,8 +131,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         //    YAML from disk; this call returns the parser / apply
         //    error verbatim if either fails.
         ScriptNotifier.install()
+        #if os(macOS)
+        await pathMonitor.startAndWaitForPath()
+        #endif
         try LibmihomoBridge.start()
 
+        #if os(iOS)
         // 6. Watch the OS default network path. iOS surfaces Wi-Fi ↔
         //    cellular switches and post-sleep reconnects through
         //    NWPathMonitor; mihomo's own DefaultInterfaceMonitor can't
@@ -141,6 +145,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         //    silently go stale across a network change and the tunnel
         //    appears alive but forwards nothing.
         pathMonitor.start()
+        #endif
 
         Self.logger.info("startTunnel done")
     }

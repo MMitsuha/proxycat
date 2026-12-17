@@ -62,6 +62,7 @@ var (
 	pendingFd       int
 	stopDone        chan struct{}
 	activeTun       *listenerConfig.Tun
+	tunnelSockets   *outboundSockets
 
 	homeDir              atomicString
 	socketPath           atomicString
@@ -259,6 +260,11 @@ func Start() error {
 		return errMihomoStopping
 	}
 	startOOMKiller()
+	if runtime.GOOS == "darwin" && pendingFd > 0 {
+		// Live sockets can outlast a native or controller configuration reload.
+		tunnelSockets = newOutboundSockets()
+		tunnelSockets.install()
+	}
 	var err error
 	if session := pendingSession; session != nil {
 		pendingSession = nil
@@ -272,6 +278,7 @@ func Start() error {
 	}
 	if err != nil {
 		runningSession = nil
+		clearTunnelSockets()
 		pendingFd = 0
 		stopOOMKiller()
 		return err
@@ -457,6 +464,9 @@ func prepareDecodedConfig(raw *config.RawConfig, size int, settings RuntimeSetti
 	applyIOSDefaults(cfg)
 	if pendingFd > 0 {
 		applyTunFd(cfg, pendingFd)
+		if tunnelSockets != nil {
+			tunnelSockets.guard(cfg.Proxies)
+		}
 	}
 	return cfg, nil
 }
@@ -574,6 +584,7 @@ func Stop() {
 	runningSession = nil
 	pendingFd = 0
 	if !started.Swap(false) {
+		clearTunnelSockets()
 		// A prepared iOS session owns the watchdog even before Start.
 		stopOOMKiller()
 		startMu.Unlock()
@@ -595,6 +606,7 @@ func Stop() {
 	// well-formed even if Stop() is reached on an unexpected path.
 	StopLogFile()
 	shutdownCore()
+	clearTunnelSockets()
 	activeTun = nil
 	if coreReloadGuard != nil {
 		coreReloadGuard.lastBuildBytes = 0

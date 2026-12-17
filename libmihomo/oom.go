@@ -64,8 +64,9 @@ type oomWatchdog struct {
 	policyMu sync.RWMutex
 	policy   oomPolicy
 
-	state atomic.Uint32       // oomPressure
-	ios   iosPressureResponse // owned by run
+	state            atomic.Uint32       // oomPressure
+	ios              iosPressureResponse // owned by run
+	connectionReport sync.Once
 
 	previousMemoryLimit int64
 	previousGCPercent   int

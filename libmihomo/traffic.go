@@ -1,6 +1,10 @@
 package libmihomo
 
 import (
+	"runtime"
+
+	C "github.com/metacubex/mihomo/constant"
+	"github.com/metacubex/mihomo/log"
 	"github.com/metacubex/mihomo/tunnel/statistic"
 )
 
@@ -28,6 +32,11 @@ func TrafficNow() *Traffic {
 		conns++
 		return true
 	})
+	if runtime.GOOS == "darwin" && conns >= 1024 {
+		if w := killer.Load(); w != nil {
+			w.connectionReport.Do(func() { reportConnections(mgr) })
+		}
+	}
 
 	return &Traffic{
 		Up:            up,
@@ -36,6 +45,31 @@ func TrafficNow() *Traffic {
 		DownloadTotal: downTotal,
 		Connections:   conns,
 	}
+}
+
+// Report aggregates once per busy session without recording endpoints.
+func reportConnections(mgr *statistic.Manager) {
+	var total, tun, inner, udp, noDownload int
+	mgr.Range(func(t statistic.Tracker) bool {
+		total++
+		info := t.Info()
+		if info.DownloadTotal.Load() == 0 {
+			noDownload++
+		}
+		if m := info.Metadata; m != nil {
+			switch m.Type {
+			case C.TUN:
+				tun++
+			case C.INNER:
+				inner++
+			}
+			if m.NetWork == C.UDP {
+				udp++
+			}
+		}
+		return true
+	})
+	log.Warnln("[connections] active=%d tun=%d inner=%d udp=%d no_download=%d footprint=%d bytes", total, tun, inner, udp, noDownload, MemoryUsage())
 }
 
 // CloseAllConnections drops every active connection and returns how many

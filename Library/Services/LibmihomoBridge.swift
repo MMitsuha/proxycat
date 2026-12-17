@@ -255,6 +255,12 @@ public enum LibmihomoBridge {
         LibmihomoNotifyDefaultInterfaceChanged()
     }
 
+    #if os(macOS)
+    public static func setTunnelUplink(_ name: String) {
+        LibmihomoSetTunnelUplink(name)
+    }
+    #endif
+
     public static func notifyModuleEvent(_ event: String) {
         LibmihomoNotifyModuleEvent(event)
     }

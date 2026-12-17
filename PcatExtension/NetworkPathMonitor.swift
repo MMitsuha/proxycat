@@ -44,6 +44,9 @@ final class NetworkPathMonitor {
         let usesLoopback: Bool
         let usesOther: Bool
         let interfaces: [String]
+        #if os(macOS)
+        let uplink: String
+        #endif
 
         init(_ path: NWPath) {
             status = describe(path.status)
@@ -55,6 +58,18 @@ final class NetworkPathMonitor {
             usesWired = path.usesInterfaceType(.wiredEthernet)
             usesLoopback = path.usesInterfaceType(.loopback)
             usesOther = path.usesInterfaceType(.other)
+            #if os(macOS)
+            // The finder uses this only when the OS selects our own utun.
+            let active = path.availableInterfaces.first { interface in
+                switch interface.type {
+                case .wifi, .wiredEthernet, .cellular:
+                    return path.usesInterfaceType(interface.type)
+                default:
+                    return false
+                }
+            }
+            uplink = path.status == .satisfied ? (active?.name ?? "") : ""
+            #endif
             interfaces = Array(Set(path.availableInterfaces.map {
                 "\($0.name):\(describe($0.type))"
             })).sorted()
@@ -85,7 +100,18 @@ final class NetworkPathMonitor {
         self.logger = logger
     }
 
-    func start() {
+    #if os(macOS)
+    /// Provider downloads and DNS queries can begin inside the core's Start.
+    /// Bound the wait even if Network.framework never delivers a first path.
+    func startAndWaitForPath() async {
+        let (ready, signal) = AsyncStream<Void>.makeStream()
+        start(onUpdate: { signal.finish() })
+        queue.asyncAfter(deadline: .now() + 1) { signal.finish() }
+        for await _ in ready {}
+    }
+    #endif
+
+    func start(onUpdate: (@Sendable () -> Void)? = nil) {
         guard monitor == nil else { return }
         let capturedGeneration: Int = queue.sync {
             resetState()
@@ -95,6 +121,7 @@ final class NetworkPathMonitor {
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { [weak self] path in
             self?.handlePathUpdate(path, generation: capturedGeneration)
+            onUpdate?()
         }
         monitor.start(queue: queue)
         self.monitor = monitor
@@ -110,6 +137,9 @@ final class NetworkPathMonitor {
         // Bump generation so any callback or work item still queued from
         // the canceled monitor bails before reaching mihomo.
         queue.sync { resetState() }
+        #if os(macOS)
+        LibmihomoBridge.setTunnelUplink("")
+        #endif
         LibmihomoBridge.setScriptNetworkType("unavailable")
     }
 
@@ -149,6 +179,10 @@ final class NetworkPathMonitor {
     private func handlePathUpdate(_ path: NWPath, generation: Int) {
         guard generation == self.generation else { return }
         let signature = PathSignature(path)
+        #if os(macOS)
+        // New dials must switch immediately, before the debounced DNS reset.
+        LibmihomoBridge.setTunnelUplink(signature.uplink)
+        #endif
         let network = path.status != .satisfied ? "unavailable" :
             signature.usesWiFi ? "wifi" : signature.usesCellular ? "cellular" :
             signature.usesWired ? "wired" : "other"
