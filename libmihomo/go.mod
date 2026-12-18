@@ -23,10 +23,10 @@ require (
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/bodgit/plumbing v1.3.0 // indirect
 	github.com/bodgit/windows v1.0.1 // indirect
-	github.com/coder/websocket v1.8.16 // indirect
+	github.com/coder/websocket v1.8.17 // indirect
 	github.com/coreos/go-iptables v0.8.0 // indirect
 	github.com/dunglas/httpsfv v1.1.2 // indirect
-	github.com/easytier/easytier/easytier-go v0.0.0-20261215164037-f7d6fc8787a8 // indirect
+	github.com/easytier/easytier/easytier-go v0.0.0-20261218150223-614150a8310b // indirect
 	github.com/enfein/mieru/v3 v3.41.0 // indirect
 	github.com/ericlagergren/aegis v0.0.0-20250325060835-cd0defd64358 // indirect
 	github.com/ericlagergren/polyval v0.0.0-20230805202542-18692a1b76f9 // indirect
@@ -132,12 +132,12 @@ require (
 	github.com/vmihailenco/tagparser/v2 v2.0.0 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
-	gitlab.com/go-extension/aes-ccm v0.0.0-20261214163923-87d88c8ae07d // indirect
+	gitlab.com/go-extension/aes-ccm v0.0.0-20261218160733-728a9fc999c6 // indirect
 	gitlab.com/yawning/bsaes.git v0.0.0-20190805113838-0a714cd429ec // indirect
 	go4.org/mem v0.0.0-20240501181205-ae6ca9944745 // indirect
 	go4.org/netipx v0.0.0-20260823151212-3075585bcbeb // indirect
-	golang.org/x/crypto v0.61.0 // indirect
-	golang.org/x/exp v0.0.0-20261214193729-c46b427933ef // indirect
+	golang.org/x/crypto v0.62.0 // indirect
+	golang.org/x/exp v0.0.0-20261218171228-6029d4ebe266 // indirect
 	golang.org/x/mod v0.44.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
