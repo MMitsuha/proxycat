@@ -7,9 +7,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/metacubex/mihomo/log"
+	"google.golang.org/grpc"
+
+	pb "github.com/proxycat/libmihomo/proto/command"
 )
 
 // Called with a running core whose pending profile exceeds the reload budget.
@@ -249,4 +253,57 @@ func TestCommandClientReportsMissingSocket(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for missing-socket disconnect callback")
 	}
+}
+
+type pausedSubscriptions struct {
+	pb.CommandClient
+	openLogs chan struct{}
+}
+
+func (p *pausedSubscriptions) SubscribeStatus(ctx context.Context, _ *pb.StatusRequest, _ ...grpc.CallOption) (pb.Command_SubscribeStatusClient, error) {
+	return nil, context.Canceled
+}
+
+func (p *pausedSubscriptions) SubscribeLogs(ctx context.Context, _ *pb.LogRequest, _ ...grpc.CallOption) (pb.Command_SubscribeLogsClient, error) {
+	<-p.openLogs
+	return nil, context.Canceled
+}
+
+func TestCommandClientCloseDuringStreamStartup(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		delegate := newCommandClientTestDelegate()
+		client := NewCommandClient(delegate, &CommandClientConfig{SubscribeStatus: true, SubscribeLogs: true})
+		rpc := &pausedSubscriptions{openLogs: make(chan struct{})}
+		session := newCommandClientSession(nil, rpc, delegate)
+		client.session = session
+		closed := make(chan struct{})
+		go func() { client.Close(); close(closed) }()
+		// Force Close into Wait before the first stream can start.
+		synctest.Wait()
+		select {
+		case <-closed:
+			t.Fatal("Close returned before startup")
+		default:
+		}
+		go session.start(client.config)
+		synctest.Wait()
+		// Status has failed and drained, while logs are still opening.
+		select {
+		case <-delegate.disconnected:
+		default:
+			t.Error("first stream did not finish")
+		}
+		select {
+		case <-closed:
+			t.Error("Close returned while opening logs")
+		default:
+		}
+		close(rpc.openLogs)
+		<-closed
+		select {
+		case <-delegate.disconnected:
+			t.Error("duplicate disconnect")
+		default:
+		}
+	})
 }

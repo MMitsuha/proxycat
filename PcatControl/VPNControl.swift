@@ -4,10 +4,13 @@ import WidgetKit
 @main
 struct ProxyCatControls: WidgetBundle {
     var body: some Widget {
-        VPNControl()
+        if #available(iOS 18.0, *) {
+            VPNControl()
+        }
     }
 }
 
+@available(iOS 18.0, *)
 private struct VPNControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: TunnelActivity.controlKind, provider: Provider()) { connected in

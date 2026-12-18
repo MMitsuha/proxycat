@@ -4,7 +4,9 @@ import WidgetKit
 @main
 struct ProxyCatWidgetBundle: WidgetBundle {
     var body: some Widget {
-        ProxyCatStatusWidget()
+        if #available(iOS 18.0, *) {
+            ProxyCatStatusWidget()
+        }
     }
 }
 
@@ -17,6 +19,7 @@ struct ProxyCatWidgetBundle: WidgetBundle {
 /// tunnel, traffic, profile, or daily usage changes. The widget renders
 /// the latest snapshot; WidgetKit's refresh budget (plus host-driven
 /// `reloadTimelines`) keeps it as current as the platform allows.
+@available(iOS 18.0, *)
 struct ProxyCatStatusWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: AppConfiguration.widgetKind, provider: ProxyCatWidgetProvider()) { entry in
@@ -70,6 +73,7 @@ struct ProxyCatWidgetProvider: TimelineProvider {
 
 // MARK: - View
 
+@available(iOS 18.0, *)
 struct ProxyCatWidgetView: View {
     @Environment(\.widgetFamily) private var family
     let entry: ProxyCatWidgetEntry
@@ -307,6 +311,7 @@ struct ProxyCatWidgetView: View {
 
 // MARK: - Intent construction
 
+@available(iOS 18.0, *)
 extension ProxyCatToggleVPNIntent {
     /// The intent for a widget button rendering `state`: tapping it asks
     /// the app for the opposite of the current connection state.
@@ -340,18 +345,21 @@ extension WidgetStateSnapshot {
     }
 }
 
+@available(iOS 18.0, *)
 #Preview("Small", as: .systemSmall) {
     ProxyCatStatusWidget()
 } timeline: {
     ProxyCatWidgetEntry(date: .now, snapshot: .sample)
 }
 
+@available(iOS 18.0, *)
 #Preview("Medium", as: .systemMedium) {
     ProxyCatStatusWidget()
 } timeline: {
     ProxyCatWidgetEntry(date: .now, snapshot: .sample)
 }
 
+@available(iOS 18.0, *)
 #Preview("Large", as: .systemLarge) {
     ProxyCatStatusWidget()
 } timeline: {

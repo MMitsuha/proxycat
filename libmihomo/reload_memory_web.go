@@ -24,7 +24,7 @@ func parseReloadCandidate(raw *config.RawConfig, profileBytes int) (*config.Conf
 	if err != nil {
 		return nil, err
 	}
-	cfg, err := config.ParseRawConfig(raw)
+	cfg, err := parseMobileConfig(raw)
 	if err != nil {
 		return nil, err
 	}

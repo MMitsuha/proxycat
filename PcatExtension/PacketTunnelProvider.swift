@@ -32,7 +32,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             try await startTunnelImpl()
             #if os(iOS)
             if #available(iOS 18.0, *) {
-                await activity.start(onPublished: Self.reloadWidgets)
+                await activity.start { Self.reloadWidgets() }
             }
             #endif
         } catch {
@@ -186,12 +186,18 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     override func sleep() async {
+        #if os(iOS)
+        LibmihomoBridge.setTunnelCacheSleeping(true)
+        #endif
         // The OS asks us to quiet down. mihomo's command server keeps
         // serving so the host app can still see status if it foregrounds.
         Self.logger.info("sleep -> keeping mihomo running")
     }
 
     override func wake() {
+        #if os(iOS)
+        LibmihomoBridge.setTunnelCacheSleeping(false)
+        #endif
         // Belt-and-suspenders for the case where iOS quietly swapped the
         // default route during deep sleep without letting our
         // NWPathMonitor witness the transition. `NetworkPathMonitor`

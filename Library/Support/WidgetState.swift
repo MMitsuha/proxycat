@@ -140,7 +140,7 @@ public struct WidgetStateSnapshot: Codable, Equatable, Sendable {
         transitionDeadline.map { now < $0 } ?? false
     }
 
-    /// The lock settles a transition as soon as it reaches its requested state.
+    /// The activity probe settles a transition as soon as it reaches its requested state.
     /// In the opposite direction the host may still be starting or stopping.
     public mutating func reconcile(activity: TunnelActivity.Status, now: Date) {
         // Legacy snapshots used the same timestamp for state and traffic.
@@ -167,7 +167,7 @@ public struct WidgetStateSnapshot: Codable, Equatable, Sendable {
 }
 
 /// App Group rendezvous for the widget state file, mirroring
-/// `TunnelActivity`'s lock-file probe. Both the host app (writer, via
+/// `TunnelActivity`'s pipe probe. Both the host app (writer, via
 /// the Library framework) and the widget extension (reader, compiling
 /// this file directly) compute the same path.
 public enum WidgetState {

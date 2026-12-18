@@ -1,24 +1,23 @@
 import Darwin
 import Foundation
 
-/// The tunnel holds a lock while it is running. iOS releases it even when the
-/// provider is killed without receiving stopTunnel. The widget only probes it.
+/// The provider keeps the read end of a named pipe open. Widgets only probe
+/// the write end and never send data. Even after an unclean exit the kernel
+/// closes the reader, so an abandoned pipe cannot look like a live tunnel.
 public enum TunnelActivity {
     public static let controlKind = AppConfiguration.appBundleID + ".vpn"
     public static var fileURL: URL? {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: AppConfiguration.appGroupID)?
-            .appendingPathComponent("tunnel-activity.lock")
+            .appendingPathComponent("tunnel-activity.fifo")
     }
 
     public static func markRunning(at url: URL) throws -> FileHandle {
-        let fd = open(url.path, O_CREAT | O_RDWR | O_CLOEXEC, S_IRUSR | S_IWUSR)
-        guard fd >= 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+        if mkfifo(url.path, S_IRUSR | S_IWUSR) != 0 && errno != EEXIST { throw posixError() }
+        let fd = open(url.path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { throw posixError() }
         let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-        // Stamp every session, including restarts that reuse the marker inode.
-        guard futimens(fd, nil) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
-        var lock = flock()
-        lock.l_type = Int16(F_RDLCK)
-        guard fcntl(fd, F_OFD_SETLK, &lock) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+        _ = try pipeInfo(fd)
+        guard futimens(fd, nil) == 0 else { throw posixError() }
         return handle
     }
 
@@ -32,21 +31,24 @@ public enum TunnelActivity {
     }
 
     public static func status(at url: URL) throws -> Status {
-        let fd = open(url.path, O_RDONLY | O_CLOEXEC)
+        let fd = open(url.path, O_WRONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
         guard fd >= 0 else {
-            if errno == ENOENT { return .stopped }
-            throw POSIXError(.init(rawValue: errno) ?? .EIO)
+            if errno == ENOENT || errno == ENXIO { return .stopped }
+            throw posixError()
         }
         defer { close(fd) }
-        // Query without acquiring a lock: simultaneous widget reads cannot
-        // make an idle tunnel appear active to each other.
-        var lock = flock()
-        lock.l_type = Int16(F_WRLCK)
-        guard fcntl(fd, F_OFD_GETLK, &lock) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
-        guard lock.l_type != F_UNLCK else { return .stopped }
-        var info = stat()
-        guard fstat(fd, &info) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
-        let time = info.st_mtimespec
+        let time = try pipeInfo(fd).st_mtimespec
         return .running(since: Date(timeIntervalSince1970: Double(time.tv_sec) + Double(time.tv_nsec) / 1e9))
+    }
+
+    private static func pipeInfo(_ fd: Int32) throws -> stat {
+        var info = stat()
+        guard fstat(fd, &info) == 0 else { throw posixError() }
+        guard info.st_mode & S_IFMT == S_IFIFO else { throw POSIXError(.EINVAL) }
+        return info
+    }
+
+    private static func posixError() -> POSIXError {
+        POSIXError(.init(rawValue: errno) ?? .EIO)
     }
 }

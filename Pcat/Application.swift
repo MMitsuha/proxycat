@@ -8,6 +8,15 @@ import AppKit
 #if os(iOS)
 import AppIntents
 import NetworkExtension
+
+// iOS 18–25 routing equivalent (deprecated but functional on 26+).
+@available(iOS 18.0, *)
+extension ProxyCatToggleVPNIntent: ForegroundContinuableIntent {}
+
+// NetworkExtension preferences belong to the containing app. Run the intent
+// there in the background, including when it needs a cold launch.
+@available(iOS 18.0, *)
+extension SetVPNConnectionIntent: ForegroundContinuableIntent {}
 #endif
 
 @main

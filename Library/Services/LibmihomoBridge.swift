@@ -52,6 +52,10 @@ public enum LibmihomoBridge {
         LibmihomoStop()
     }
 
+    public static func setTunnelCacheSleeping(_ sleeping: Bool) {
+        LibmihomoSetTunnelCacheSleeping(sleeping)
+    }
+
     public static func setHomeDir(_ path: String) {
         LibmihomoSetHomeDir(path)
     }

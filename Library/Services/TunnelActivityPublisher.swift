@@ -1,6 +1,6 @@
 import Foundation
 
-/// Owns the provider's activity lock. A temporarily unavailable App Group can
+/// Owns the provider's activity pipe. A temporarily unavailable App Group can
 /// recover while the tunnel is running, including after a locked-device start.
 public actor TunnelActivityPublisher {
     private let acquire: @Sendable () throws -> FileHandle

@@ -233,7 +233,7 @@ private struct LogLevelFilterBar: View {
 
 // MARK: - Stream list
 
-private struct LogStreamList: View {
+struct LogStreamList: View {
     let stream: LogStreamData
     let query: String
     let isPaused: Bool
@@ -269,6 +269,7 @@ private struct LogStreamList: View {
             // arrival should land like a fresh open: follow the stream
             // again instead of counting everything as "new".
             guard isEmpty else { return }
+            bottomVisibleID = nil
             isFollowing = true
             anchorID = nil
             confirmedAtBottom = false
@@ -287,50 +288,51 @@ private struct LogStreamList: View {
     }
 
     private var logList: some View {
-        ScrollViewReader { proxy in
-            List {
-                ForEach(stream.visible) { entry in
+        // A List can queue an index-path scroll after its rows have been
+        // trimmed or filtered. Keep the rows and the follow target in the
+        // same snapshot and let the scroll view resolve the UUID at layout.
+        let entries = stream.visible
+        let tail = entries.last?.id
+        return ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(entries) { entry in
                     LogRow(entry: entry, query: query)
-                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                        .padding(.vertical, 6)
+                        .overlay(alignment: .bottom) { Divider() }
                 }
             }
-            .listStyle(.plain)
-            .accessibilityIdentifier("logs.list")
-            .scrollPosition(id: $bottomVisibleID, anchor: .bottom)
-            .onChange(of: bottomVisibleID) { _, newID in
-                guard let newID else { return }
-                if newID == stream.visible.last?.id {
-                    isFollowing = true
-                    anchorID = nil
-                    confirmedAtBottom = true
-                } else if isFollowing && confirmedAtBottom {
-                    isFollowing = false
-                    anchorID = stream.visible.last?.id
-                }
+            .scrollTargetLayout()
+            .padding(.horizontal, 16)
+        }
+        .accessibilityIdentifier("logs.list")
+        .scrollPosition(id: $bottomVisibleID, anchor: .bottom)
+        .onChange(of: bottomVisibleID) { _, newID in
+            guard let newID else { return }
+            if newID == tail {
+                isFollowing = true
+                anchorID = nil
+                confirmedAtBottom = true
+            } else if isFollowing && confirmedAtBottom && entries.contains(where: { $0.id == newID }) {
+                isFollowing = false
+                anchorID = tail
             }
-            .onChange(of: stream.visible.last?.id, initial: true) { _, newID in
-                guard let newID, !isPaused, query.isEmpty, isFollowing else { return }
-                // Skipping the animation here: under a busy stream (every
-                // 100ms after coalescing) the previous animation is still
-                // running when the next scrollTo arrives, which produces
-                // a juddery half-step. An immediate snap reads as smooth.
-                proxy.scrollTo(newID, anchor: .bottom)
-            }
-            .overlay(alignment: .bottomTrailing) {
-                if !isFollowing && pendingCount > 0 {
-                    jumpToLatestButton(proxy: proxy)
-                }
+        }
+        .onChange(of: tail, initial: true) { _, newID in
+            guard !isPaused, query.isEmpty, isFollowing else { return }
+            bottomVisibleID = newID
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if !isFollowing && pendingCount > 0 {
+                jumpToLatestButton
             }
         }
     }
 
-    private func jumpToLatestButton(proxy: ScrollViewProxy) -> some View {
+    private var jumpToLatestButton: some View {
         Button {
             isFollowing = true
             anchorID = nil
-            if let last = stream.visible.last?.id {
-                proxy.scrollTo(last, anchor: .bottom)
-            }
+            bottomVisibleID = stream.visible.last?.id
         } label: {
             Label("\(pendingCount) new logs", systemImage: "arrow.down")
                 .font(.caption.weight(.semibold))

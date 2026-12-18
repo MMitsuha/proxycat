@@ -163,20 +163,21 @@ func (c *CommandClient) Connect(socketPath string) error {
 		return fmt.Errorf("grpc client %s: %w", target, err)
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	session := &commandClientSession{
-		ctx:      ctx,
-		cancel:   cancel,
-		conn:     conn,
-		client:   pb.NewCommandClient(conn),
-		delegate: c.delegate,
-	}
+	session := newCommandClientSession(conn, pb.NewCommandClient(conn), c.delegate)
 	c.session = session
-	config := c.config
 	c.mu.Unlock()
 
-	session.start(config)
+	session.start(c.config)
 	return nil
+}
+
+func newCommandClientSession(conn *grpc.ClientConn, client pb.CommandClient, delegate CommandClientDelegate) *commandClientSession {
+	ctx, cancel := context.WithCancel(context.Background())
+	s := &commandClientSession{ctx: ctx, cancel: cancel, conn: conn, client: client, delegate: delegate}
+	// Count startup itself before publishing the session. Close may begin
+	// waiting before the first subscription or between two subscriptions.
+	s.wg.Add(1)
+	return s
 }
 
 // Close terminates all streams and releases the gRPC connection. It is safe to
@@ -199,9 +200,9 @@ func (c *CommandClient) Disconnect() {
 }
 
 func (s *commandClientSession) start(config commandClientConfig) {
+	defer s.wg.Done()
 	subscribed := false
 	if config.subscribeStatus {
-		s.wg.Add(1)
 		stream, err := s.client.SubscribeStatus(s.ctx, &pb.StatusRequest{
 			IntervalMs: config.statusIntervalMs,
 		})
@@ -214,6 +215,7 @@ func (s *commandClientSession) start(config commandClientConfig) {
 			}
 			return ""
 		})
+		s.wg.Add(1)
 		go runCommandStream(s, stream, err, func(msg *pb.StatusMessage) {
 			if s.delegate == nil {
 				return
@@ -232,8 +234,8 @@ func (s *commandClientSession) start(config commandClientConfig) {
 		subscribed = true
 	}
 	if config.subscribeLogs {
-		s.wg.Add(1)
 		stream, err := s.client.SubscribeLogs(s.ctx, &pb.LogRequest{})
+		s.wg.Add(1)
 		go runCommandStream(s, stream, err, func(msg *pb.LogMessage) {
 			if s.delegate != nil {
 				s.delegate.OnLog(int(msg.Level), msg.Payload, msg.TimestampNs)
@@ -241,7 +243,7 @@ func (s *commandClientSession) start(config commandClientConfig) {
 		})
 		subscribed = true
 	}
-	if !subscribed {
+	if !subscribed && !s.stopping.Load() {
 		s.fireConnected()
 	}
 }

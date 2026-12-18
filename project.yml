@@ -172,7 +172,8 @@ targets:
   PcatControl:
     type: app-extension
     platform: iOS
-    deploymentTarget: "18.0"
+    # Older systems can launch the extension for discovery. Gate the UI in WidgetBundle.
+    deploymentTarget: "16.1"
     sources:
       - path: PcatControl
       - path: Library/Support/TunnelActivity.swift
@@ -190,11 +191,8 @@ targets:
   PcatWidget:
     type: app-extension
     platform: iOS
-    # The widget's connect/disconnect button needs the intent routing
-    # mechanisms (ForegroundContinuableIntent / supportedModes) that
-    # only exist from iOS 18 up; matching PcatControl keeps iOS 17 from
-    # offering a widget whose primary control cannot work.
-    deploymentTarget: "18.0"
+    # Match the control extension for discovery, including on iOS 16.7.
+    deploymentTarget: "16.1"
     sources:
       - path: PcatWidget
       - path: PcatControl/Assets.xcassets

@@ -31,7 +31,10 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/dlclark/regexp2"
+	"github.com/metacubex/mihomo/adapter/outboundgroup"
 	"github.com/metacubex/mihomo/adapter/provider"
+	"github.com/metacubex/mihomo/common/structure"
 	"github.com/metacubex/mihomo/component/ca"
 	"github.com/metacubex/mihomo/component/geodata"
 	"github.com/metacubex/mihomo/config"
@@ -259,6 +262,14 @@ func Start() error {
 	if stopDone != nil {
 		return errMihomoStopping
 	}
+	if runtime.GOOS == "ios" {
+		if err := prepareTunnelCache(C.Path.HomeDir()); err != nil {
+			pendingSession = nil
+			pendingFd = 0
+			stopOOMKiller()
+			return err
+		}
+	}
 	startOOMKiller()
 	if runtime.GOOS == "darwin" && pendingFd > 0 {
 		// Live sockets can outlast a native or controller configuration reload.
@@ -281,6 +292,7 @@ func Start() error {
 		clearTunnelSockets()
 		pendingFd = 0
 		stopOOMKiller()
+		releaseTunnelCache()
 		return err
 	}
 
@@ -585,6 +597,7 @@ func Stop() {
 	pendingFd = 0
 	if !started.Swap(false) {
 		clearTunnelSockets()
+		releaseTunnelCache()
 		// A prepared iOS session owns the watchdog even before Start.
 		stopOOMKiller()
 		startMu.Unlock()
@@ -606,6 +619,7 @@ func Stop() {
 	// well-formed even if Stop() is reached on an unexpected path.
 	StopLogFile()
 	shutdownCore()
+	releaseTunnelCache()
 	clearTunnelSockets()
 	activeTun = nil
 	if coreReloadGuard != nil {
@@ -674,8 +688,44 @@ func Validate(yamlConfig []byte) error {
 	// Validation runs in the host app. Use in-memory fake-IP pools so the
 	// parser cannot hold the tunnel's cache.db lock when iOS suspends us.
 	raw.Profile.StoreFakeIP = false
-	_, err = config.ParseRawConfig(raw)
+	_, err = parseMobileConfig(raw)
 	return err
+}
+
+// Both validation and live reload call this before installing any proxy groups.
+// The core uses MustCompile for every backtick-separated filter, including
+// for groups with no matching proxies. Reject bad patterns before it can panic.
+func parseMobileConfig(raw *config.RawConfig) (*config.Config, error) {
+	decoder := structure.NewDecoder(structure.Option{TagName: "group", WeaklyTypedInput: true})
+	for index, group := range raw.ProxyGroup {
+		var filters outboundgroup.GroupCommonOption
+		if err := decoder.Decode(group, &filters); err != nil {
+			return nil, fmt.Errorf("proxy group[%d]: %w", index, err)
+		}
+		for _, field := range []struct{ name, value string }{
+			{"filter", filters.Filter}, {"exclude-filter", filters.ExcludeFilter},
+		} {
+			if field.value == "" {
+				continue
+			}
+			for pattern := range strings.SplitSeq(field.value, "`") {
+				if _, err := regexp2.Compile(pattern, regexp2.None); err != nil {
+					return nil, fmt.Errorf("proxy group[%d] %s: %w", index, field.name, err)
+				}
+				// Providers trim each fragment before using it for an extra
+				// health check. An escaped trailing space can leave a bare \.
+				if field.name == "filter" && strings.TrimSpace(filters.URL) != "" &&
+					(len(filters.Use) != 0 || filters.IncludeAllProviders || filters.IncludeAll) {
+					if trimmed := strings.TrimSpace(pattern); trimmed != pattern && trimmed != "" {
+						if _, err := regexp2.Compile(trimmed, regexp2.None); err != nil {
+							return nil, fmt.Errorf("proxy group[%d] health check filter: %w", index, err)
+						}
+					}
+				}
+			}
+		}
+	}
+	return config.ParseRawConfig(raw)
 }
 
 // Wrapper-level build identifiers. Populated by `go build -ldflags -X` at
