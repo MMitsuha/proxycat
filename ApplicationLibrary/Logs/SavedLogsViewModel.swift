@@ -55,34 +55,7 @@ final class SavedLogsViewModel {
     func reload() async {
         let retention = HostSettingsStore.shared.logRetention
         let parsed = await Task.detached(priority: .userInitiated) {
-            let active = FilePath.activeLogFilePaths()
-            // Apply the user's retention policy before listing so the
-            // list always reflects what is actually on disk.
-            StorageMaintenance.pruneSavedLogs(policy: retention, activePaths: active)
-
-            let urls = (try? FileManager.default.contentsOfDirectory(
-                at: FilePath.logsDirectory,
-                includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey],
-                options: [.skipsHiddenFiles]
-            )) ?? []
-
-            return urls.compactMap { url -> SavedLogFileInfo? in
-                guard let values = try? url.resourceValues(
-                    forKeys: [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]
-                ),
-                    values.isRegularFile == true
-                else { return nil }
-                return SavedLogFileInfo.parse(
-                    url: url,
-                    size: Int64(values.fileSize ?? 0),
-                    modifiedAt: values.contentModificationDate ?? .distantPast,
-                    isActive: active.contains(url.path)
-                )
-            }
-            // Newest-session first. Sort matches the retention pruner
-            // so the position the user sees is the position retention
-            // operates on.
-            .sorted(by: StorageMaintenance.orderByStartedAtDesc)
+            StorageMaintenance.savedLogs(afterApplying: retention)
         }.value
         guard !Task.isCancelled else { return }
         entries = parsed

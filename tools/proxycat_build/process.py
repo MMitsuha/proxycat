@@ -87,3 +87,13 @@ def capture(
         return None
     output = result.stdout.strip()
     return output or None
+
+
+def git_succeeds(directory: Path, *args: str) -> bool:
+    result = run(
+        ["git", "-C", str(directory), *args],
+        capture=True,
+        check=False,
+        quiet=True,
+    )
+    return result.returncode == 0

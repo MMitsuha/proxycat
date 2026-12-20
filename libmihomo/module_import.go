@@ -380,22 +380,27 @@ func (m *moduleImporter) sections(text, path string) {
 	}
 }
 
+// Return len(s) for an unterminated quote. Only strict token lists reject it.
+func moduleQuoteEnd(s string, start int) int {
+	for i := start + 1; i < len(s); i++ {
+		if s[i] == '\\' {
+			i++
+		} else if s[i] == s[start] {
+			return i
+		}
+	}
+	return len(s)
+}
+
 func withoutModuleComment(line string) string {
-	var quote byte
 	for i := 0; i < len(line); i++ {
 		c := line[i]
 		if c == '\\' {
 			i++
 			continue
 		}
-		if quote != 0 {
-			if c == quote {
-				quote = 0
-			}
-			continue
-		}
 		if c == '\'' || c == '"' {
-			quote = c
+			i = moduleQuoteEnd(line, i)
 			continue
 		}
 		if (i == 0 || line[i-1] == ' ' || line[i-1] == '\t') && (c == '#' || c == ';' || strings.HasPrefix(line[i:], "//")) {
@@ -460,7 +465,6 @@ func moduleTokens(s string, separator byte) []string {
 
 func splitModuleTokens(s string, separator byte, strict bool) []string {
 	var tokens []string
-	var quote byte
 	start, depth := 0, 0
 	for i := 0; i < len(s); i++ {
 		c := s[i]
@@ -468,14 +472,11 @@ func splitModuleTokens(s string, separator byte, strict bool) []string {
 			i++
 			continue
 		}
-		if quote != 0 {
-			if c == quote {
-				quote = 0
-			}
-			continue
-		}
 		if c == '\'' || c == '"' {
-			quote = c
+			i = moduleQuoteEnd(s, i)
+			if strict && i == len(s) {
+				return nil
+			}
 			continue
 		}
 		if separator == ',' {
@@ -499,10 +500,11 @@ func splitModuleTokens(s string, separator byte, strict bool) []string {
 			start = i + 1
 		}
 	}
-	if strict && (quote != 0 || depth != 0 || strings.TrimSpace(s[start:]) == "") {
+	token := strings.TrimSpace(s[start:])
+	if strict && (depth != 0 || token == "") {
 		return nil
 	}
-	if token := strings.TrimSpace(s[start:]); token != "" {
+	if token != "" {
 		tokens = append(tokens, token)
 	}
 	return tokens

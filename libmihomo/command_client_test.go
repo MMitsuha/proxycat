@@ -16,15 +16,36 @@ import (
 	pb "github.com/proxycat/libmihomo/proto/command"
 )
 
-// Called with a running core whose pending profile exceeds the reload budget.
-func checkCommandReloadMemoryRefusal(t *testing.T) {
+// Darwin's Unix socket path limit is shorter than many t.TempDir paths.
+func testSocketDir(t *testing.T) string {
 	t.Helper()
-	// Darwin's Unix socket path length limit is smaller than a typical t.TempDir path.
-	dir, err := os.MkdirTemp("/tmp", "pcmd-reload-")
+	dir, err := os.MkdirTemp("/tmp", "pcmd-")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer os.RemoveAll(dir)
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
+}
+
+func connectTestCommandClient(t *testing.T, dir string) *CommandClient {
+	t.Helper()
+	socket := filepath.Join(dir, "command.sock")
+	if err := StartCommandServer(socket); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(StopCommandServer)
+	client := NewCommandClient(nil, nil)
+	if err := client.Connect(socket); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(client.Close)
+	return client
+}
+
+// Called with a running core whose pending profile exceeds the reload budget.
+func checkCommandReloadMemoryRefusal(t *testing.T) {
+	t.Helper()
+	dir := testSocketDir(t)
 	socket := filepath.Join(dir, "command.sock")
 	if err := StartCommandServer(socket); err != nil {
 		t.Fatal(err)
@@ -78,11 +99,7 @@ func (d *commandClientTestDelegate) OnStatus(status *CommandStatus) {
 func (d *commandClientTestDelegate) OnLog(int, string, int64) {}
 
 func TestCommandClientStreamsStatusAndCloses(t *testing.T) {
-	dir, err := os.MkdirTemp("/tmp", "pcmd-")
-	if err != nil {
-		t.Fatalf("create temp dir: %v", err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	dir := testSocketDir(t)
 
 	socketPath := filepath.Join(dir, "command.sock")
 	if err := StartCommandServer(socketPath); err != nil {
@@ -137,21 +154,8 @@ func TestCommandClientRejectsEmptySocketPath(t *testing.T) {
 }
 
 func TestCommandClientRefreshesLogLevelWithoutReloadingProfile(t *testing.T) {
-	dir, err := os.MkdirTemp("/tmp", "pcmd-level-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	socket := filepath.Join(dir, "command.sock")
-	if err := StartCommandServer(socket); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(StopCommandServer)
-	client := NewCommandClient(nil, nil)
-	if err := client.Connect(socket); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(client.Close)
+	dir := testSocketDir(t)
+	client := connectTestCommandClient(t, dir)
 
 	resetSettingsPath(t)
 	path := filepath.Join(dir, "settings.json")
@@ -227,11 +231,7 @@ func TestCommandClientRefreshesLogLevelWithoutReloadingProfile(t *testing.T) {
 }
 
 func TestCommandClientReportsMissingSocket(t *testing.T) {
-	dir, err := os.MkdirTemp("/tmp", "pcmd-missing-")
-	if err != nil {
-		t.Fatalf("create temp dir: %v", err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	dir := testSocketDir(t)
 
 	delegate := newCommandClientTestDelegate()
 	client := NewCommandClient(delegate, &CommandClientConfig{

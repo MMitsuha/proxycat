@@ -14,10 +14,10 @@ public enum StorageMaintenance {
     public static func cacheSize() -> Int64 {
         let protected = protectedWorkingDirectoryNames
         let workingPath = FilePath.workingDirectory.standardizedFileURL.path
-        let keys: [URLResourceKey] = [.isRegularFileKey, .totalFileAllocatedSizeKey, .fileAllocatedSizeKey]
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .totalFileAllocatedSizeKey, .fileAllocatedSizeKey]
         guard let enumerator = FileManager.default.enumerator(
             at: FilePath.workingDirectory,
-            includingPropertiesForKeys: keys,
+            includingPropertiesForKeys: Array(keys),
             options: [],
             errorHandler: nil
         ) else { return 0 }
@@ -26,12 +26,26 @@ public enum StorageMaintenance {
             if isUnderProtectedTopLevel(url: url, workingPath: workingPath, protected: protected) {
                 continue
             }
-            guard let values = try? url.resourceValues(forKeys: Set(keys)),
+            guard let values = try? url.resourceValues(forKeys: keys),
                   values.isRegularFile == true
             else { continue }
             total += Int64(values.totalFileAllocatedSize ?? values.fileAllocatedSize ?? 0)
         }
         return total
+    }
+
+    /// Reuse the retention scan unless a removal was attempted. In that
+    /// case, read back the actual directory, including any failed deletions.
+    public static func savedLogs(afterApplying policy: LogRetention) -> [SavedLogFileInfo] {
+        savedLogs(in: FilePath.logsDirectory, activePaths: FilePath.activeLogFilePaths(), policy: policy)
+    }
+
+    static func savedLogs(in directory: URL, activePaths: Set<String>, policy: LogRetention) -> [SavedLogFileInfo] {
+        var entries = readSavedLogs(in: directory, activePaths: activePaths)
+        if prune(entries, keeping: policy.rawValue) {
+            entries = readSavedLogs(in: directory, activePaths: activePaths)
+        }
+        return entries.sorted(by: orderByStartedAtDesc)
     }
 
     /// Enforce the user's saved-log retention policy. Counts only
@@ -46,24 +60,21 @@ public enum StorageMaintenance {
         policy: LogRetention,
         activePaths: Set<String> = FilePath.activeLogFilePaths()
     ) {
-        let keep = policy.rawValue
-        guard keep > 0 else { return }
+        guard policy.rawValue > 0 else { return }
+        let entries = readSavedLogs(in: FilePath.logsDirectory, activePaths: activePaths)
+        _ = prune(entries, keeping: policy.rawValue)
+    }
 
-        let dir = FilePath.logsDirectory
-        let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey]
+    private static func readSavedLogs(in directory: URL, activePaths: Set<String>) -> [SavedLogFileInfo] {
+        let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey]
         guard let urls = try? FileManager.default.contentsOfDirectory(
-            at: dir,
-            includingPropertiesForKeys: keys,
+            at: directory,
+            includingPropertiesForKeys: Array(keys),
             options: [.skipsHiddenFiles]
-        ) else { return }
+        ) else { return [] }
 
-        // Parse each URL into a SavedLogFileInfo so retention groups,
-        // sorting, and the "managed" filter all rely on a single
-        // filename-format check. Malformed filenames are silently
-        // skipped — same behaviour as the SavedLogsView listing, so
-        // the list and the pruner never disagree on what counts.
-        let candidates = urls.compactMap { url -> SavedLogFileInfo? in
-            guard let values = try? url.resourceValues(forKeys: Set(keys)),
+        return urls.compactMap { url in
+            guard let values = try? url.resourceValues(forKeys: keys),
                   values.isRegularFile == true
             else { return nil }
             return SavedLogFileInfo.parse(
@@ -73,7 +84,12 @@ public enum StorageMaintenance {
                 isActive: activePaths.contains(url.path)
             )
         }
-        .filter { !$0.isActive }
+    }
+
+    private static func prune(_ entries: [SavedLogFileInfo], keeping keep: Int) -> Bool {
+        guard keep > 0, entries.count > keep else { return false }
+        let candidates = entries.lazy.filter { !$0.isActive }
+        var attemptedRemoval = false
 
         // Sort by startedAt desc, with a filename tiebreak so two
         // sessions that opened in the same wall-clock second
@@ -87,11 +103,13 @@ public enum StorageMaintenance {
         // sibling kind on the same disk write.
         for entries in Dictionary(grouping: candidates, by: \.kind).values {
             guard entries.count > keep else { continue }
+            attemptedRemoval = true
             let sorted = entries.sorted(by: orderByStartedAtDesc)
             for entry in sorted.dropFirst(keep) {
                 try? FileManager.default.removeItem(at: entry.url)
             }
         }
+        return attemptedRemoval
     }
 
     /// Shared comparator used by both `pruneSavedLogs` and the

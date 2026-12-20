@@ -5,7 +5,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -17,11 +16,7 @@ import (
 
 func TestControllerRequestUsesUnixHTTPAndPreservesEscapedPath(t *testing.T) {
 	oldPath := controllerSocketPath.Load()
-	dir, err := os.MkdirTemp("/tmp", "pctl-")
-	if err != nil {
-		t.Fatalf("create temp dir: %v", err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	dir := testSocketDir(t)
 
 	socketPath := filepath.Join(dir, "controller.sock")
 	listener, err := net.Listen("unix", socketPath)

@@ -15,6 +15,16 @@ enum ProxyCatUI {
     static let cardCornerRadius: CGFloat = 14
     static let iconTileSize: CGFloat = 30
 
+    @MainActor
+    static func copyToClipboard(_ text: String) {
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #else
+        UIPasteboard.general.string = text
+        #endif
+    }
+
     #if os(macOS)
     static let pageBackground = Color(nsColor: .windowBackgroundColor)
     static let cardBackground = Color(nsColor: .controlBackgroundColor)

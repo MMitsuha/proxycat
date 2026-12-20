@@ -90,11 +90,7 @@ func TestStopDrainsPendingReload(t *testing.T) {
 	if err := Start(); err != nil {
 		t.Fatal(err)
 	}
-	dir, err := os.MkdirTemp("/tmp", "pcmd-stop-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(dir)
+	dir := testSocketDir(t)
 	socket := filepath.Join(dir, "command.sock")
 	unixListener, err := net.Listen("unix", socket)
 	if err != nil {
@@ -183,11 +179,7 @@ func TestTunnelReloadPreservesExtensionTun(t *testing.T) {
 	if profile == "" {
 		return
 	}
-	dir, err := os.MkdirTemp("/tmp", "pctl-tun-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(dir)
+	dir := testSocketDir(t)
 	SetControllerSocketPath(filepath.Join(dir, "controller.sock"))
 	if err := Start(); err != nil {
 		t.Fatal(err)

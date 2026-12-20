@@ -73,7 +73,9 @@ public final class LoginItemController {
         // ServiceManagement can publish the new status after the call returns.
         // Read it again while Settings is still open, including pending approval.
         Task { @MainActor [weak self] in
-            try await Task.sleep(for: .milliseconds(500))
+            do {
+                try await Task.sleep(for: .milliseconds(500))
+            } catch { return }
             self?.refresh()
         }
     }

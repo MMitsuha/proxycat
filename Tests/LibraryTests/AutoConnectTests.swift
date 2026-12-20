@@ -204,17 +204,25 @@ import Testing
         override var connection: NEVPNConnection { connected }
     }
 
+    @MainActor private final class ManagerList {
+        var managers: [NETunnelProviderManager]
+
+        init(_ managers: [NETunnelProviderManager]) {
+            self.managers = managers
+        }
+    }
+
     @Test func controlRefreshesOnFirstLoadAndOnSystemStatusChanges() async throws {
         let manager = Installed()
-        var installed: [NETunnelProviderManager] = []
+        let installed = ManagerList([])
         var refreshes = 0
-        let profile = ExtensionProfile(loadManagers: { installed }, persist: { _ in },
+        let profile = ExtensionProfile(loadManagers: { installed.managers }, persist: { _ in },
                                        reloadControl: { refreshes += 1 })
 
         // A previous session may have left the control showing "on".
         try await profile.load()
         #expect(refreshes == 1)
-        installed = [manager]
+        installed.managers = [manager]
         try await profile.load()
         #expect(refreshes == 2)
         try await profile.load()
@@ -378,22 +386,22 @@ import Testing
 
     @Test func deletingAnInstalledManagerClearsStatusEvenIfReinstallFails() async throws {
         enum Permission: Error { case denied }
-        var installed: [NETunnelProviderManager] = [Installed()]
-        let profile = ExtensionProfile(loadManagers: { installed }, persist: { _ in throw Permission.denied })
+        let installed = ManagerList([Installed()])
+        let profile = ExtensionProfile(loadManagers: { installed.managers }, persist: { _ in throw Permission.denied })
         try await profile.load()
         #expect(profile.isConnected)
-        installed = []
+        installed.managers = []
         await #expect(throws: Permission.denied) { try await profile.start() }
         #expect(profile.manager == nil)
         #expect(profile.status == .invalid)
     }
 
     @Test func systemRemovalNotificationRefreshesDashboardWithoutInstalling() async throws {
-        var installed: [NETunnelProviderManager] = [Installed()]
+        let installed = ManagerList([Installed()])
         var saves = 0
-        let profile = ExtensionProfile(loadManagers: { installed }, persist: { _ in saves += 1 })
+        let profile = ExtensionProfile(loadManagers: { installed.managers }, persist: { _ in saves += 1 })
         try await profile.load()
-        installed = []
+        installed.managers = []
         NotificationCenter.default.post(name: .NEVPNConfigurationChange, object: profile.manager)
         let deadline = ContinuousClock.now + .seconds(1)
         while profile.manager != nil, ContinuousClock.now < deadline {
@@ -405,11 +413,11 @@ import Testing
     }
 
     @Test func syncAfterSystemRemovalDropsTheOldConnection() async throws {
-        var installed: [NETunnelProviderManager] = [Installed()]
+        let installed = ManagerList([Installed()])
         var saves = 0
-        let profile = ExtensionProfile(loadManagers: { installed }, persist: { _ in saves += 1 })
+        let profile = ExtensionProfile(loadManagers: { installed.managers }, persist: { _ in saves += 1 })
         try await profile.load()
-        installed = []
+        installed.managers = []
         try await profile.applyAutoConnect(.defaults)
         #expect(profile.manager == nil)
         #expect(profile.status == .invalid)

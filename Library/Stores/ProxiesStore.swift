@@ -386,8 +386,10 @@ public final class ProxiesStore {
         in group: Proxy, search: String, groupSearch: String, order: ProxySortOrder, hideUnavailable: Bool
     ) -> [ProxyMember] {
         let url = testURL(for: group)
-        let names = uniqueNames(group.all ?? []).filter { matches($0, search) && matches($0, groupSearch) }
-        let members = names.map { name in
+        let queries = searchTerms(search, groupSearch)
+        var seen: Set<String> = []
+        let members = (group.all ?? []).compactMap { name -> ProxyMember? in
+            guard seen.insert(name).inserted, matches(name, queries) else { return nil }
             let resolvedName = resolvedNodeName(name)
             let node = nodes[name]
             let resolved = nodes[resolvedName]
@@ -395,19 +397,21 @@ public final class ProxiesStore {
             let failed = failedNodeProbes[address]?.contains(url) == true
             let history = preferredHistory(resolved, fallback: name == resolvedName ? nil : node, url: url)
             let delay = probeResults[resolvedName]?[url] ?? history.last?.delay
-            return ProxyMember(
+            let member = ProxyMember(
                 name: name, node: node, selectedLeaf: name == resolvedName ? nil : resolvedName,
                 delay: failed ? nil : delay.flatMap { $0 > 0 ? $0 : nil }, quality: quality(of: history)
             )
+            return hideUnavailable && !member.isGroupLike && member.delay == nil ? nil : member
         }
-        return sorted(members.filter { !hideUnavailable || $0.isGroupLike || $0.delay != nil }, by: order)
+        return sorted(members, by: order)
     }
 
     public func members(in provider: ProxyProvider, search: String, order: ProxySortOrder) -> [ProxyMember] {
         let url = testURL(for: provider)
+        let queries = searchTerms(search)
         var seen: Set<String> = []
         let members = provider.nodes.compactMap { node -> ProxyMember? in
-            guard seen.insert(node.name).inserted, matches(node.name, search) else { return nil }
+            guard seen.insert(node.name).inserted, matches(node.name, queries) else { return nil }
             let address = NodeAddress(name: node.name, provider: provider.name)
             let failed = failedNodeProbes[address]?.contains(url) == true
             let history = preferredHistory(node, url: url)
@@ -425,9 +429,14 @@ public final class ProxiesStore {
         return names.filter { seen.insert($0).inserted }
     }
 
-    private func matches(_ name: String, _ search: String) -> Bool {
-        let query = search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return query.isEmpty || name.lowercased().contains(query)
+    private func searchTerms(_ searches: String...) -> [String] {
+        searches.compactMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().nonEmpty }
+    }
+
+    private func matches(_ name: String, _ queries: [String]) -> Bool {
+        guard !queries.isEmpty else { return true }
+        let candidate = name.lowercased()
+        return queries.allSatisfy { candidate.contains($0) }
     }
 
     private func resolvedNodeName(_ name: String) -> String {
@@ -445,11 +454,14 @@ public final class ProxiesStore {
         return url == (node.testUrl?.nonEmpty ?? MihomoController.defaultTestURL) ? node.history : nil
     }
 
-    private func otherHistories(_ node: Proxy, url: String) -> [[ProxyDelayPoint]] {
+    private func otherHistory(_ node: Proxy, url: String) -> [ProxyDelayPoint]? {
         let extra = node.extra ?? [:]
-        let histories = extra.keys.sorted().filter { $0 != url }.compactMap { extra[$0]?.history }
+        for key in extra.keys.sorted() where key != url {
+            if let history = extra[key]?.history, (history.last?.delay ?? 0) > 0 { return history }
+        }
         let defaultURL = node.testUrl?.nonEmpty ?? MihomoController.defaultTestURL
-        return url == defaultURL || extra[defaultURL] != nil ? histories : histories + [node.history]
+        guard url != defaultURL, extra[defaultURL] == nil, (node.history.last?.delay ?? 0) > 0 else { return nil }
+        return node.history
     }
 
     private func preferredHistory(_ node: Proxy?, fallback: Proxy? = nil, url: String) -> [ProxyDelayPoint] {
@@ -458,9 +470,7 @@ public final class ProxiesStore {
             if let history = exactHistory(candidate, url: url), !history.isEmpty { return history }
         }
         for candidate in candidates {
-            if let history = otherHistories(candidate, url: url).first(where: { ($0.last?.delay ?? 0) > 0 }) {
-                return history
-            }
+            if let history = otherHistory(candidate, url: url) { return history }
         }
         return []
     }

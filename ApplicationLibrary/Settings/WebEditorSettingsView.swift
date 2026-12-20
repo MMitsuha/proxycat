@@ -1,10 +1,7 @@
 import Library
 import SwiftUI
-#if os(macOS)
-import AppKit
-#else
+#if os(iOS)
 import SafariServices
-import UIKit
 #endif
 
 struct WebEditorSettingsView: View {
@@ -291,12 +288,7 @@ struct WebEditorSettingsView: View {
     }
 
     private func copy(_ value: String) {
-        #if os(macOS)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(value, forType: .string)
-        #else
-        UIPasteboard.general.string = value
-        #endif
+        ProxyCatUI.copyToClipboard(value)
         justCopied = true
     }
 }

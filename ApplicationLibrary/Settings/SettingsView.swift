@@ -135,10 +135,7 @@ public struct SettingsView: View {
             case .latency:
                 Text(settings.enableAutoLatencyTest ? LocalizedStringKey("Automatic") : "Manual")
             case .modules:
-                let modules = ModuleStore.shared.modules
-                if !modules.isEmpty {
-                    Text(verbatim: "\(modules.filter(\.enabled).count) / \(modules.count)").monospacedDigit()
-                }
+                ModuleCount()
             case .webEditor:
                 Text(host.webEditor.isEnabled ? LocalizedStringKey("On") : "Off")
             case .version:

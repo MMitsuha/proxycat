@@ -124,20 +124,11 @@ public final class WebConfigServer {
     public func stop() {
         listener?.stateUpdateHandler = nil
         listener?.newConnectionHandler = nil
-        listener?.cancel()
-        listener = nil
-        listenerID = nil
-        pathMonitor?.cancel()
-        pathMonitor = nil
+        resetListener()
         for connection in connections.values {
             connection.cancel()
         }
         connections.removeAll()
-        port = nil
-        token = nil
-        baseURL = nil
-        accessURL = nil
-        localURL = nil
         state = .stopped
     }
 
@@ -184,13 +175,7 @@ public final class WebConfigServer {
             startPathMonitor()
             logger.info("Web editor listening on port \(port)")
         } catch {
-            listener = nil
-            listenerID = nil
-            self.port = nil
-            self.token = nil
-            baseURL = nil
-            accessURL = nil
-            localURL = nil
+            resetListener()
             state = .failed(error.localizedDescription)
             logger.error("Web editor failed to start: \(error.localizedDescription)")
         }
@@ -207,7 +192,7 @@ public final class WebConfigServer {
             refreshURLs()
         case .failed(let error):
             state = .failed(error.localizedDescription)
-            cleanupFailedStart()
+            resetListener()
         case .cancelled:
             if case .failed = state { return }
             state = .stopped
@@ -216,7 +201,7 @@ public final class WebConfigServer {
         }
     }
 
-    private func cleanupFailedStart() {
+    private func resetListener() {
         listener?.cancel()
         listener = nil
         listenerID = nil

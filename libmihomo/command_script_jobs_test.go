@@ -3,8 +3,6 @@ package libmihomo
 import (
 	"context"
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/metacubex/mihomo/component/scriptjob"
@@ -14,22 +12,8 @@ import (
 )
 
 func TestManualJobOverCommandSocket(t *testing.T) {
-	// A short path fits Darwin's Unix domain socket limit.
-	dir, err := os.MkdirTemp("/tmp", "pc-job-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	socket := filepath.Join(dir, "command.sock")
-	if err := StartCommandServer(socket); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(StopCommandServer)
-	client := NewCommandClient(nil, nil)
-	if err := client.Connect(socket); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(client.Close)
+	dir := testSocketDir(t)
+	client := connectTestCommandClient(t, dir)
 
 	defs, err := scriptjob.Parse([]scriptjob.RawDefinition{{
 		Name: "输入", Script: "function run(event) { return event.trigger + ' ' + event.input }",

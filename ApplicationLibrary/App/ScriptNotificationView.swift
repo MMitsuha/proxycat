@@ -1,10 +1,5 @@
 import Library
 import SwiftUI
-#if os(macOS)
-import AppKit
-#else
-import UIKit
-#endif
 
 struct ScriptNotificationView: View {
     let tap: ScriptNotificationTap
@@ -22,12 +17,7 @@ struct ScriptNotificationView: View {
                     Section {
                         Text(verbatim: text).textSelection(.enabled)
                         Button {
-                            #if os(macOS)
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(text, forType: .string)
-                            #else
-                            UIPasteboard.general.string = text
-                            #endif
+                            ProxyCatUI.copyToClipboard(text)
                             copied = true
                         } label: {
                             Label("Copy", systemImage: copied ? "checkmark" : "doc.on.doc")

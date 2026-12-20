@@ -76,23 +76,25 @@ public final class CommandClient: ControllerTransport {
     /// a suspended reader, which would backpressure mihomo's logger.
     @ObservationIgnored private var logBufferingEnabled = false
 
-    @ObservationIgnored private var goClient: LibmihomoCommandClient?
-    @ObservationIgnored private var bridge: ClientBridge?
-    @ObservationIgnored private var bridgeID: UUID?
+    @ObservationIgnored private var statusStream: CommandSubscription?
+    @ObservationIgnored private var logStream: CommandSubscription?
+    private var goClient: LibmihomoCommandClient? { statusStream?.client }
 
-    @ObservationIgnored private var logGoClient: LibmihomoCommandClient?
-    @ObservationIgnored private var logBridge: ClientBridge?
-    @ObservationIgnored private var logBridgeID: UUID?
     @ObservationIgnored private var logReconnectTask: Task<Void, Never>?
 
     // Reconnect bookkeeping. The extension may not be up the moment the
     // host app first calls connect(); a simple capped backoff handles
     // the racing-startup case as well as transient drops.
     @ObservationIgnored private var reconnectTask: Task<Void, Never>?
-    @ObservationIgnored private var shouldRun: Bool = false
+    private var shouldRun: Bool { reconnectTask != nil }
     @ObservationIgnored private var appIsActive: Bool = true
 
     public init() {}
+
+    deinit {
+        reconnectTask?.cancel()
+        logReconnectTask?.cancel()
+    }
 
     public var isConnected: Bool {
         connectionState == .connected
@@ -100,22 +102,17 @@ public final class CommandClient: ControllerTransport {
 
     public func connect() {
         guard !shouldRun else { return }
-        shouldRun = true
         connectionState = .connecting
         lastDisconnectMessage = nil
-        startReconnectLoop()
+        reconnectTask = reconnect(.status)
         reconcileLogStreaming()
     }
 
     public func disconnect() {
-        shouldRun = false
         reconnectTask?.cancel()
         reconnectTask = nil
         stopLogStreaming()
-        let oldClient = goClient
-        goClient = nil
-        bridge = nil
-        bridgeID = nil
+        statusStream = nil
         connectionState = .disconnected
         lastDisconnectMessage = nil
         // The last Status frame sticks around in `traffic`/`memory`
@@ -127,16 +124,10 @@ public final class CommandClient: ControllerTransport {
         trafficSampleDate = .distantPast
         traffic = .zero
         memory = .zero
-        // CommandClient.Close() in Go calls wg.Wait() — gRPC stream
-        // teardown can take 100–500ms on a Unix socket, so do it off the
-        // main actor to keep the UI responsive.
-        if let oldClient {
-            Task.detached { oldClient.close() }
-        }
     }
 
     public func clearLogs() {
-        logBridge?.pendingLogs.clear()
+        logStream?.bridge.pendingLogs.clear()
         logs.removeAll(keepingCapacity: false)
     }
 
@@ -246,173 +237,77 @@ public final class CommandClient: ControllerTransport {
 
     // MARK: - Reconnect loop
 
-    private func startReconnectLoop() {
-        reconnectTask?.cancel()
-        reconnectTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            var backoff = ExponentialBackoff()
-            while !Task.isCancelled, self.shouldRun {
-                let connected = await self.attemptConnect()
-                if connected {
-                    backoff.reset()
-                    // Wait until the bridge signals disconnection.
-                    await self.waitForDisconnect()
-                    if !self.shouldRun { return }
-                }
-                await backoff.sleep()
+    private func reconnect(_ kind: CommandSubscription.Kind) -> Task<Void, Never> {
+        Task { [weak self] in
+            await RetryLoop.run { [weak self] in
+                // Hold only the bridge while waiting. The owner can release
+                // the subscription and close its Go client at any time.
+                guard let bridge = await self?.attemptConnect(kind) else { return false }
+                await bridge.waitForDisconnect()
+                return true
             }
         }
     }
 
-    private func attemptConnect() async -> Bool {
-        // Tear down any leftover Go client from the previous attempt.
-        // Otherwise its goroutines + gRPC connection leak across each
-        // reconnect cycle and the bridge's stale signal can race the
-        // new bridge.
-        //
-        // We MUST NOT await the disconnect: Go's wg.Wait() can take up
-        // to 500ms, and awaiting a detached Task with .value would
-        // suspend the main actor for that whole window, freezing
-        // SwiftUI updates and user touches every reconnect. The new
-        // bridge owns its own one-shot signal, so the old goroutines
-        // shutting down in the background can't race it.
-        if let old = goClient {
-            goClient = nil
-            bridge = nil
-            bridgeID = nil
-            Task.detached { old.close() }
+    private func attemptConnect(_ kind: CommandSubscription.Kind) -> ClientBridge? {
+        guard !Task.isCancelled else { return nil }
+        switch kind {
+        case .status:
+            statusStream = nil
+            connectionState = .connecting
+            lastDisconnectMessage = nil
+        case .logs:
+            logStream = nil
         }
 
-        connectionState = .connecting
-        lastDisconnectMessage = nil
-
-        let config = LibmihomoCommandClientConfig()
-        config.subscribeStatus = true
-        config.subscribeLogs = false
-        config.statusIntervalMs = 1_000
-
-        let bridge = ClientBridge(owner: self)
-        guard let client = LibmihomoNewCommandClient(bridge, config) else {
-            connectionState = .disconnected
-            return false
-        }
-        self.bridge = bridge
-        self.bridgeID = bridge.id
-        self.goClient = client
         do {
-            try client.connect(FilePath.commandSocketPath)
-            return true
+            if let stream = try CommandSubscription(owner: self, kind: kind) {
+                switch kind {
+                case .status: statusStream = stream
+                case .logs: logStream = stream
+                }
+                return stream.bridge
+            }
         } catch {
-            client.close()
-            self.goClient = nil
-            self.bridge = nil
-            self.bridgeID = nil
-            self.connectionState = .disconnected
-            self.lastDisconnectMessage = error.localizedDescription
-            return false
+            if kind == .status { lastDisconnectMessage = error.localizedDescription }
         }
-    }
-
-    private func waitForDisconnect() async {
-        guard let bridge else { return }
-        await bridge.waitForDisconnect()
+        if kind == .status { connectionState = .disconnected }
+        return nil
     }
 
     // MARK: - Live logs
 
     private func reconcileLogStreaming() {
         if logBufferingEnabled, appIsActive, shouldRun {
-            startLogReconnectLoop()
+            if logReconnectTask == nil { logReconnectTask = reconnect(.logs) }
         } else {
             stopLogStreaming()
-        }
-    }
-
-    private func startLogReconnectLoop() {
-        guard logReconnectTask == nil else { return }
-        logReconnectTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            var backoff = ExponentialBackoff()
-            while !Task.isCancelled, self.logBufferingEnabled, self.appIsActive, self.shouldRun {
-                let connected = await self.attemptLogConnect()
-                if connected {
-                    backoff.reset()
-                    await self.waitForLogDisconnect()
-                    if !self.logBufferingEnabled || !self.appIsActive || !self.shouldRun {
-                        return
-                    }
-                }
-                await backoff.sleep()
-            }
         }
     }
 
     private func stopLogStreaming() {
         logReconnectTask?.cancel()
         logReconnectTask = nil
-        let oldClient = logGoClient
-        logGoClient = nil
-        logBridge = nil
-        logBridgeID = nil
-        if let oldClient {
-            Task.detached { oldClient.close() }
-        }
-    }
-
-    private func attemptLogConnect() async -> Bool {
-        if let old = logGoClient {
-            logGoClient = nil
-            logBridge = nil
-            logBridgeID = nil
-            Task.detached { old.close() }
-        }
-
-        let config = LibmihomoCommandClientConfig()
-        config.subscribeStatus = false
-        config.subscribeLogs = true
-        config.statusIntervalMs = 0
-
-        let bridge = ClientBridge(owner: self)
-        guard let client = LibmihomoNewCommandClient(bridge, config) else {
-            return false
-        }
-        self.logBridge = bridge
-        self.logBridgeID = bridge.id
-        self.logGoClient = client
-        do {
-            try client.connect(FilePath.commandSocketPath)
-            return true
-        } catch {
-            client.close()
-            self.logGoClient = nil
-            self.logBridge = nil
-            self.logBridgeID = nil
-            return false
-        }
-    }
-
-    private func waitForLogDisconnect() async {
-        guard let logBridge else { return }
-        await logBridge.waitForDisconnect()
+        logStream = nil
     }
 
     // MARK: - Bridge callbacks (called from Go via gomobile)
 
     fileprivate func didConnect(from bridgeID: UUID) {
-        guard self.bridgeID == bridgeID else { return }
+        guard statusStream?.bridge.id == bridgeID else { return }
         connectionState = .connected
         lastDisconnectMessage = nil
     }
 
     fileprivate func didDisconnect(from bridgeID: UUID, message: String?) {
-        guard self.bridgeID == bridgeID else { return }
+        guard statusStream?.bridge.id == bridgeID else { return }
         connectionState = shouldRun ? .connecting : .disconnected
         let message = message?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         lastDisconnectMessage = message.isEmpty ? nil : message
     }
 
     fileprivate func didReceive(status: LibmihomoCommandStatus, from bridgeID: UUID, at date: Date) {
-        guard self.bridgeID == bridgeID else { return }
+        guard statusStream?.bridge.id == bridgeID else { return }
         let snapshot = TrafficSnapshot(
             up: status.up,
             down: status.down,
@@ -436,20 +331,39 @@ public final class CommandClient: ControllerTransport {
     }
 
     fileprivate func didReceive(logs entries: [LogEntry], from bridgeID: UUID) {
-        // Match only the log-stream bridge. The status bridge configures
-        // subscribeLogs=false so it should never call this — but if a
-        // future change ever enabled logs there, accepting frames from
-        // both bridges would let log events survive after
-        // disableLogBuffering nils out logBridgeID (because the status
-        // bridge stays connected for traffic/memory), leaking into a
-        // buffer the view believes is empty.
-        guard self.logBridgeID == bridgeID else { return }
+        // Never accept frames from a previous log subscription or the status stream.
+        guard logStream?.bridge.id == bridgeID else { return }
         guard logBufferingEnabled else { return }
         guard !entries.isEmpty else { return }
         logs.append(contentsOf: entries)
         if logs.count > Self.trimThreshold {
             logs.removeFirst(logs.count - Self.maxLogBuffer)
         }
+    }
+}
+
+/// A subscription owns exactly one Go client and its callback identity.
+private final class CommandSubscription {
+    enum Kind { case status, logs }
+
+    let client: LibmihomoCommandClient
+    let bridge: ClientBridge
+
+    init?(owner: CommandClient, kind: Kind) throws {
+        let config = LibmihomoCommandClientConfig()
+        config.subscribeStatus = kind == .status
+        config.subscribeLogs = kind == .logs
+        config.statusIntervalMs = kind == .status ? 1_000 : 0
+        let bridge = ClientBridge(owner: owner)
+        guard let client = LibmihomoNewCommandClient(bridge, config) else { return nil }
+        self.bridge = bridge
+        self.client = client
+        try client.connect(FilePath.commandSocketPath)
+    }
+
+    deinit {
+        // Go waits for stream goroutines to exit. Keep that wait off the main actor.
+        Task.detached { [client] in client.close() }
     }
 }
 

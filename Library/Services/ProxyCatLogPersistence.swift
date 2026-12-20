@@ -15,11 +15,7 @@ public final class ProxyCatLogPersistence: @unchecked Sendable {
     @discardableResult
     public func start(directory: URL = FilePath.logsDirectory) throws -> String {
         lock.lock()
-        if let current {
-            let path = current.url.path
-            if let markerURL {
-                Self.writeActiveMarker(markerURL, path: path)
-            }
+        if let path = refreshActiveMarkerLocked() {
             lock.unlock()
             return path
         }
@@ -33,11 +29,7 @@ public final class ProxyCatLogPersistence: @unchecked Sendable {
         let marker = directory.appendingPathComponent(AppConfiguration.activeProxyCatLogMarkerFileName)
 
         lock.lock()
-        if let current {
-            let path = current.url.path
-            if let markerURL {
-                Self.writeActiveMarker(markerURL, path: path)
-            }
+        if let path = refreshActiveMarkerLocked() {
             lock.unlock()
             file.close(sessionName: "proxycat")
             try? FileManager.default.removeItem(at: file.url)
@@ -81,6 +73,12 @@ public final class ProxyCatLogPersistence: @unchecked Sendable {
             Self.removeActiveMarker(marker, path: file.url.path)
         }
         file.close(sessionName: "proxycat")
+    }
+
+    private func refreshActiveMarkerLocked() -> String? {
+        guard let path = current?.url.path else { return nil }
+        if let markerURL { Self.writeActiveMarker(markerURL, path: path) }
+        return path
     }
 
     private static func writeActiveMarker(_ markerURL: URL, path: String) {

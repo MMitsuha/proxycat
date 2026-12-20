@@ -166,19 +166,26 @@ public final class WidgetStateCoordinator {
     private func publishNow(forceReload: Bool) {
         pendingPublish?.cancel()
         pendingPublish = nil
-        let snapshot = makeSnapshot()
+        Self.save(makeSnapshot())
+        reloadTimelines(force: forceReload)
+    }
+
+    @discardableResult
+    private static func save(_ snapshot: WidgetStateSnapshot, interim: Bool = false) -> Bool {
         do {
             try WidgetState.save(snapshot)
+            return true
         } catch {
             // A missing App Group container (unsigned simulator builds)
             // or a full disk must not disturb the tunnel UI; the widget
             // simply keeps rendering its previous timeline.
             let nsError = error as NSError
-            Self.logger.warning(
-                "Could not publish widget state (fileURL: \(WidgetState.fileURL?.path ?? "nil"), error: \(nsError.domain)#\(nsError.code)): \(error.localizedDescription)"
+            let description = interim ? "interim widget state" : "widget state"
+            logger.warning(
+                "Could not publish \(description) (fileURL: \(WidgetState.fileURL?.path ?? "nil"), error: \(nsError.domain)#\(nsError.code)): \(error.localizedDescription)"
             )
+            return false
         }
-        reloadTimelines(force: forceReload)
     }
 
     private func makeSnapshot(now: Date = Date()) -> WidgetStateSnapshot {
@@ -224,15 +231,7 @@ public final class WidgetStateCoordinator {
         // metrics would make stale rates render as live.
         var snapshot = WidgetState.load() ?? .empty
         snapshot.recordState(state)
-        do {
-            try WidgetState.save(snapshot)
-        } catch {
-            let nsError = error as NSError
-            logger.warning(
-                "Could not publish interim widget state (fileURL: \(WidgetState.fileURL?.path ?? "nil"), error: \(nsError.domain)#\(nsError.code)): \(error.localizedDescription)"
-            )
-            return
-        }
+        guard save(snapshot, interim: true) else { return }
         WidgetCenter.shared.reloadTimelines(ofKind: AppConfiguration.widgetKind)
     }
 
@@ -246,15 +245,7 @@ public final class WidgetStateCoordinator {
         lastPublishedState = state
         var snapshot = makeSnapshot()
         snapshot.state = state
-        do {
-            try WidgetState.save(snapshot)
-        } catch {
-            let nsError = error as NSError
-            Self.logger.warning(
-                "Could not publish interim widget state (fileURL: \(WidgetState.fileURL?.path ?? "nil"), error: \(nsError.domain)#\(nsError.code)): \(error.localizedDescription)"
-            )
-            return
-        }
+        guard Self.save(snapshot, interim: true) else { return }
         reloadTimelines(force: true)
     }
 }

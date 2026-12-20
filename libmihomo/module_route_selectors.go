@@ -34,6 +34,7 @@ func routeChildren(value string) [][]string {
 }
 
 var routeKeyword = regexp.MustCompile(`^[a-z0-9_.-]{1,253}$`)
+var agentWildcards = strings.NewReplacer(`\*`, ".*", `\?`, ".")
 
 // A side condition such as DST-PORT may narrow an AND but cannot grant
 // scope on its own. Every OR branch needs a bound; NOT never adds one.
@@ -141,7 +142,7 @@ func (m *moduleImporter) httpRoute(kind, value, target string) {
 			return
 		}
 		value = parts[0][1]
-		agent := strings.NewReplacer(`\*`, ".*", `\?`, ".").Replace(regexp.QuoteMeta(parts[1][1]))
+		agent := agentWildcards.Replace(regexp.QuoteMeta(parts[1][1]))
 		entry["request-headers"] = map[string]string{"User-Agent": "(?i)^" + agent + "$"}
 	}
 	if value == "" {

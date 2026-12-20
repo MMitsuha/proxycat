@@ -48,10 +48,6 @@ public struct ExponentialBackoff: Sendable {
 /// "Retry an async block until cancelled, with exponential backoff between
 /// attempts." The body returns `true` to mean "made progress, reset the
 /// backoff" and `false` to mean "transient error, sleep before retrying."
-///
-/// Used by `ConnectionsStore`'s `/connections` poll loop. `CommandClient`
-/// drives `ExponentialBackoff` directly because its reconnect cycle has
-/// to interleave Go-runtime teardown between attempt and wait.
 public enum RetryLoop {
     /// Drives `body` in a loop until the surrounding task is cancelled.
     /// `body` returns true after a successful attempt (resets the backoff)

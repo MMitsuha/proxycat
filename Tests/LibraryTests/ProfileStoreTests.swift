@@ -213,7 +213,7 @@ import Testing
     }
 
     @Test func failedPromotionRollsBackLiveDirectoryAndKeepsBackup() throws {
-        final class FailPromotion: FileManager, @unchecked Sendable {
+        final class FailPromotion: FileManager {
             override func moveItem(at source: URL, to destination: URL) throws {
                 if source.lastPathComponent.hasPrefix("Profiles.previous-") {
                     throw CocoaError(.fileWriteUnknown)

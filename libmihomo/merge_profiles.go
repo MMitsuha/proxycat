@@ -374,15 +374,7 @@ func (m *profileMerger) mergeProxies(fields []mergeField, index int) error {
 		m.seenProxies[name] = true
 		additions = append(additions, item)
 	}
-	if len(additions) == 0 {
-		return nil
-	}
-	baseSeq, err := m.baseSequence("proxies")
-	if err != nil {
-		return err
-	}
-	baseSeq.Content = append(baseSeq.Content, additions...)
-	return nil
+	return m.appendSequence("proxies", additions)
 }
 
 func (m *profileMerger) mergeGroups(fields []mergeField, index int) error {
@@ -418,15 +410,7 @@ func (m *profileMerger) mergeGroups(fields []mergeField, index int) error {
 		m.seenGroups[name] = item
 		additions = append(additions, item)
 	}
-	if len(additions) == 0 {
-		return nil
-	}
-	baseSeq, err := m.baseSequence("proxy-groups")
-	if err != nil {
-		return err
-	}
-	baseSeq.Content = append(baseSeq.Content, additions...)
-	return nil
+	return m.appendSequence("proxy-groups", additions)
 }
 
 // Copy only plain member names so aliases from a later document never rebind.
@@ -529,15 +513,7 @@ func (m *profileMerger) mergeRules(fields []mergeField, index int) error {
 		m.seenRules[key] = true
 		additions = append(additions, item)
 	}
-	if len(additions) == 0 {
-		return nil
-	}
-	baseSeq, err := m.baseSequence("rules")
-	if err != nil {
-		return err
-	}
-	baseSeq.Content = append(baseSeq.Content, additions...)
-	return nil
+	return m.appendSequence("rules", additions)
 }
 
 func (m *profileMerger) mergeMitm(fields []mergeField, index int, enabledMitm bool) error {
@@ -704,6 +680,18 @@ func listInSection(parent *yaml.Node, key, path string) (*yaml.Node, error) {
 	seq := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
 	parent.Content = append(parent.Content, proxyString(key), seq)
 	return seq, nil
+}
+
+func (m *profileMerger) appendSequence(key string, additions []*yaml.Node) error {
+	if len(additions) == 0 {
+		return nil
+	}
+	baseSeq, err := m.baseSequence(key)
+	if err != nil {
+		return err
+	}
+	baseSeq.Content = append(baseSeq.Content, additions...)
+	return nil
 }
 
 // baseSequence returns the base document's list for key, converting an

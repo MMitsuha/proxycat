@@ -297,7 +297,7 @@ public final class ModuleStore {
         }
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: file, options: .atomic)
-        let needsReload = !modules.filter(\.enabled).elementsEqual(next.filter(\.enabled), by: Self.sameRuntimeInput)
+        let needsReload = !modules.lazy.filter(\.enabled).elementsEqual(next.lazy.filter(\.enabled), by: Self.sameRuntimeInput)
         modules = next
         if needsReload {
             NotificationCenter.default.post(name: ProfileStore.activeContentDidChange, object: self)

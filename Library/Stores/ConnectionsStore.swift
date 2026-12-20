@@ -62,10 +62,9 @@ public final class ConnectionsStore {
     /// not apply a snapshot or clear `isStreaming` after a restart.
     @ObservationIgnored private var generation = 0
 
-    /// Reused across polls to avoid allocating a fresh ID→connection
-    /// dictionary at 1 Hz. Never published to SwiftUI, so the buffer
-    /// keeps its storage between polls.
-    @ObservationIgnored private var prevByID: [String: Connection] = [:]
+    /// Only the two counters are needed for rates. Reuse the dictionary
+    /// without retaining the previous snapshot's metadata and chains.
+    @ObservationIgnored private var prevByID: [String: (upload: Int64, download: Int64)] = [:]
     @ObservationIgnored private var lastSnapshotTime: ContinuousClock.Instant?
 
     /// Polling interval. Matches the WebSocket cadence the server-side
@@ -226,10 +225,9 @@ public final class ConnectionsStore {
         // Poll latency and retry delays both count toward the sampling interval.
         let seconds = lastSnapshotTime.map { $0.duration(to: instant) / .seconds(1) } ?? 0
         lastSnapshotTime = instant
-        let prev = connections
         prevByID.removeAll(keepingCapacity: true)
-        prevByID.reserveCapacity(prev.count)
-        for c in prev { prevByID[c.id] = c }
+        prevByID.reserveCapacity(connections.count)
+        for c in connections { prevByID[c.id] = (c.upload, c.download) }
 
         let incoming = snapshot.connections ?? []
         var next: [Connection] = []

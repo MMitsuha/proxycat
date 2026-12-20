@@ -15,7 +15,7 @@ from .config import (
     VERSION_FILE,
     BuildError,
 )
-from .process import capture, run
+from .process import capture, git_succeeds
 
 DEFAULT_MARKETING_VERSION = "0.1.0"
 DEFAULT_BUILD_NUMBER = "1"
@@ -78,16 +78,6 @@ def _git_short(directory: Path, length: int) -> str | None:
     )
 
 
-def _git_succeeds(directory: Path, *args: str) -> bool:
-    result = run(
-        ["git", "-C", str(directory), *args],
-        capture=True,
-        check=False,
-        quiet=True,
-    )
-    return result.returncode == 0
-
-
 def resolve_mihomo_version(mihomo_dir: Path = MIHOMO_DIR) -> str:
     short = _git_short(mihomo_dir, 7)
     if short is None:
@@ -98,9 +88,9 @@ def resolve_mihomo_version(mihomo_dir: Path = MIHOMO_DIR) -> str:
     )
     if exact:
         return exact
-    if _git_succeeds(mihomo_dir, "merge-base", "--is-ancestor", "HEAD", "origin/Meta"):
+    if git_succeeds(mihomo_dir, "merge-base", "--is-ancestor", "HEAD", "origin/Meta"):
         return f"meta-{short}"
-    if _git_succeeds(mihomo_dir, "merge-base", "--is-ancestor", "HEAD", "origin/Alpha"):
+    if git_succeeds(mihomo_dir, "merge-base", "--is-ancestor", "HEAD", "origin/Alpha"):
         return f"alpha-{short}"
     return (
         capture(

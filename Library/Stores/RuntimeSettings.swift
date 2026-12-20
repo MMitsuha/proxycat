@@ -54,21 +54,9 @@ public final class RuntimeSettings {
     /// fresh install exposes no browser surface until the user opts in.
     public var disableExternalController: Bool {
         didSet {
-            guard loaded, !isReplacing, disableExternalController != oldValue else { return }
-            // Don't broadcast on persist failure: subscribers (the
-            // settings reload coordinator) would call `Reload`, the Go
-            // core would re-read the on-disk file with the OLD value,
-            // and the toggle would silently revert.
-            guard persist() else {
-                isReplacing = true
-                disableExternalController = oldValue
-                isReplacing = false
-                return
-            }
-            NotificationCenter.default.post(
-                name: AppConfiguration.runtimeSettingsDidChange,
-                object: nil
-            )
+            guard !isReplacing, disableExternalController != oldValue else { return }
+            guard persist(orRestore: { disableExternalController = oldValue }) else { return }
+            notifyRuntimeChange()
         }
     }
 
@@ -84,13 +72,8 @@ public final class RuntimeSettings {
     /// (the badge stays visible).
     public var hideVPNIcon: Bool {
         didSet {
-            guard loaded, !isReplacing, hideVPNIcon != oldValue else { return }
-            guard persist() else {
-                isReplacing = true
-                hideVPNIcon = oldValue
-                isReplacing = false
-                return
-            }
+            guard !isReplacing, hideVPNIcon != oldValue else { return }
+            guard persist(orRestore: { hideVPNIcon = oldValue }) else { return }
             NotificationCenter.default.post(name: Self.startupPreferencesDidChange, object: self)
         }
     }
@@ -102,34 +85,17 @@ public final class RuntimeSettings {
     /// failures are unaffected. Defaults to `true` (automatic checks on).
     public var enableAutoLatencyTest: Bool {
         didSet {
-            guard loaded, !isReplacing, enableAutoLatencyTest != oldValue else { return }
-            guard persist() else {
-                isReplacing = true
-                enableAutoLatencyTest = oldValue
-                isReplacing = false
-                return
-            }
-            NotificationCenter.default.post(
-                name: AppConfiguration.runtimeSettingsDidChange,
-                object: nil
-            )
+            guard !isReplacing, enableAutoLatencyTest != oldValue else { return }
+            guard persist(orRestore: { enableAutoLatencyTest = oldValue }) else { return }
+            notifyRuntimeChange()
         }
     }
 
     public var logLevel: LogLevel {
         didSet {
-            guard loaded, !isReplacing, logLevel != oldValue else { return }
-            guard persist() else {
-                isReplacing = true
-                logLevel = oldValue
-                isReplacing = false
-                return
-            }
-            NotificationCenter.default.post(
-                name: AppConfiguration.runtimeLogLevelDidChange,
-                object: nil,
-                userInfo: ["level": logLevel.rawValue]
-            )
+            guard !isReplacing, logLevel != oldValue else { return }
+            guard persist(orRestore: { logLevel = oldValue }) else { return }
+            notifyLogLevelChange()
         }
     }
 
@@ -145,7 +111,6 @@ public final class RuntimeSettings {
         )
     }
 
-    @ObservationIgnored private var loaded = false
     /// Set while `replace(with:)` assigns every field. Suppresses the
     /// per-property didSet work so an iCloud restore writes the file once
     /// and posts one notification per affected category instead of one
@@ -172,36 +137,41 @@ public final class RuntimeSettings {
         self.hideVPNIcon = stored.hideVPNIcon
         self.enableAutoLatencyTest = stored.enableAutoLatencyTest
         self.logLevel = stored.logLevel
-        self.loaded = true
     }
 
-    @discardableResult
-    private func persist() -> Bool {
-        let snapshot = Snapshot(
-            activeProfileID: activeProfileID,
-            disableExternalController: disableExternalController,
-            enableLocalDevVPNLoopback: enableLocalDevVPNLoopback,
-            loopbackOnlyMode: loopbackOnlyMode,
-            hideVPNIcon: hideVPNIcon,
-            enableAutoLatencyTest: enableAutoLatencyTest,
-            logLevel: logLevel
+    /// Roll back a failed write without re-entering the property observers.
+    /// Only a persisted change can safely trigger a reload from disk.
+    private func persist(orRestore restore: () -> Void) -> Bool {
+        if JSONFileStore.saveOrLog(snapshot, to: path, category: "RuntimeSettings") { return true }
+        isReplacing = true
+        restore()
+        isReplacing = false
+        return false
+    }
+
+    private func notifyRuntimeChange() {
+        NotificationCenter.default.post(
+            name: AppConfiguration.runtimeSettingsDidChange,
+            object: nil
         )
-        return JSONFileStore.saveOrLog(
-            snapshot,
-            to: path,
-            category: "RuntimeSettings"
+    }
+
+    private func notifyLogLevelChange() {
+        NotificationCenter.default.post(
+            name: AppConfiguration.runtimeLogLevelDidChange,
+            object: nil,
+            userInfo: ["level": logLevel.rawValue]
         )
     }
 
     /// Persists a whole snapshot and notifies consumers of the changed preferences.
     public func replace(with snapshot: Snapshot) throws {
-        let activeChanged = activeProfileID != snapshot.activeProfileID
+        guard self.snapshot != snapshot else { return }
         let controllerChanged = disableExternalController != snapshot.disableExternalController
         let loopbackChanged = enableLocalDevVPNLoopback != snapshot.enableLocalDevVPNLoopback || loopbackOnlyMode != snapshot.loopbackOnlyMode
         let hideVPNIconChanged = hideVPNIcon != snapshot.hideVPNIcon
         let autoLatencyTestChanged = enableAutoLatencyTest != snapshot.enableAutoLatencyTest
         let logLevelChanged = logLevel != snapshot.logLevel
-        guard activeChanged || controllerChanged || loopbackChanged || hideVPNIconChanged || autoLatencyTestChanged || logLevelChanged else { return }
 
         try JSONFileStore.save(snapshot, to: path)
         isReplacing = true
@@ -215,20 +185,13 @@ public final class RuntimeSettings {
         isReplacing = false
 
         if controllerChanged || autoLatencyTestChanged {
-            NotificationCenter.default.post(
-                name: AppConfiguration.runtimeSettingsDidChange,
-                object: nil
-            )
+            notifyRuntimeChange()
         }
         if hideVPNIconChanged || loopbackChanged {
             NotificationCenter.default.post(name: Self.startupPreferencesDidChange, object: self)
         }
         if logLevelChanged {
-            NotificationCenter.default.post(
-                name: AppConfiguration.runtimeLogLevelDidChange,
-                object: nil,
-                userInfo: ["level": logLevel.rawValue]
-            )
+            notifyLogLevelChange()
         }
     }
 

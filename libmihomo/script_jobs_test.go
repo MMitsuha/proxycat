@@ -97,12 +97,7 @@ func checkNotificationModule(t *testing.T, dir string) {
 	sink := new(notificationSink)
 	SetRichScriptNotifier(sink)
 	defer SetRichScriptNotifier(nil)
-	// Darwin limits Unix socket path length; t.TempDir() may exceed it.
-	socketDir, err := os.MkdirTemp("/tmp", "pc-tap-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(socketDir)
+	socketDir := testSocketDir(t)
 	socket := filepath.Join(socketDir, "tap.sock")
 	if err := StartCommandServer(socket); err != nil {
 		t.Fatal(err)

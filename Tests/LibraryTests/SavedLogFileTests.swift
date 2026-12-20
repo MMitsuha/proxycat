@@ -3,6 +3,29 @@ import Testing
 @testable import Library
 
 @Suite struct SavedLogFileTests {
+    @Test func listingRetainsActiveFilesAndTheLatestSessionsOfEachKind() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let files = (10...21).map { directory.appendingPathComponent("mihomo-20260511-1200\($0).log") }
+        let host = directory.appendingPathComponent("proxycat-20260511-120000.log")
+        let unmanaged = directory.appendingPathComponent("notes.log")
+        for file in files + [host, unmanaged] { try Data().write(to: file) }
+
+        let all = StorageMaintenance.savedLogs(in: directory, activePaths: [], policy: .keepAll)
+        #expect(all.count == files.count + 1)
+        let active = try #require(all.first { $0.fileName == files[0].lastPathComponent })
+        let logs = StorageMaintenance.savedLogs(in: directory, activePaths: [active.url.path], policy: .last10)
+        #expect(logs.filter(\.isActive).map(\.fileName) == [active.fileName])
+        #expect(logs.filter { $0.kind == .proxycat }.map(\.fileName) == [host.lastPathComponent])
+        let retained = logs.filter { $0.kind == .mihomo && !$0.isActive }
+        #expect(retained.map(\.fileName) == files.suffix(10).reversed().map(\.lastPathComponent))
+        #expect(!FileManager.default.fileExists(atPath: files[1].path))
+        #expect(FileManager.default.fileExists(atPath: unmanaged.path))
+    }
+
     @Test func displaysLegacyAndOffsetMihomoLinesInTheViewerTimeZone() throws {
         let zone = try #require(TimeZone(identifier: "America/Los_Angeles"))
         let samples = [

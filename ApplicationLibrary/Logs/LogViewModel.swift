@@ -1,11 +1,6 @@
 import Library
 import Observation
 import SwiftUI
-#if os(macOS)
-import AppKit
-#else
-import UIKit
-#endif
 
 // MARK: - View model
 
@@ -132,13 +127,7 @@ final class LogViewModel {
     func copyAllVisible(timeZone: TimeZone) {
         let entries = stream.visible
         guard !entries.isEmpty else { return }
-        let text = visibleText(timeZone: timeZone)
-        #if os(macOS)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-        #else
-        UIPasteboard.general.string = text
-        #endif
+        ProxyCatUI.copyToClipboard(visibleText(timeZone: timeZone))
         lastCopyCount = entries.count
         justCopied = true
     }
@@ -168,7 +157,7 @@ final class LogViewModel {
     func writeExportFile(timeZone: TimeZone) throws -> URL? {
         guard !stream.visible.isEmpty else { return nil }
         let text = visibleText(timeZone: timeZone)
-        if let lastExportFile, FileManager.default.fileExists(atPath: lastExportFile.path) {
+        if let lastExportFile {
             try? FileManager.default.removeItem(at: lastExportFile)
         }
         let formatter = DateFormatter()

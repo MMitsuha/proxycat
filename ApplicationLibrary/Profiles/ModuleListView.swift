@@ -2,6 +2,16 @@ import Library
 import SwiftUI
 import UniformTypeIdentifiers
 
+struct ModuleCount: View {
+    var body: some View {
+        let modules = ModuleStore.shared.modules
+        if !modules.isEmpty {
+            Text(verbatim: "\(modules.lazy.filter(\.enabled).count) / \(modules.count)")
+                .monospacedDigit()
+        }
+    }
+}
+
 struct ModuleListView: View {
     private struct Editor: Identifiable {
         var module = MitmModule()

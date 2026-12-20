@@ -72,18 +72,28 @@ import Testing
     }
 }
 
+/// Isolated App Group stand-in for settings tests.
+private func makeDirectory() throws -> URL {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    return directory
+}
+
 /// Guards the shipping posture that no browser-facing surface is exposed
 /// until the user opts in: the LAN web editor stays off, and the
 /// "Disable Web Controller" master switch starts on so mihomo binds
 /// neither its loopback HTTP controller nor the bundled Web UI.
 @Suite struct WebSurfaceDefaultsTests {
-    /// Isolated App Group stand-in so a test never touches the real
-    /// runtime_settings.json of the machine running the suite.
-    private func makeDirectory() throws -> URL {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return directory
+    @Test @MainActor func runtimeChangesRollBackWhenTheFileCannotBeWritten() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let settings = RuntimeSettings(path: directory.appendingPathComponent("missing/runtime.json").path)
+        settings.disableExternalController = false
+        settings.hideVPNIcon = true
+        settings.enableAutoLatencyTest = false
+        settings.logLevel = .debug
+        #expect(settings.snapshot == .defaults)
     }
 
     @Test func freshInstallExposesNoBrowserSurface() {
@@ -149,13 +159,6 @@ import Testing
 /// turns the switch off. A saved opt-out survives restarts, and a file
 /// written before the switch existed decodes as enabled.
 @Suite struct AutoLatencyTestDefaultsTests {
-    private func makeDirectory() throws -> URL {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return directory
-    }
-
     @Test func freshInstallKeepsAutoLatencyTestOn() {
         #expect(RuntimeSettings.Snapshot.defaults.enableAutoLatencyTest)
     }
@@ -213,13 +216,6 @@ import Testing
 /// ::/127 at startup, which makes iOS drop the badge. A file written
 /// before the switch existed decodes as off.
 @Suite struct HideVPNIconTests {
-    private func makeDirectory() throws -> URL {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return directory
-    }
-
     @Test func freshInstallKeepsVPNIconShown() {
         #expect(!RuntimeSettings.Snapshot.defaults.hideVPNIcon)
     }
@@ -362,6 +358,11 @@ import Testing
 @Suite struct WebConfigRouterTests {
     private let router = WebConfigRouter()
 
+    private func revision(of response: WebConfigHTTPResponse) throws -> String {
+        struct Detail: Decodable { let revision: String }
+        return try JSONDecoder().decode(Detail.self, from: response.body).revision
+    }
+
     private func request(_ method: String, _ path: String) -> WebConfigHTTPRequest {
         WebConfigHTTPRequest(
             method: method,
@@ -422,11 +423,10 @@ import Testing
             )
             return await router.respond(to: request, token: "test")
         }
-        struct Revision: Decodable { let revision: String }
         let opened = try await call("GET")
-        let original = try JSONDecoder().decode(Revision.self, from: opened.body).revision
+        let original = try revision(of: opened)
         let renamed = try await call("PUT", ["name": "B", "yaml": yaml, "revision": original])
-        let next = try JSONDecoder().decode(Revision.self, from: renamed.body).revision
+        let next = try revision(of: renamed)
         #expect(next != original)
         let staleRename = try await call("PUT", ["name": "C", "yaml": yaml, "revision": original])
         #expect(staleRename.status == 409)
@@ -454,10 +454,8 @@ import Testing
                                            headers: headers, body: Data())
             return await router.respond(to: req, token: "test")
         }
-        struct Detail: Decodable { let revision: String }
         func currentRevision() async throws -> String {
-            let response = await request("GET")
-            return try JSONDecoder().decode(Detail.self, from: response.body).revision
+            try revision(of: await request("GET"))
         }
         let first = try await currentRevision()
         try await store.updateContent(of: profile, validatedYAML: original, name: "Renamed")

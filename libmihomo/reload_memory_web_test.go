@@ -132,11 +132,7 @@ func TestControllerReloadRetriesFailedUnixListener(t *testing.T) {
 	if tunnelTestSession(t) == "" {
 		return
 	}
-	dir, err := os.MkdirTemp("/tmp", "pctl-retry-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(dir)
+	dir := testSocketDir(t)
 	parent := filepath.Join(dir, "controller")
 	writeTunnelTestFile(t, parent, "not a directory")
 	SetControllerSocketPath(filepath.Join(parent, "http.sock"))

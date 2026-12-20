@@ -21,7 +21,7 @@ from .config import (
     XCFRAMEWORK_PATH,
     BuildError,
 )
-from .process import capture, require, run
+from .process import capture, git_succeeds, require, run
 from .versions import mihomo_build_info
 
 BUILD_TARGETS = {
@@ -79,18 +79,8 @@ def has_macos_slice() -> bool:
     return False
 
 
-def _git(directory: Path, *args: str, check: bool = True) -> str | None:
+def _git(directory: Path, *args: str) -> str | None:
     return capture(["git", "-C", str(directory), *args])
-
-
-def _git_succeeds(directory: Path, *args: str) -> bool:
-    result = run(
-        ["git", "-C", str(directory), *args],
-        capture=True,
-        check=False,
-        quiet=True,
-    )
-    return result.returncode == 0
 
 
 def is_initialized() -> bool:
@@ -103,8 +93,7 @@ def initialize() -> None:
         run(["git", "submodule", "update", "--init", "--recursive", "mihomo"], cwd=ROOT)
         return
 
-    short = _git(MIHOMO_DIR, "rev-parse", "--short=12", "HEAD") or "unknown"
-    print(f"==> mihomo submodule already initialized ({short})", flush=True)
+    print(f"==> mihomo submodule already initialized ({_head_short()})", flush=True)
 
 
 def _require_initialized() -> None:
@@ -130,11 +119,12 @@ def upgrade() -> None:
     print("==> Fetching latest mihomo Meta", flush=True)
     run(["git", "-C", str(MIHOMO_DIR), "fetch", "--tags", "--force", "origin"])
     run(["git", "-C", str(MIHOMO_DIR), "checkout", "--detach", "origin/Meta"])
-    print(f"    now at {_head_short()} ({_head_subject()})", flush=True)
+    commit = _head_short()
+    print(f"    now at {commit} ({_head_subject()})", flush=True)
     build(target="all")
     print(
         "\nMihomo upgraded to origin/Meta. Commit the new pointer with:\n"
-        f'  git add mihomo && git commit -m "Bump mihomo to {_head_short()}"',
+        f'  git add mihomo && git commit -m "Bump mihomo to {commit}"',
         flush=True,
     )
 
@@ -156,20 +146,21 @@ def checkout(ref: str) -> None:
     if not local_commit and not remote_commit:
         raise BuildError(f"'{ref}' does not resolve to a commit in mihomo/")
 
-    is_remote_branch = _git_succeeds(
+    is_remote_branch = git_succeeds(
         MIHOMO_DIR, "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{ref}"
     )
-    is_tag = _git_succeeds(
+    is_tag = git_succeeds(
         MIHOMO_DIR, "rev-parse", "--verify", "--quiet", f"refs/tags/{ref}"
     )
     target = f"origin/{ref}" if is_remote_branch and not is_tag else ref
     run(["git", "-C", str(MIHOMO_DIR), "checkout", "--detach", target])
-    print(f"    now at {_head_short()} ({_head_subject()})", flush=True)
+    commit = _head_short()
+    print(f"    now at {commit} ({_head_subject()})", flush=True)
 
     build(target="all")
     print(
         f"\nMihomo pinned to {ref}. Commit the new pointer with:\n"
-        f'  git add mihomo && git commit -m "Pin mihomo to {_head_short()} ({ref})"',
+        f'  git add mihomo && git commit -m "Pin mihomo to {commit} ({ref})"',
         flush=True,
     )
 

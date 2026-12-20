@@ -52,18 +52,26 @@ func TestProxyEditorUpdate(t *testing.T) {
 	}
 }
 
-func TestProxyEditorImportAndAddToGroup(t *testing.T) {
-	data, err := ImportProxyLink("trojan://demo@edge.example:443?type=ws&path=%2Fedge#Node")
+type proxyDraft struct {
+	Fields   map[string]string
+	Template string
+}
+
+func importTestProxy(t *testing.T, link string) proxyDraft {
+	t.Helper()
+	data, err := ImportProxyLink(link)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var draft struct {
-		Fields   map[string]string
-		Template string
-	}
+	var draft proxyDraft
 	if err := json.Unmarshal(data, &draft); err != nil {
 		t.Fatal(err)
 	}
+	return draft
+}
+
+func TestProxyEditorImportAndAddToGroup(t *testing.T) {
+	draft := importTestProxy(t, "trojan://demo@edge.example:443?type=ws&path=%2Fedge#Node")
 	if draft.Fields["password"] != "demo" || draft.Fields["name"] != "Node" {
 		t.Fatalf("bad import: %#v", draft.Fields)
 	}
@@ -98,17 +106,7 @@ func TestProxyEditorImportEncodedVLESS(t *testing.T) {
 		{"none cipher", "vless://" + base64.RawStdEncoding.EncodeToString([]byte("none:"+uuid+"@edge.example:443")) + query, "edge.example"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			data, err := ImportProxyLink(" \n" + tc.link + "\n ")
-			if err != nil {
-				t.Fatal(err)
-			}
-			var draft struct {
-				Fields   map[string]string
-				Template string
-			}
-			if err := json.Unmarshal(data, &draft); err != nil {
-				t.Fatal(err)
-			}
+			draft := importTestProxy(t, " \n"+tc.link+"\n ")
 			for key, want := range map[string]string{
 				"name": "HK-Reality Example", "type": "vless", "uuid": uuid, "server": tc.server, "port": "443",
 				"tls": "true", "servername": "front.example", "udp": "true", "flow": "xtls-rprx-vision",
@@ -149,17 +147,7 @@ func TestProxyEditorRejectsInvalidChanges(t *testing.T) {
 }
 
 func TestProxyEditorHTTPSCredentials(t *testing.T) {
-	data, err := ImportProxyLink("https://my%40user:p%3A%2Fword@edge.example:8443#Office")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var draft struct {
-		Fields   map[string]string
-		Template string
-	}
-	if err := json.Unmarshal(data, &draft); err != nil {
-		t.Fatal(err)
-	}
+	draft := importTestProxy(t, "https://my%40user:p%3A%2Fword@edge.example:8443#Office")
 	if draft.Fields["username"] != "my@user" || draft.Fields["password"] != "p:/word" {
 		t.Fatal("URL credentials did not round-trip")
 	}

@@ -25,26 +25,15 @@ public struct ProfileListView: View {
         profileStore.profiles.filter { selection.contains($0.id) }
     }
 
-    private var query: String {
-        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private var listedProfiles: [Profile] {
-        let filter = query
-        let featuredID = isSelecting ? nil : profileStore.active?.id
-        return profileStore.profiles.filter { profile in
-            if filter.isEmpty { return profile.id != featuredID }
-            return profile.name.localizedStandardContains(filter)
-                || profile.remoteURL?.host()?.localizedStandardContains(filter) == true
-        }
-    }
-
     public var body: some View {
-        let profiles = listedProfiles
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         let showOverview = !isSelecting && query.isEmpty
+        let active = showOverview ? profileStore.active : nil
+        let profiles = listedProfiles(query: query, excluding: active?.id)
+        let selectedCount = isSelecting ? selectedProfiles.count : 0
         return List {
             if showOverview {
-                if let active = profileStore.active {
+                if let active {
                     Section {
                         profileItem(active, featured: true)
                         profileShortcuts(active)
@@ -82,9 +71,9 @@ public struct ProfileListView: View {
                         if isSelecting {
                             Text("Selected")
                             Spacer()
-                            Text(verbatim: "\(selectedProfiles.count) / \(profileStore.profiles.count)")
+                            Text(verbatim: "\(selectedCount) / \(profileStore.profiles.count)")
                                 .monospacedDigit()
-                        } else if showOverview && profileStore.active != nil {
+                        } else if active != nil {
                             Text("Other Profiles")
                             Spacer()
                             Text(profiles.count.formatted()).monospacedDigit()
@@ -137,7 +126,7 @@ public struct ProfileListView: View {
                     } label: {
                         Label("Merge", systemImage: "arrow.triangle.merge")
                     }
-                    .disabled(selectedProfiles.count < 2)
+                    .disabled(selectedCount < 2)
                     .accessibilityIdentifier("profiles.merge")
                 }
             } else {
@@ -412,20 +401,26 @@ public struct ProfileListView: View {
         }
     }
 
+    private func listedProfiles(query: String, excluding featuredID: UUID?) -> [Profile] {
+        if let featuredID { return profileStore.profiles.filter { $0.id != featuredID } }
+        guard !query.isEmpty else { return profileStore.profiles }
+        return profileStore.profiles.filter { profile in
+            profile.name.localizedStandardContains(query)
+                || profile.remoteURL?.host()?.localizedStandardContains(query) == true
+        }
+    }
+
     private var modulesLink: some View {
-        let modules = ModuleStore.shared.modules
-        return NavigationLink {
+        NavigationLink {
             ModuleListView()
         } label: {
             HStack(spacing: 12) {
                 ProxyCatIconTile(systemImage: "puzzlepiece.extension.fill", tint: .teal)
                 Text("Modules")
                 Spacer()
-                if !modules.isEmpty {
-                    Text(verbatim: "\(modules.filter(\.enabled).count) / \(modules.count)")
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
+                ModuleCount()
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
             }
         }
         .accessibilityIdentifier("profiles.modules")

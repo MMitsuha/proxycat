@@ -4,8 +4,7 @@ import Observation
 /// Single source of truth for host-only preferences. Persists to
 /// `host_settings.json` in the App Group container.
 ///
-/// Mirrors `RuntimeSettings`: load on init, `loaded` flag guards
-/// against re-writing what we just loaded, atomic file writes, and a
+/// Mirrors runtime settings with a load on init, atomic writes and a
 /// single notification (`hostSettingsDidChange`) posted on every
 /// persisted change. Subscribers — currently `ExtensionEnvironment` —
 /// react by re-applying the relevant configuration to
@@ -49,11 +48,6 @@ public final class HostSettingsStore {
         )
     }
 
-    /// `didSet` doesn't fire during the constructor's stored-property
-    /// init, so this gate is technically redundant for `init`; it's
-    /// here as a defense-in-depth guard for any future code path that
-    /// might mutate these properties before load is complete.
-    @ObservationIgnored private var loaded = false
     /// Suppresses per-property persistence/notifications while
     /// `replace(with:)` applies an iCloud snapshot as one transaction.
     @ObservationIgnored private var isReplacing = false
@@ -75,17 +69,14 @@ public final class HostSettingsStore {
         self.logRetention = stored.logRetention
         self.webEditor = stored.webEditor
         self.automaticallyUpdatesProfiles = stored.automaticallyUpdatesProfiles
-        self.loaded = true
     }
 
     private func persistAndBroadcast() {
-        guard loaded else { return }
-        let settings = snapshot
         // Don't broadcast on failure: subscribers would re-apply from
         // in-memory state while the persisted file still holds the old
         // value, silently reverting on the next cold launch.
         guard JSONFileStore.saveOrLog(
-            settings,
+            snapshot,
             to: path,
             category: "HostSettingsStore"
         ) else { return }

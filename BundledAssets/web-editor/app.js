@@ -55,27 +55,27 @@
     setFeedback($("loginError"), message, true);
   }
 
-  function updateSaveButton() {
+  function updateEditorActions() {
     saveBtn.disabled = busy || !nameInput.value.trim() || !yamlInput.value.trim();
+    activateBtn.disabled = busy || !current || dirty;
   }
 
-  function updateControls() {
+  function setBusy(value) {
+    busy = value;
     const isActive = profiles.some((profile) => profile.id === current?.id && profile.isActive);
     nameInput.readOnly = yamlInput.readOnly = tokenInput.readOnly = busy;
     newBtn.disabled = refreshBtn.disabled = $("tokenBtn").disabled = busy;
-    activateBtn.disabled = busy || !current || dirty;
     activateBtn.textContent = isActive ? "Reapply" : "Activate";
     deleteBtn.disabled = busy || !current;
     for (const row of profileList.querySelectorAll("button")) {
       row.setAttribute("aria-disabled", String(busy));
     }
-    updateSaveButton();
+    updateEditorActions();
   }
 
   async function run(action) {
     if (busy) return;
-    busy = true;
-    updateControls();
+    setBusy(true);
     setFeedback($("feedback"));
     setFeedback($("workspaceFeedback"));
     setFeedback($("loginError"));
@@ -96,8 +96,7 @@
         showFeedback(error.message, true);
       }
     } finally {
-      busy = false;
-      updateControls();
+      setBusy(false);
     }
   }
 
@@ -124,6 +123,12 @@
     return response.status === 204 ? null : response.json();
   }
 
+  function selectProfile(event) {
+    const id = event.currentTarget.dataset.profileId;
+    if (busy || id === current?.id || !canDiscard()) return;
+    run(() => openProfile(id));
+  }
+
   function renderProfiles() {
     const focusedId = profileList.contains(document.activeElement)
       ? document.activeElement.dataset.profileId
@@ -138,10 +143,7 @@
       row.setAttribute("aria-disabled", String(busy));
       if (profile.id === current?.id) row.setAttribute("aria-current", "true");
       if (profile.id === focusedId) focusedRow = row;
-      row.addEventListener("click", () => {
-        if (busy || profile.id === current?.id || !canDiscard()) return;
-        run(() => openProfile(profile.id));
-      });
+      row.addEventListener("click", selectProfile);
 
       const icon = document.createElement("span");
       icon.className = "icon-file";
@@ -195,7 +197,7 @@
       !current || nameInput.value !== current.name || yamlInput.value !== current.yaml
     );
     dirtyIndicator.hidden = !dirty;
-    updateControls();
+    updateEditorActions();
   }
 
   function setDocument(profile, draft = null) {
