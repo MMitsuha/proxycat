@@ -32,7 +32,7 @@ public struct ProfileEditorView: View {
         self.mode = mode
         switch mode {
         case .create:
-            let initialName = "New Profile"
+            let initialName = String(localized: "New Profile")
             let template = BundledAssets.defaultProfileYAML ?? ""
             _name = State(initialValue: initialName)
             _originalName = State(initialValue: initialName)

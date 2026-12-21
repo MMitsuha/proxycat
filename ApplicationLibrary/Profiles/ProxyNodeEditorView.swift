@@ -273,6 +273,9 @@ struct ProxyNodeEditorView: View {
         }
         .privacySensitive()
         .labelsHidden()
+        #if os(macOS)
+        .textFieldStyle(.roundedBorder)
+        #endif
         .multilineTextAlignment(.trailing)
         .accessibilityLabel(optionLabel(key))
         .accessibilityIdentifier("node.field.\(key)")

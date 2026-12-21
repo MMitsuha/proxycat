@@ -62,6 +62,7 @@ struct ProxyCatApp: App {
             }
             .modifier(ProxyCatEnvironment(environment: environment))
             .frame(width: 580, height: 540)
+            .background(SettingsWindowToolbar())
         }
 
         MenuBarExtra {
@@ -110,6 +111,19 @@ private final class ForegroundNotificationDelegate: NSObject, UNUserNotification
 }
 
 #if os(macOS)
+/// Settings defaults to a centered preferences toolbar, even for navigation controls.
+private struct SettingsWindowToolbar: NSViewRepresentable {
+    final class ToolbarView: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            window?.toolbarStyle = .unified
+        }
+    }
+
+    func makeNSView(context: Context) -> ToolbarView { ToolbarView() }
+    func updateNSView(_ nsView: ToolbarView, context: Context) {}
+}
+
 /// Renders the ProxyCatFace symbol for the menu bar. MenuBarExtra pins
 /// label images to the NSImage's own size — font, imageScale and frame
 /// modifiers on the label are all normalized away — so the point size
