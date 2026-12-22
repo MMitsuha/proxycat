@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Mapping
 
 from .config import (
     BUILD_TAGS,
@@ -70,6 +70,24 @@ def project_env(
         team if team is not None else result.get("XCODE_DEVELOPMENT_TEAM", "")
     )
     return result
+
+
+def print_version() -> dict:
+    env = project_env()
+    try:
+        describe = capture(["git", "describe", "--tags", "--always", "--dirty"], cwd=ROOT)
+    except BuildError:
+        describe = None
+    print(f"MARKETING_VERSION  {env['PROXYCAT_MARKETING_VERSION']}")
+    print(f"BUILD_NUMBER       {env['PROXYCAT_BUILD_NUMBER']}")
+    print(f"GIT_DESCRIBE       {describe or 'unknown'}")
+    print(f"DEVELOPMENT_TEAM   {env['XCODE_DEVELOPMENT_TEAM'] or '<unset>'}")
+    return {
+        "version": env["PROXYCAT_MARKETING_VERSION"],
+        "build_number": env["PROXYCAT_BUILD_NUMBER"],
+        "git_describe": describe,
+        "team": env["XCODE_DEVELOPMENT_TEAM"] or None,
+    }
 
 
 def _git_short(directory: Path, length: int) -> str | None:

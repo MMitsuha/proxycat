@@ -8,6 +8,8 @@ ProxyCat 的所有重要变更都记录在本文件。格式参考 [Keep a Chang
 
 ### 新增
 
+- 推送正式版本附注标签后，GitHub Actions 会校验标签并运行完整 CI，自动发布可自行签名的 iOS IPA 和不支持 VPN 的 macOS 预览版 DMG。下载说明包含 SHA-256 校验值。可用 `python3 build.py release package` 在本机生成同款文件。
+- 新增[打包与发布命令](docs/release.md)，支持 iOS 和 macOS 归档、IPA / PKG / DMG 与调试符号导出、签名和权限校验、macOS 公证。可上传 App Store Connect、管理 TestFlight 测试组和多语言说明、单独提交审核并手动发布。支持准备版本、创建本地附注标签和发布 GitHub Release。
 - 第三方模块支持 `主机:*`、按端口排除、IPv6、部分标签通配符、`URL-REGEX` 与 `USER-AGENT` 联合匹配，以及授权后的嵌套分流和 QUIC 协议匹配。仅含全端口排除项的模块授权后可阻止其他模块解密对应主机。只有明确锚定固定域名的明文 HTTP 规则能自动推导主机，首次导入引用外部文件的规则时也可推导，不会据此解密 HTTPS。
 - 模块单份脚本上限提高到 2 MiB，重复脚本共享缓存和编译结果，保留各自参数与模块权限。兼容 Stash 开关参数、脚本环境识别、`binary-body-mode` 二进制脚本，修复转义下划线阻断导入及部分脚本无法检查响应头的问题。
 - 「配置 → 模块」支持从文本、文件或 HTTPS 链接添加原生 MITM YAML 及 Surge、Loon、Quantumult X、Stash 的常用模块，独立启停、排序、配置参数、缓存资源和查看跳过的条目。可选每日前台更新，切到后台中断的下载可在下次回到前台时重试，遇到权限范围变化保留原版本。启用或修改模块时检查累计分流规则和主机映射数量，超出上限时保留原清单。模块跨配置生效，不改写订阅。
@@ -43,9 +45,9 @@ ProxyCat 的所有重要变更都记录在本文件。格式参考 [Keep a Chang
 - iOS 持续集成测试自动选择可用的 iPhone 模拟器，缺少设备时按需创建。界面测试和多语言截图固定使用同一台 iOS 26.5 模拟器，缺少对应运行时则按需下载。主题色测试在取色器未打开时重试一次，界面测试失败时在日志末尾输出断言摘要。
 
 - README 补充 90 份第三方模块的加载与请求回放结果，以及模块预览、批量加载、URL 匹配与正文改写的性能基准，附复测命令、原始数据和更新后的中文截图。
-- 构建脚本支持相对工具路径，更新面板资源前先校验新目录；`app-icon` 默认导出到 `build/AppIcon-1024.png`，支持 `--output`，不会修改 Xcode 图标。补充备份冲突、控件取消、网页编辑器设置恢复与内核回归测试。
+- 重整[构建命令](docs/build.md)，本机和 CI 共用同一套入口，保留旧命令。支持命令预演、JSON 输出、设备运行、日志与截图、依赖和体积检查、格式化与本地 CI。`setup --assets` 一次准备资源、内核和工程。`doctor` 检查实际工具路径和可用平台。Xcode 测试支持用 `--only` 选择套件和单个用例。`clean` 支持按产物清理，只有指定 `--go-cache` 才会清除共享 Go 缓存。更新面板前先校验新目录，`assets icon` 默认导出到 `build/AppIcon-1024.png`，支持 `--output`，不会修改 Xcode 图标。补充构建命令、备份冲突、控件取消、网页编辑器设置恢复与内核回归测试。
 - 更新文档站的 iOS 局部路由、DNS 和日志保留设置说明，修正直连示例的规则优先级说明、播放器缺少状态时的处理与知乎示例的路径匹配。
-- `python3 build.py macos --install` 会编译 Release 版并安装到 `/Applications/ProxyCat.app`。未指定签名团队或使用 `--adhoc` 时，预览版单独安装为 `ProxyCat Preview.app`，不会替换正式版。加上 `--run` 可打开已安装的应用。
+- `python3 build.py build macos --install` 会编译 Release 版并安装到 `/Applications/ProxyCat.app`。未指定签名团队或使用 `--adhoc` 时，预览版单独安装为 `ProxyCat Preview.app`，不会替换正式版。加上 `--run` 可打开已安装的应用。
 - 更新 mihomo 内核，支持 GOST Relay 的 WebSocket 传输和 Snell v6 可选的 `userkey`，修复部分 IPv6 隧道连接异常及 UDP 直连时源端口冲突导致的回环。
 - 更新 libmihomo 的 sing（`v0.5.10`）、YAML 解析库（`v3.0.6`）、gRPC（`v1.86.0`）、`golang.org/x/mobile` 及相关间接依赖，包括 `insomniacslk/dhcp`、WebSocket（`v1.8.17`）、AES-CCM、`golang.org/x/crypto`（`v0.62.0`）、`golang.org/x/exp`、rtnetlink、DNS、XZ、Brotli、CBOR、Netlink、MaxMind DB、文件监控库、EasyTier、Google RPC 协议定义、Mieru、QuickJS、gojq 和 PROXY 协议库（`v0.15.0`，保持 Go 1.26.0 最低版本要求）。LZ4 从已撤回的 `v4.1.27` 升级至 `v4.2.0`。`klauspost/compress` 升级至 `v1.21.0`，修复解码异常 Zstandard 数据时可能导致内核崩溃的问题（CVE-2026-116591）。 GitHub Pages 上传操作更新至 `v5.0.1`。
 - 清理 libmihomo 不再使用的 `gopkg.in/yaml.v3` 直接依赖，避免每次构建时重复修改 Go 模块清单。
@@ -63,13 +65,13 @@ ProxyCat 的所有重要变更都记录在本文件。格式参考 [Keep a Chang
 - README 与 MITM 文档补充 macOS 根证书信任步骤。MITM 网页和 Markdown 指南详解 JavaScript 函数写法、消息字段与日志排查，并提供可验证的请求路径改写、JSON 主题预览和 503 重试测试示例。README 和文档站提供可在原生编辑器中修改的单条 YouTube 二进制响应规则，说明已有域名范围的保留方式。完整 QX 示例在 TLS 拦截前排除 redirector 主机。
 - README 与文档站「mihomo 配置」列出 iOS 与 macOS 在启动或重载 VPN 配置时覆盖的字段、实际取值与生效条件，涵盖日志、DNS、配置状态、Geo 数据加载、Web 控制器、TUN 和路由，并说明导入校验与运行配置的差异。配置示例注明扩展使用 `redir-host`。
 - macOS 菜单栏使用标准状态栏尺寸、连接后加粗的猫脸图标。点开可查看当前配置、VPN 状态、上下行速率、虚拟 IPv4 地址和活跃连接数，也可直接连接或断开、打开主窗口与设置、退出应用。
-- Xcode 中使用同一个 `Pcat` scheme 构建 iOS 和 macOS 应用，使用 `Library` 运行两端的单元测试。`python3 build.py all` 会在重建内核后重新创建 Xcode 工程，清理旧的共享 scheme。
+- Xcode 中使用同一个 `Pcat` scheme 构建 iOS 和 macOS 应用，使用 `Library` 运行两端的单元测试。`python3 build.py setup` 会在重建内核后重新创建 Xcode 工程，清理旧的共享 scheme。
 - 添加节点页拆成「节点」与「连接参数」两段：节点名与加入分组在上，协议与选项在下，链接导入改为区块内的粘贴按钮。
 - 隐私默认收紧：设置中的「停用 Web 控制器」默认开启，新安装不再让 mihomo 绑定本机 HTTP 控制面板与内置 Web UI，仪表盘的「打开 Web UI」需先在设置中放开；网页编辑器仍然默认关闭。
 - 设置首页将外观、配置、自动连接和延迟测试集中到「通用」。主题色和 iOS 状态栏选项归入「外观」，配置提示和自动更新归入「配置」，两类测速开关各自附有说明。日志保留策略移至「存储」，内核与运行信息可从「高级」下的「诊断」查看。
 - 仪表盘延迟卡片为最宽结果预留宽度，让数值与历史圆点对齐，并收紧卡片间距；横向放不下时改为两列网格。
 - 补充仓库协作约定（AGENTS.md）：修改 README 后重拍截图、每次提交更新「未发布」、打 tag 时归档版本。
-- 通过 GitHub Actions 在推送到 `main` 或更新面向 `main` 的拉取请求时，自动运行 Go、Python 构建脚本和 iOS 模拟器上的 Swift 单元测试；新增「Swift tests (macOS)」与「UI tests (iOS Simulator)」两个 job，覆盖 macOS 应用与隧道扩展构建、macOS 上的 Library 单元测试与 UI 测试、iPhone 模拟器上的 PcatUITests 以及按语言的黄金图片快照测试；构建脚本新增 `libmihomo --target mac` 单平台构建。同时修复 WebEditorSettingsUITests：设置页后续追加的行把「网页配置」行挤出首屏后，惰性列表不再生成该行，测试改为滚动至该行出现。
+- 通过 GitHub Actions 在推送到 `main` 或更新面向 `main` 的拉取请求时，自动运行 Go、Python 构建脚本和 iOS 模拟器上的 Swift 单元测试；新增「Swift tests (macOS)」与「UI tests (iOS Simulator)」两个 job，覆盖 macOS 应用与隧道扩展构建、macOS 上的 Library 单元测试与 UI 测试、iPhone 模拟器上的 PcatUITests 以及按语言的黄金图片快照测试；构建脚本新增 `core build --target macos` 单平台构建。节点选项测试明确选择弹窗中的搜索框，避免输入到底层的配置搜索框。修复 WebEditorSettingsUITests：设置页后续追加的行把「网页配置」行挤出首屏后，惰性列表不再生成该行，测试改为滚动至该行出现。
 - 生成的 Xcode 工程采用推荐构建设置，启用链接时移除未使用的代码、框架模块检查和资源符号生成，并在 macOS 自动签名时注册宿主与 VPN 扩展的共享 App Group。
 - 清理 libmihomo 的 Go 模块依赖：`metacubex/http` 已不再被直接引用，改为间接依赖，依赖列表与实际导入保持一致，运行行为不变。
 - 日志行的级别标记改为统一的彩色徽章样式，与 MITM 日志、已保存日志页保持一致。

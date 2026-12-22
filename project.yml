@@ -1,7 +1,5 @@
 # XcodeGen spec. ProxyCat.xcodeproj is generated and intentionally ignored.
-# Use `python3 build.py project` (or `python3 build.py all` / `sim` / `build`)
-# instead of running xcodegen directly so these environment-backed values are
-# always populated:
+# The project, setup and build commands in build.py supply these values to XcodeGen.
 #
 #   PROXYCAT_MARKETING_VERSION  from VERSION, unless overridden
 #   PROXYCAT_BUILD_NUMBER       from git rev-list --count HEAD, unless overridden

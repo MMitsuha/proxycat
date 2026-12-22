@@ -42,9 +42,11 @@ DEFAULT_CONFIGURATION = "Debug"
 DEFAULT_DEVICE_DESTINATION = "generic/platform=iOS"
 DEFAULT_SIM_DESTINATION = "generic/platform=iOS Simulator"
 
-DEFAULT_XCODEGEN = "xcodegen"
-DEFAULT_XCODEBUILD = "xcodebuild"
-DEFAULT_GOMOBILE = "gomobile"
+TOOL_ENV = {
+    "xcodegen": "XCODEGEN",
+    "xcodebuild": "XCODEBUILD",
+    "gomobile": "GOMOBILE",
+}
 
 
 class BuildError(RuntimeError):

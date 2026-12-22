@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import fcntl
-import os
 import shutil
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
-from .config import DEFAULT_XCODEGEN, ROOT, XCODEPROJ_PATH
+from .config import ROOT, XCODEPROJ_PATH
 from .process import require, run
 from .versions import project_env
 
@@ -41,8 +40,7 @@ def _fresh_project(bundle: Path) -> Iterator[None]:
 
 
 def generate(*extra_args: str, team: str | None = None, recreate: bool = False) -> None:
-    xcodegen_value = os.environ.get("XCODEGEN", DEFAULT_XCODEGEN)
-    xcodegen = require(xcodegen_value, hint="install with: brew install xcodegen")
+    xcodegen = require("xcodegen", hint="install with: brew install xcodegen")
 
     env = project_env(team=team)
     marketing = env["PROXYCAT_MARKETING_VERSION"]

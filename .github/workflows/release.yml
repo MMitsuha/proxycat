@@ -1,0 +1,78 @@
+name: GitHub Release
+
+on:
+  push:
+    tags: ['[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify release tag
+    if: github.ref_type == 'tag' && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - &checkout-tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 build.py release verify-tag "$GITHUB_REF_NAME" --commit "$GITHUB_SHA"
+
+  checks:
+    needs: verify
+    uses: ./.github/workflows/ci.yml
+
+  package:
+    name: Build unsigned IPA and macOS preview DMG
+    needs: checks
+    runs-on: macos-26
+    timeout-minutes: 60
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          submodules: recursive
+      - uses: ./.github/actions/prepare-apple
+        with:
+          target: release
+      - name: Package both apps from the same revision and resources
+        run: python3 build.py release package --output "$RUNNER_TEMP/packages"
+      - name: Stage the verified pair
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ProxyCat-${{ github.ref_name }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/packages
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    name: Publish GitHub Release
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - *checkout-tag
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact }}
+          merge-multiple: true
+          digest-mismatch: error
+          path: ${{ runner.temp }}/packages
+      - name: Publish annotated tag with both downloads and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 build.py release github --version "$GITHUB_REF_NAME" --packages "$RUNNER_TEMP/packages"

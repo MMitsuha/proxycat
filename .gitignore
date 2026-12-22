@@ -6,14 +6,20 @@ build/
 *.ipa
 *.dSYM.zip
 *.dSYM
+*.xcarchive/
+*.xcresult/
+*.p8
+*.p12
+*.mobileprovision
+*.provisionprofile
 
 # XcodeGen output (regenerable from project.yml)
 ProxyCat.xcodeproj/
 
-# gomobile output (regenerable via `python3 build.py libmihomo`)
+# gomobile output (regenerable via `python3 build.py core build`)
 Frameworks/
 
-# Compile-time bundled assets (regenerable via `python3 build.py assets`). The
+# Compile-time bundled assets (regenerable via `python3 build.py assets fetch`). The
 # directory layout is tracked via .gitkeep so xcodegen sees the folder
 # reference; only the downloaded payload is excluded.
 BundledAssets/geo/*

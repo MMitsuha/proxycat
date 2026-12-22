@@ -196,19 +196,24 @@ def fetch_ui() -> None:
     print(f"  ✓ external UI → {UI_DIR}", flush=True)
 
 
-def fetch(kind: str = "all") -> None:
-    if kind == "geo":
-        fetch_geo()
-    elif kind == "ui":
-        fetch_ui()
-    elif kind == "all":
-        fetch_geo()
-        fetch_ui()
-    else:
+KINDS = ("all", "geo", "ui")
+
+
+def _selected(kind: str) -> tuple[str, ...]:
+    if kind not in KINDS:
         raise BuildError(f"unknown asset kind: {kind!r}", exit_code=2)
+    return ("geo", "ui") if kind == "all" else (kind,)
 
 
-def clean() -> None:
-    for directory in (GEO_DIR, UI_DIR):
+def fetch(kind: str = "all") -> None:
+    downloads = {"geo": fetch_geo, "ui": fetch_ui}
+    for name in _selected(kind):
+        downloads[name]()
+
+
+def clean(kind: str = "all") -> None:
+    directories = {"geo": GEO_DIR, "ui": UI_DIR}
+    for name in _selected(kind):
+        directory = directories[name]
         _clear_directory(directory)
-    print(f"✓ {GEO_DIR} and {UI_DIR} cleared", flush=True)
+        print(f"✓ cleared {directory}", flush=True)

@@ -6,13 +6,14 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: checks-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
   go:
@@ -29,8 +30,7 @@ jobs:
           go-version-file: libmihomo/go.mod
           cache-dependency-path: libmihomo/go.sum
       - name: Test libmihomo
-        working-directory: libmihomo
-        run: go test ./...
+        run: python3 build.py test go
 
   python:
     name: Python build script tests
@@ -44,140 +44,60 @@ jobs:
         with:
           python-version: '3.10'
       - name: Test build scripts
-        run: python3 -m unittest discover -s tools/tests -t . -v
+        run: python3 build.py test python
 
   swift:
     name: Swift tests (iOS Simulator)
     runs-on: macos-26
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout-apple
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0 # Project build numbers come from the commit count.
+          fetch-depth: 0 # Build numbers use the full commit count.
           persist-credentials: false
           submodules: recursive
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - uses: ./.github/actions/prepare-apple
         with:
-          python-version: '3.10'
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: libmihomo/go.mod
-          cache-dependency-path: libmihomo/go.sum
-      - name: Install XcodeGen
-        run: brew install xcodegen
-      - name: Install gomobile and gobind
-        working-directory: libmihomo
-        run: |
-          mobile_version=$(go list -m -f '{{.Version}}' golang.org/x/mobile)
-          go install "golang.org/x/mobile/cmd/gomobile@$mobile_version" "golang.org/x/mobile/cmd/gobind@$mobile_version"
-      - name: Build Libmihomo and generate Xcode project
-        run: |
-          python3 build.py libmihomo --target sim
-          python3 build.py project
+          target: sim
+          assets: 'false'
       - name: Select iPhone simulator
         run: python3 tools/ci_simulator.py >> "$GITHUB_ENV"
       - name: Test Library on iPhone simulator
-        run: >-
-          xcodebuild test -project ProxyCat.xcodeproj -scheme Library
-          -destination "platform=iOS Simulator,id=$SIMULATOR_UDID"
-          -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO
+        run: python3 build.py test sim
 
   swift-macos:
     name: Swift tests (macOS)
     runs-on: macos-26
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *checkout-apple
+      - uses: ./.github/actions/prepare-apple
         with:
-          fetch-depth: 0 # Project build numbers come from the commit count.
-          persist-credentials: false
-          submodules: recursive
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.10'
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: libmihomo/go.mod
-          cache-dependency-path: libmihomo/go.sum
-      - name: Install XcodeGen
-        run: brew install xcodegen
-      - name: Install gomobile and gobind
-        working-directory: libmihomo
-        run: |
-          mobile_version=$(go list -m -f '{{.Version}}' golang.org/x/mobile)
-          go install "golang.org/x/mobile/cmd/gomobile@$mobile_version" "golang.org/x/mobile/cmd/gobind@$mobile_version"
-      - name: Fetch bundled assets
-        run: python3 build.py assets
-      - name: Build Libmihomo and generate Xcode project
-        run: |
-          python3 build.py libmihomo --target mac
-          python3 build.py project
+          target: macos
       - name: Build the macOS app and tunnel extension
-        run: >-
-          xcodebuild build -project ProxyCat.xcodeproj -scheme Pcat
-          -destination 'generic/platform=macOS'
-          -derivedDataPath build/ci-macos
-          -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO
+        run: python3 build.py build macos --unsigned --derived-data build/ci-macos
       - name: Test Library on macOS
-        run: >-
-          xcodebuild test -project ProxyCat.xcodeproj -scheme Library
-          -destination 'platform=macOS'
-          -derivedDataPath build/ci-macos
-          -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO
-      # The UI-test runner is a standalone .app; on Apple Silicon macOS an
-      # unsigned executable is killed before it can connect, so sign the
-      # preview build ad hoc the same way `build.py macos --adhoc` does.
+        run: python3 build.py test macos --derived-data build/ci-macos
       - name: Run UI tests on macOS
-        run: >-
-          xcodebuild test -project ProxyCat.xcodeproj -scheme Pcat
-          -destination 'platform=macOS'
-          -only-testing:PcatUITests
-          -derivedDataPath build/ci-macos
-          -parallel-testing-enabled NO
-          CODE_SIGN_IDENTITY=- CODE_SIGN_ENTITLEMENTS=
-          PROXYCAT_MAC_BUNDLE_ID_SUFFIX=.Preview PROXYCAT_VPN_ENABLED=NO
+        run: python3 build.py test macos --ui --derived-data build/ci-macos
 
   swift-ui-tests:
     name: UI tests (iOS Simulator)
     runs-on: macos-26
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *checkout-apple
+      - uses: ./.github/actions/prepare-apple
         with:
-          fetch-depth: 0 # Project build numbers come from the commit count.
-          persist-credentials: false
-          submodules: recursive
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.10'
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: libmihomo/go.mod
-          cache-dependency-path: libmihomo/go.sum
-      - name: Install XcodeGen
-        run: brew install xcodegen
-      - name: Install gomobile and gobind
-        working-directory: libmihomo
-        run: |
-          mobile_version=$(go list -m -f '{{.Version}}' golang.org/x/mobile)
-          go install "golang.org/x/mobile/cmd/gomobile@$mobile_version" "golang.org/x/mobile/cmd/gobind@$mobile_version"
-      - name: Fetch bundled assets
-        run: python3 build.py assets
-      - name: Build Libmihomo and generate Xcode project
-        run: |
-          python3 build.py libmihomo --target sim
-          python3 build.py project
+          target: sim
       - name: Select iPhone simulator for UI and snapshot tests
         run: python3 tools/ci_simulator.py --runtime 26.5 >> "$GITHUB_ENV"
       - name: Run PcatUITests on iPhone simulator
         id: ui_tests
         run: >-
-          xcodebuild test -project ProxyCat.xcodeproj -scheme Pcat
-          -destination "platform=iOS Simulator,id=$SIMULATOR_UDID"
-          -only-testing:PcatUITests
-          -resultBundlePath build/ui-tests.xcresult
-          -derivedDataPath build/ci-ui
-          -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO
+          python3 build.py test sim --ui
+          --result-bundle build/ui-tests.xcresult --derived-data build/ci-ui
       - name: Summarize UI test failures
         if: failure() && steps.ui_tests.outcome == 'failure'
         run: |
@@ -186,6 +106,4 @@ jobs:
               jq -r '.testFailures[] | [.testName, .failureText[:600]] | join(": ")'
           fi
       - name: Run golden-image snapshots per language
-        run: tools/snapshots.sh "$SIMULATOR_UDID"
-        env:
-          PROXYCAT_SNAPSHOT_DERIVED_DATA: build/ci-ui
+        run: python3 build.py test snapshots --derived-data build/ci-ui

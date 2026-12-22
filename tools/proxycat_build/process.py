@@ -7,10 +7,11 @@ import shlex
 import shutil
 import subprocess
 import sys
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Mapping, Sequence
 
-from .config import BuildError
+from .config import TOOL_ENV, BuildError
+from .output import display
 
 Command = Sequence[str | os.PathLike[str]]
 
@@ -31,8 +32,11 @@ def resolve_tool(value: str, *, hint: str | None = None) -> str:
     raise BuildError(message, exit_code=127)
 
 
-def require(tool: str, *, hint: str | None = None) -> str:
-    return resolve_tool(tool, hint=hint)
+def require(tool: str, *, override: str | None = None, hint: str | None = None) -> str:
+    """Prefer an explicit command-line path, then the configured tool, then PATH."""
+    variable = TOOL_ENV.get(tool)
+    configured = os.environ.get(variable, tool) if variable else tool
+    return resolve_tool(override or configured, hint=hint)
 
 
 def run(
@@ -45,8 +49,12 @@ def run(
     quiet: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     argv = [str(part) for part in command]
+    mode = display.get()
     if not quiet:
+        if mode.verbose:
+            print(f"    cwd = {cwd or os.getcwd()}", flush=True)
         print("+ " + shlex.join(argv), flush=True)
+    buffered = not capture and (mode.json or mode.quiet)
 
     try:
         result = subprocess.run(
@@ -54,7 +62,7 @@ def run(
             cwd=str(cwd) if cwd is not None else None,
             env=dict(env) if env is not None else None,
             text=True,
-            capture_output=capture,
+            capture_output=capture or buffered,
             check=False,
         )
     except OSError as error:
@@ -62,6 +70,10 @@ def run(
             f"failed to execute {argv[0]}: {error}", exit_code=127
         ) from error
 
+    if buffered and (mode.verbose or result.returncode):
+        for output in (result.stdout, result.stderr):
+            if output:
+                print(output[-8000:], file=sys.stderr)
     if check and result.returncode != 0:
         if capture:
             if result.stdout:

@@ -10,125 +10,170 @@ import tempfile
 from pathlib import Path
 from xml.parsers.expat import ExpatError
 
+from . import project
 from .config import (
     BUILD_DIR,
     DEFAULT_CONFIGURATION,
     DEFAULT_DEVICE_DESTINATION,
     DEFAULT_SCHEME,
     DEFAULT_SIM_DESTINATION,
-    DEFAULT_XCODEBUILD,
     ROOT,
     XCODEPROJ_PATH,
     BuildError,
 )
 from .process import require, run
-from . import project
+
+_PREVIEW_SETTINGS = (
+    "CODE_SIGN_IDENTITY=-",
+    "CODE_SIGN_ENTITLEMENTS=",
+    "PROXYCAT_MAC_BUNDLE_ID_SUFFIX=.Preview",
+    "PROXYCAT_VPN_ENABLED=NO",
+)
 
 
 def _configuration(value: str | None) -> str:
     return value or os.environ.get("CONFIGURATION") or DEFAULT_CONFIGURATION
 
 
-def _scheme(value: str | None) -> str:
-    return value or os.environ.get("SCHEME") or DEFAULT_SCHEME
-
-
-def _xcodebuild() -> str:
-    return require(
-        os.environ.get("XCODEBUILD", DEFAULT_XCODEBUILD),
-        hint="install Xcode and run xcode-select --install",
-    )
-
-
-def _build(*options: str, scheme: str, configuration: str) -> None:
+def _invoke(action: str, *options: str, scheme: str) -> None:
+    xcodebuild = require("xcodebuild", hint="install Xcode and run xcode-select --install")
     run(
         [
-            _xcodebuild(),
+            xcodebuild,
             "-project", XCODEPROJ_PATH.name,
             "-scheme", scheme,
-            "-configuration", configuration,
             *options,
-            "build",
+            action,
         ],
         cwd=ROOT,
     )
 
 
-def build_device(
+def _build(*options: str, scheme: str, configuration: str, team: str | None) -> None:
+    project.generate(team=team)
+    _invoke("build", "-configuration", configuration, *options, scheme=scheme)
+
+
+def build_ios(
     *,
+    simulator: bool,
     configuration: str | None = None,
     scheme: str | None = None,
     destination: str | None = None,
     team: str | None = None,
+    derived_data: Path | None = None,
 ) -> None:
-    resolved_team = team or os.environ.get("XCODE_DEVELOPMENT_TEAM", "")
-    if not resolved_team:
-        raise BuildError(
-            "XCODE_DEVELOPMENT_TEAM is required for a device build\n"
-            "  usage: python3 build.py build --team ABCDE12345",
-            exit_code=2,
+    if simulator:
+        destination = destination or os.environ.get("SIM_DESTINATION") or DEFAULT_SIM_DESTINATION
+        options = [
+            "-sdk", "iphonesimulator",
+            "-destination", destination,
+            "CODE_SIGN_IDENTITY=",
+            "CODE_SIGNING_REQUIRED=NO",
+            "CODE_SIGNING_ALLOWED=NO",
+        ]
+    else:
+        team = team or os.environ.get("XCODE_DEVELOPMENT_TEAM")
+        if not team:
+            raise BuildError(
+                "XCODE_DEVELOPMENT_TEAM is required for a device build\n"
+                "  usage: python3 build.py build device --team ABCDE12345",
+                exit_code=2,
+            )
+        destination = (
+            destination or os.environ.get("DEVICE_DESTINATION") or DEFAULT_DEVICE_DESTINATION
         )
-
-    project.generate(team=resolved_team)
-    destination = (
-        destination or os.environ.get("DEVICE_DESTINATION") or DEFAULT_DEVICE_DESTINATION
-    )
+        options = ["-destination", destination]
+    if derived_data:
+        options.extend(["-derivedDataPath", str(derived_data)])
     _build(
-        "-destination", destination,
-        scheme=_scheme(scheme),
+        *options,
+        team=team,
+        scheme=scheme or os.environ.get("SCHEME") or DEFAULT_SCHEME,
         configuration=_configuration(configuration),
     )
 
 
-def build_simulator(
-    *,
-    configuration: str | None = None,
-    scheme: str | None = None,
-    destination: str | None = None,
-) -> None:
-    project.generate()
-    destination = (
-        destination or os.environ.get("SIM_DESTINATION") or DEFAULT_SIM_DESTINATION
-    )
-    _build(
-        "-sdk", "iphonesimulator",
-        "-destination", destination,
-        "CODE_SIGN_IDENTITY=",
-        "CODE_SIGNING_REQUIRED=NO",
-        "CODE_SIGNING_ALLOWED=NO",
-        scheme=_scheme(scheme),
-        configuration=_configuration(configuration),
+def archive_unsigned_ios(archive: Path, derived_data: Path) -> None:
+    """Archive a Release device app for later signing, without provisioning access."""
+    project.generate(team="")
+    _invoke(
+        "archive", "-configuration", "Release",
+        "-destination", DEFAULT_DEVICE_DESTINATION,
+        "-derivedDataPath", str(derived_data), "-archivePath", str(archive),
+        "DEVELOPMENT_TEAM=", "CODE_SIGN_IDENTITY=",
+        "CODE_SIGNING_REQUIRED=NO", "CODE_SIGNING_ALLOWED=NO",
+        scheme=DEFAULT_SCHEME,
     )
 
 
 def build_macos(
-    *, configuration: str | None = None, team: str | None = None, adhoc: bool = False
+    *,
+    configuration: str | None = None,
+    team: str | None = None,
+    adhoc: bool = False,
+    unsigned: bool = False,
+    derived_data: Path | None = None,
 ) -> Path:
-    resolved_team = "" if adhoc else team or os.environ.get("XCODE_DEVELOPMENT_TEAM", "")
-    project.generate(team=resolved_team)
+    resolved_team = "" if adhoc or unsigned else team or os.environ.get("XCODE_DEVELOPMENT_TEAM", "")
     configuration = _configuration(configuration)
-    if resolved_team:
-        signing = []
-        derived_data = BUILD_DIR / "macos-signed"
+    if unsigned:
+        signing = ("-parallel-testing-enabled", "NO", "CODE_SIGNING_ALLOWED=NO")
+        folder = "macos-unsigned"
+    elif resolved_team:
+        signing = ()
+        folder = "macos-signed"
     else:
-        signing = [
-            "CODE_SIGN_IDENTITY=-",
-            "CODE_SIGN_ENTITLEMENTS=",
-            "PROXYCAT_MAC_BUNDLE_ID_SUFFIX=.Preview",
-            "PROXYCAT_VPN_ENABLED=NO",
-        ]
-        derived_data = BUILD_DIR / "macos"
+        signing = _PREVIEW_SETTINGS
+        folder = "macos"
         print("==> ad hoc macOS build (desktop UI only, no VPN entitlements)", flush=True)
+    derived_data = derived_data or BUILD_DIR / folder
     _build(
         "-destination", "generic/platform=macOS",
         "-derivedDataPath", str(derived_data),
         *signing,
+        team=resolved_team,
         scheme=DEFAULT_SCHEME,
         configuration=configuration,
     )
     app = derived_data / "Build" / "Products" / configuration / "ProxyCat.app"
     print(f"==> {app}", flush=True)
     return app
+
+
+def test(
+    *,
+    simulator: bool,
+    ui: bool,
+    only: list[str] | None = None,
+    destination: str | None = None,
+    derived_data: Path | None = None,
+    result_bundle: Path | None = None,
+) -> None:
+    if simulator:
+        udid = os.environ.get("SIMULATOR_UDID")
+        if not destination:
+            destination = (
+                f"platform=iOS Simulator,id={udid}" if udid else os.environ.get("SIM_DESTINATION")
+            )
+        if not destination or destination.startswith("generic/"):
+            raise BuildError("test sim requires --destination or SIMULATOR_UDID", exit_code=2)
+    else:
+        destination = "platform=macOS"
+
+    options = ["-destination", destination, "-parallel-testing-enabled", "NO"]
+    if only:
+        target = "PcatUITests" if ui else "LibraryTests"
+        options.extend(f"-only-testing:{target}/{name}" for name in only)
+    elif ui:
+        options.append("-only-testing:PcatUITests")
+    if derived_data:
+        options.extend(["-derivedDataPath", str(derived_data)])
+    if result_bundle:
+        options.extend(["-resultBundlePath", str(result_bundle)])
+    # The standalone macOS UI runner needs an ad hoc signature on Apple Silicon.
+    signing = _PREVIEW_SETTINGS if ui and not simulator else ("CODE_SIGNING_ALLOWED=NO",)
+    _invoke("test", *options, *signing, scheme=DEFAULT_SCHEME if ui else "Library")
 
 
 def install_macos_app(app: Path, applications: Path = Path("/Applications")) -> Path:

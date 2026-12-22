@@ -181,7 +181,8 @@ final class ProfileNodesUITests: XCTestCase {
         let add = app.buttons["node.options.add"]
         XCTAssertTrue(add.waitForExistence(timeout: 5))
         add.tap()
-        let search = app.searchFields.firstMatch
+        // The Profiles search field stays in the accessibility tree behind the sheet.
+        let search = app.searchFields["Search options"]
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         search.tap()
         search.typeText(key)

@@ -81,9 +81,11 @@ class AssetPlanTests(unittest.TestCase):
             self.assertEqual((destination / "index.html").read_text(), "old")
             (source / "index.html").write_text("new")
             (source / "static").mkdir()
-            with patch.object(assets.shutil, "copytree", side_effect=OSError("disk full")):
-                with self.assertRaises(BuildError):
-                    assets._sync_directory(destination, source)
+            with (
+                patch.object(assets.shutil, "copytree", side_effect=OSError("disk full")),
+                self.assertRaises(BuildError),
+            ):
+                assets._sync_directory(destination, source)
             self.assertEqual((destination / "index.html").read_text(), "old")
             self.assertTrue((destination / "obsolete").is_file())
             assets._sync_directory(destination, source)
@@ -262,7 +264,9 @@ class MacOSInstallTests(unittest.TestCase):
             patch.object(xcode, "open_macos_app") as launch,
         ):
             self.assertEqual(main(["macos", "--install", "--run", "--team", "ABCDE12345"]), 0)
-        build.assert_called_once_with(configuration="Release", team="ABCDE12345", adhoc=False)
+        build.assert_called_once_with(
+            configuration="Release", team="ABCDE12345", adhoc=False, unsigned=False, derived_data=None
+        )
         install.assert_called_once_with(product)
         launch.assert_called_once_with(installed)
 
@@ -296,25 +300,27 @@ class CliParserTests(unittest.TestCase):
 
     def test_app_icon_exports_without_touching_xcode_assets(self) -> None:
         self.assertEqual(app_icon.OUT.parent, xcode.BUILD_DIR)
-        with patch("tools.proxycat_build.cli.write_app_icon") as render:
+        with patch(
+            "tools.proxycat_build.cli.write_app_icon", autospec=True, return_value=Path("preview.png")
+        ) as render:
             self.assertEqual(main(["app-icon", "--output", "preview.png"]), 0)
             render.assert_called_once_with(Path("preview.png"))
 
-    def test_libmihomo_options(self) -> None:
+    def test_core_build_options(self) -> None:
         args = _parser().parse_args(
-            ["libmihomo", "--target", "sim", "--obfuscate", "--garble-flags=-literals"]
+            ["core", "build", "--target", "sim", "--obfuscate", "--garble-flags=-literals"]
         )
-        self.assertEqual(args.command, "libmihomo")
+        self.assertEqual(args.command, "core")
         self.assertEqual(args.target, "sim")
         self.assertTrue(args.obfuscate)
         self.assertEqual(args.garble_flags, "-literals")
 
     def test_obfuscation_defaults_to_env(self) -> None:
-        args = _parser().parse_args(["libmihomo"])
+        args = _parser().parse_args(["core", "build"])
         self.assertIsNone(args.obfuscate)
 
-    def test_build_requires_no_positional(self) -> None:
-        args = _parser().parse_args(["build", "--team", "ABCDE12345"])
+    def test_device_build_accepts_team(self) -> None:
+        args = _parser().parse_args(["build", "device", "--team", "ABCDE12345"])
         self.assertEqual(args.command, "build")
         self.assertEqual(args.team, "ABCDE12345")
 

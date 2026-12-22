@@ -2,19 +2,17 @@
 
 from __future__ import annotations
 
-import contextlib
 import os
 import plistlib
 import shlex
 import tempfile
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator, Mapping
 from xml.parsers.expat import ExpatError
 
 from .config import (
     DEFAULT_GOGARBLE,
-    DEFAULT_GOMOBILE,
-    FRAMEWORKS_DIR,
     LIBMIHOMO_DIR,
     MIHOMO_DIR,
     ROOT,
@@ -22,13 +20,14 @@ from .config import (
     BuildError,
 )
 from .process import capture, git_succeeds, require, run
-from .versions import mihomo_build_info
+from .versions import MihomoBuildInfo, mihomo_build_info
 
 BUILD_TARGETS = {
     "all": "ios,iossimulator,macos",
     "device": "ios",
     "sim": "iossimulator",
-    "mac": "macos",
+    "macos": "macos",
+    "release": "ios,macos",
 }
 
 _GARBLE_SHIM = """#!/usr/bin/env python3
@@ -57,30 +56,44 @@ def parse_garble_flags(value: str | None) -> list[str]:
     return shlex.split(value or "")
 
 
-def has_macos_slice() -> bool:
+def available_slices() -> set[str]:
+    """Return build target names with both platform metadata and a binary."""
     try:
         with (XCFRAMEWORK_PATH / "Info.plist").open("rb") as plist:
             metadata = plistlib.load(plist)
     except (OSError, plistlib.InvalidFileException, ExpatError):
-        return False
+        return set()
 
     libraries = metadata.get("AvailableLibraries") if isinstance(metadata, dict) else None
     if not isinstance(libraries, list):
-        return False
+        return set()
 
+    slices = set()
     for library in libraries:
-        if not isinstance(library, dict) or library.get("SupportedPlatform") != "macos":
+        if not isinstance(library, dict):
             continue
         identifier = library.get("LibraryIdentifier")
         binary = library.get("BinaryPath")
-        if isinstance(identifier, str) and isinstance(binary, str):
-            if identifier and binary and (XCFRAMEWORK_PATH / identifier / binary).is_file():
-                return True
-    return False
+        if not isinstance(identifier, str) or not isinstance(binary, str):
+            continue
+        if not identifier or not binary or not (XCFRAMEWORK_PATH / identifier / binary).is_file():
+            continue
+        match library.get("SupportedPlatform"), library.get("SupportedPlatformVariant"):
+            case "ios", "simulator":
+                slices.add("sim")
+            case "ios", None:
+                slices.add("device")
+            case "macos", None:
+                slices.add("macos")
+    return slices
 
 
-def _git(directory: Path, *args: str) -> str | None:
-    return capture(["git", "-C", str(directory), *args])
+def has_macos_slice() -> bool:
+    return "macos" in available_slices()
+
+
+def _git(*args: str) -> str | None:
+    return capture(["git", "-C", str(MIHOMO_DIR), *args])
 
 
 def is_initialized() -> bool:
@@ -101,27 +114,48 @@ def _require_initialized() -> None:
         return
     raise BuildError(
         "mihomo submodule is not initialized\n"
-        "  run: python3 build.py mihomo-init",
+        "  run: python3 build.py core init",
         exit_code=2,
     )
 
 
 def _head_short() -> str:
-    return _git(MIHOMO_DIR, "rev-parse", "--short=12", "HEAD") or "unknown"
+    return _git("rev-parse", "--short=12", "HEAD") or "unknown"
 
 
-def _head_subject() -> str:
-    return _git(MIHOMO_DIR, "log", "-1", "--format=%s") or ""
+def install_tools() -> None:
+    _require_initialized()
+    go = require("go")
+    module = "golang.org/x/mobile"
+    version = run(
+        [go, "list", "-m", "-f", "{{.Version}}", module], cwd=LIBMIHOMO_DIR, capture=True
+    ).stdout.strip()
+    if not version:
+        raise BuildError(f"could not determine the {module} version in libmihomo/go.mod")
+    run(
+        [go, "install", f"{module}/cmd/gomobile@{version}", f"{module}/cmd/gobind@{version}"],
+        cwd=LIBMIHOMO_DIR,
+    )
+
+
+def _fetch() -> None:
+    initialize()
+    print("==> Fetching mihomo refs from origin", flush=True)
+    run(["git", "-C", str(MIHOMO_DIR), "fetch", "--tags", "--force", "origin"])
+
+
+def _checkout_and_build(target: str) -> str:
+    run(["git", "-C", str(MIHOMO_DIR), "checkout", "--detach", target])
+    commit = _head_short()
+    subject = _git("log", "-1", "--format=%s") or ""
+    print(f"    now at {commit} ({subject})", flush=True)
+    build(target="all")
+    return commit
 
 
 def upgrade() -> None:
-    initialize()
-    print("==> Fetching latest mihomo Meta", flush=True)
-    run(["git", "-C", str(MIHOMO_DIR), "fetch", "--tags", "--force", "origin"])
-    run(["git", "-C", str(MIHOMO_DIR), "checkout", "--detach", "origin/Meta"])
-    commit = _head_short()
-    print(f"    now at {commit} ({_head_subject()})", flush=True)
-    build(target="all")
+    _fetch()
+    commit = _checkout_and_build("origin/Meta")
     print(
         "\nMihomo upgraded to origin/Meta. Commit the new pointer with:\n"
         f'  git add mihomo && git commit -m "Bump mihomo to {commit}"',
@@ -134,15 +168,10 @@ def checkout(ref: str) -> None:
     if not ref:
         raise BuildError("REF is required", exit_code=2)
 
-    initialize()
-    print("==> Fetching mihomo refs from origin", flush=True)
-    run(["git", "-C", str(MIHOMO_DIR), "fetch", "--tags", "--force", "origin"])
-
+    _fetch()
     print(f"==> Checking out {ref}", flush=True)
-    local_commit = _git(MIHOMO_DIR, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
-    remote_commit = _git(
-        MIHOMO_DIR, "rev-parse", "--verify", "--quiet", f"origin/{ref}^{{commit}}"
-    )
+    local_commit = _git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+    remote_commit = _git("rev-parse", "--verify", "--quiet", f"origin/{ref}^{{commit}}")
     if not local_commit and not remote_commit:
         raise BuildError(f"'{ref}' does not resolve to a commit in mihomo/")
 
@@ -153,11 +182,7 @@ def checkout(ref: str) -> None:
         MIHOMO_DIR, "rev-parse", "--verify", "--quiet", f"refs/tags/{ref}"
     )
     target = f"origin/{ref}" if is_remote_branch and not is_tag else ref
-    run(["git", "-C", str(MIHOMO_DIR), "checkout", "--detach", target])
-    commit = _head_short()
-    print(f"    now at {commit} ({_head_subject()})", flush=True)
-
-    build(target="all")
+    commit = _checkout_and_build(target)
     print(
         f"\nMihomo pinned to {ref}. Commit the new pointer with:\n"
         f'  git add mihomo && git commit -m "Pin mihomo to {commit} ({ref})"',
@@ -165,14 +190,27 @@ def checkout(ref: str) -> None:
     )
 
 
-@contextlib.contextmanager
-def _garble_environment(
+@contextmanager
+def _bind_environment(
     base_env: Mapping[str, str],
     *,
-    real_go: str,
-    garble_bin: str,
-    garble_flags: str,
-) -> Iterator[dict[str, str]]:
+    go: str,
+    obfuscate: bool,
+    garble_flags: str | None,
+) -> Iterator[Mapping[str, str]]:
+    if not obfuscate:
+        yield base_env
+        return
+
+    garble_bin = require("garble", hint="install with: go install mvdan.cc/garble@master")
+    if garble_flags is None:
+        garble_flags = base_env.get("LIBMIHOMO_GARBLE_FLAGS", "")
+    version = run([garble_bin, "version"], capture=True, check=False, quiet=True)
+    lines = (version.stdout or "").splitlines()
+    suffix = f" ({lines[0]})" if lines else ""
+    print(f"==> Obfuscated build via garble{suffix}", flush=True)
+    print(f"    GARBLE_FLAGS={garble_flags}", flush=True)
+
     real_path = base_env.get("PATH", "")
     with tempfile.TemporaryDirectory(prefix="libmihomo-shim-") as shim_dir:
         shim = Path(shim_dir) / "go"
@@ -180,13 +218,28 @@ def _garble_environment(
         shim.chmod(0o755)
 
         env = dict(base_env)
-        env["LIBMIHOMO_REAL_GO"] = real_go
+        env["LIBMIHOMO_REAL_GO"] = go
         env["LIBMIHOMO_GARBLE_BIN"] = garble_bin
         env["LIBMIHOMO_GARBLE_FLAGS"] = garble_flags
         env["LIBMIHOMO_REAL_PATH"] = real_path
         env["GOGARBLE"] = env.get("GOGARBLE") or DEFAULT_GOGARBLE
         env["PATH"] = os.pathsep.join([shim_dir, real_path]) if real_path else shim_dir
+        print(f"    GOGARBLE={env['GOGARBLE']}", flush=True)
         yield env
+
+
+def _bind_command(gomobile: str, platforms: str, info: MihomoBuildInfo) -> list[str]:
+    command = [gomobile, "bind", f"-target={platforms}"]
+    if "macos" in platforms.split(","):
+        command.append("-macosversion=14.0")
+    return [
+        *command,
+        f"-tags={info.build_tags}",
+        "-trimpath",
+        f"-ldflags={info.ldflags}",
+        "-o", str(XCFRAMEWORK_PATH),
+        "github.com/proxycat/libmihomo",
+    ]
 
 
 def build(
@@ -206,83 +259,28 @@ def build(
 
     go = require("go")
     require("git")
-
-    if obfuscate is None:
-        obfuscate = os.environ.get("LIBMIHOMO_OBFUSCATE", "0") == "1"
-    garble_flags = (
-        garble_flags
-        if garble_flags is not None
-        else os.environ.get("LIBMIHOMO_GARBLE_FLAGS", "")
-    )
-    gomobile_value = gomobile or os.environ.get("GOMOBILE", DEFAULT_GOMOBILE)
     gomobile_bin = require(
-        gomobile_value,
-        hint="install with: go install golang.org/x/mobile/cmd/gomobile@latest && gomobile init",
+        "gomobile",
+        override=gomobile,
+        hint="install with: python3 build.py core tools",
     )
-
     base_env = dict(os.environ)
+    if obfuscate is None:
+        obfuscate = base_env.get("LIBMIHOMO_OBFUSCATE") == "1"
+
     run([go, "mod", "tidy"], cwd=LIBMIHOMO_DIR, env=base_env)
-    FRAMEWORKS_DIR.mkdir(parents=True, exist_ok=True)
-
+    XCFRAMEWORK_PATH.parent.mkdir(parents=True, exist_ok=True)
     info = mihomo_build_info(obfuscated=obfuscate)
-    target_platforms = BUILD_TARGETS[target]
-
-    build_env: Mapping[str, str] = base_env
-    garble_bin: str | None = None
-    if obfuscate:
-        garble_bin = require(
-            "garble",
-            hint="install with: go install mvdan.cc/garble@master",
-        )
-        version_line = run(
-            [garble_bin, "version"], capture=True, check=False, quiet=True
-        )
-        first_line = (version_line.stdout or "").splitlines()
-        suffix = f" ({first_line[0]})" if first_line else ""
-        print(f"==> Obfuscated build via garble{suffix}", flush=True)
-        print(f"    GARBLE_FLAGS={garble_flags}", flush=True)
+    platforms = BUILD_TARGETS[target]
+    with _bind_environment(
+        base_env, go=go, obfuscate=obfuscate, garble_flags=garble_flags
+    ) as env:
+        print(f"==> gomobile bind target={platforms} tags={info.build_tags}", flush=True)
         print(
-            f"    GOGARBLE={base_env.get('GOGARBLE') or DEFAULT_GOGARBLE}",
+            f"    mihomo {info.version} ({info.mihomo_commit}) built {info.build_time}",
             flush=True,
         )
-
-    print(
-        f"==> gomobile bind target={target_platforms} tags={info.build_tags}",
-        flush=True,
-    )
-    print(
-        f"    mihomo {info.version} ({info.mihomo_commit}) built {info.build_time}",
-        flush=True,
-    )
-
-    def bind(env: Mapping[str, str]) -> None:
-        run(
-            [
-                gomobile_bin,
-                "bind",
-                f"-target={target_platforms}",
-                *(["-macosversion=14.0"] if "macos" in target_platforms.split(",") else []),
-                f"-tags={info.build_tags}",
-                "-trimpath",
-                f"-ldflags={info.ldflags}",
-                "-o",
-                str(XCFRAMEWORK_PATH),
-                "github.com/proxycat/libmihomo",
-            ],
-            cwd=LIBMIHOMO_DIR,
-            env=env,
-        )
-
-    if garble_bin is not None:
-        with _garble_environment(
-            base_env,
-            real_go=go,
-            garble_bin=garble_bin,
-            garble_flags=garble_flags,
-        ) as env:
-            bind(env)
-    else:
-        bind(build_env)
+        run(_bind_command(gomobile_bin, platforms, info), cwd=LIBMIHOMO_DIR, env=env)
 
     size = _tree_size(XCFRAMEWORK_PATH)
     print(f"==> Built {XCFRAMEWORK_PATH}", flush=True)

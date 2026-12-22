@@ -6,8 +6,8 @@ it. Pure Pillow drawing; no fonts or external assets.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Iterable
 
 from .config import BUILD_DIR, ROOT, BuildError
 
@@ -32,7 +32,7 @@ def _pillow():
     except ImportError as error:  # pragma: no cover - exercised on demand
         raise BuildError(
             "Pillow is required for app-icon\n"
-            "  run: uv run --with pillow build.py app-icon\n"
+            "  run: uv run --with pillow build.py assets icon\n"
             "  or:  python3 -m pip install pillow"
         ) from error
     return Image, ImageDraw
