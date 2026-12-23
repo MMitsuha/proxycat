@@ -88,6 +88,7 @@ import Testing
         var autoGroupPinned = true
         var failNodeProbe = false
         var failProxyRefresh = false
+        var beforeProviderUpdateReturns: (() async -> Void)?
         private var proxyProbeFailed = false
         private var providerProbeFailed = false
 
@@ -98,6 +99,9 @@ import Testing
             switch (request.method, request.path) {
             case ("PUT", "/proxies/Auto%2FGroup"):
                 autoGroupPinned = true
+                return .init(status: 204, body: Data())
+            case ("PUT", "/providers/proxies/Provider%2FOne"):
+                await beforeProviderUpdateReturns?()
                 return .init(status: 204, body: Data())
             case ("GET", "/proxies"):
                 if failProxyRefresh { return .init(status: 503, body: Data()) }
@@ -149,6 +153,32 @@ import Testing
                 return .init(status: 204, body: Data())
             }
         }
+    }
+
+    @Test func appliedConfigurationInvalidatesOldProvidersEvenIfTheNextReadFails() async throws {
+        let transport = Transport()
+        let store = ProxiesStore(transport: transport)
+        await store.refresh(configurationRevision: 1)
+        let previous = try #require(store.providers.first)
+        transport.beforeProviderUpdateReturns = {
+            // The VPN switched while an update to the old provider was in flight.
+            transport.failProxyRefresh = true
+            await store.refresh(configurationRevision: 2)
+            transport.failProxyRefresh = false
+            #expect(store.providerUpdating.isEmpty)
+        }
+        defer { transport.beforeProviderUpdateReturns = nil }
+        await store.updateProvider(previous)
+
+        #expect(store.providers.isEmpty)
+        #expect(store.groups.isEmpty)
+        #expect(!store.hasLoaded)
+        #expect(store.loadError != nil)
+        // A late completion must not start another refresh or clear the failure.
+        #expect(transport.requests.filter { $0 == "GET /proxies" }.count == 2)
+        await store.refresh()
+        #expect(store.hasLoaded)
+        #expect(store.loadError == nil)
     }
 
     @Test(arguments: [true, false])

@@ -49,6 +49,7 @@ public final class ProxiesStore {
 
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var refreshID = 0
+    @ObservationIgnored private var configurationRevision: Int?
 
     public convenience init(transport: any ControllerTransport, defaults: UserDefaults = .standard) {
         self.init(controller: MihomoController(transport: transport), defaults: defaults)
@@ -61,7 +62,12 @@ public final class ProxiesStore {
         groupSearches = defaults.dictionary(forKey: Self.searchesKey) as? [String: String] ?? [:]
     }
 
-    public func refresh() async {
+    public func refresh(configurationRevision: Int? = nil) async {
+        if let configurationRevision, configurationRevision != self.configurationRevision {
+            // A failed read of the new configuration must never leave the old nodes actionable.
+            reset()
+            self.configurationRevision = configurationRevision
+        }
         let generation = self.generation
         refreshID &+= 1
         let requestID = refreshID

@@ -56,7 +56,7 @@ func TestInvalidGroupFilterDoesNotAbortValidationOrReload(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := parseReloadCandidate(profile.RawConfig, len(data)); err == nil {
+			if _, err := parseReloadCandidate(profile.RawConfig, len(data), "p"); err == nil {
 				t.Fatal("accepted invalid group regexp on reload")
 			}
 			if err := Validate([]byte(strings.Replace(string(data), "['", "valid'", 1))); err != nil {
@@ -89,7 +89,7 @@ rules: [ 'MATCH,DIRECT' ]
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := parseReloadCandidate(p.RawConfig, len(data)); err == nil || !strings.Contains(err.Error(), "filter") {
+		if _, err := parseReloadCandidate(p.RawConfig, len(data), "p"); err == nil || !strings.Contains(err.Error(), "filter") {
 			t.Errorf("reload of %q returned %v", pattern, err)
 		}
 	}
@@ -102,7 +102,7 @@ rules: [ 'MATCH,DIRECT' ]
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := parseReloadCandidate(p.RawConfig, len(valid))
+	cfg, err := parseReloadCandidate(p.RawConfig, len(valid), "p")
 	if err != nil {
 		t.Fatal(err)
 	}

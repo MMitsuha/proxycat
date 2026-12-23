@@ -432,6 +432,28 @@ import Testing
         var reloads = 0
     }
 
+    @Test func onlyAppliedConfigurationsAdvanceTheRevision() async {
+        let session = Session()
+        let coordinator = SettingsChangeCoordinator(
+            center: NotificationCenter(), availability: { session.availability }, refreshLogLevel: {}
+        ) {
+            session.reloads += 1
+            if session.reloads == 1 { throw ReloadMemoryError() }
+        }
+        let initial = coordinator.configurationRevision
+        #expect(await coordinator.applySelection() == .pending)
+        #expect(coordinator.configurationRevision == initial)
+        session.availability = .ready
+        #expect(await coordinator.applySelection() == .failed)
+        #expect(coordinator.configurationRevision == initial)
+        #expect(await coordinator.applySelection() == .applied)
+        let applied = coordinator.configurationRevision
+        #expect(applied != initial)
+        // Editing the active profile leaves its selection unchanged.
+        #expect(await coordinator.applySelection() == .applied)
+        #expect(coordinator.configurationRevision != applied)
+    }
+
     @Test func recordingLevelRefreshesOnConnectAndEditWithoutReloadingProfile() async throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }

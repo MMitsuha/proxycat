@@ -19,7 +19,8 @@ var controllerUploadMu sync.Mutex
 
 // Both entry points have decoded the YAML once at this point. Provider
 // payloads and rule matchers have yet to be built.
-func parseReloadCandidate(raw *config.RawConfig, profileBytes int) (*config.Config, error) {
+func parseReloadCandidate(raw *config.RawConfig, profileBytes int, profileID string) (*config.Config, error) {
+	scopeProviderCaches(raw, profileID)
 	modules, err := loadModuleCatalog(moduleFilePath.Load(), raw, profileBytes)
 	if err != nil {
 		return nil, err
@@ -107,7 +108,7 @@ func reloadFromController(ctx context.Context, body io.Reader, contentLength int
 		if applyTunnelPolicy {
 			return prepareProfileConfig(profile, len(yaml), settings)
 		}
-		return parseReloadCandidate(profile.RawConfig, len(yaml))
+		return parseReloadCandidate(profile.RawConfig, len(yaml), settings.ActiveProfileID)
 	}, func(cfg *config.Config) error {
 		executor.ApplyConfig(cfg, force)
 		return nil

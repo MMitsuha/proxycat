@@ -1,13 +1,16 @@
 import Foundation
+import Observation
 
 // MARK: - Settings change
 
 /// Applies persisted settings to the running tunnel over its command socket.
 /// Profile or controller changes reload the configuration. Log level changes
 /// only refresh the recording threshold.
-@MainActor
+@MainActor @Observable
 public final class SettingsChangeCoordinator {
     public var onError: ((String) -> Void)?
+    /// The selection can change before the tunnel applies it, or even if it refuses the reload.
+    private(set) var configurationRevision = 0
 
     enum Availability { case stopped, waitingForClient, ready }
     enum ApplicationResult: String, Encodable { case selected, pending, applied, failed }
@@ -19,7 +22,7 @@ public final class SettingsChangeCoordinator {
     private let center: NotificationCenter
     private var needsReload = false
     private var isReloading = false
-    private var tasks: [Task<Void, Never>] = []
+    @ObservationIgnored private var tasks: [Task<Void, Never>] = []
 
     public convenience init(commandClient: CommandClient, profile: ExtensionProfile? = nil) {
         self.init(center: .default, availability: {
@@ -114,6 +117,7 @@ public final class SettingsChangeCoordinator {
                 needsReload = false
                 do {
                     try await reload()
+                    configurationRevision &+= 1
                     result = .applied
                 } catch let refusal as ReloadMemoryError {
                     // Reconnecting IPC cannot provide more memory for this edit.

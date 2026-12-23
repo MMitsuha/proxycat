@@ -17,6 +17,7 @@ public final class ExtensionEnvironment {
     public let profile: ExtensionProfile
     public let commandClient: CommandClient
     public let webConfig: WebConfigServer
+    public var configurationRevision: Int { settings.configurationRevision }
 
     /// Persisted across log view appearances so the user's search term
     /// survives navigation. Mirrors sing-box-for-apple's logSearchText.

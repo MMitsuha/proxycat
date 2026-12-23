@@ -3,6 +3,7 @@ import SwiftUI
 
 public struct ProxiesView: View {
     @Environment(ExtensionProfile.self) private var profile
+    @Environment(ExtensionEnvironment.self) private var environment
     @Environment(\.scenePhase) private var scenePhase
     @State private var store: ProxiesStore
     @State private var tab = ProxyTab.groups
@@ -17,6 +18,7 @@ public struct ProxiesView: View {
     }
 
     public var body: some View {
+        let revision = profile.isConnected ? environment.configurationRevision : nil
         Group {
             if !profile.isConnected {
                 ContentUnavailableView(
@@ -33,9 +35,10 @@ public struct ProxiesView: View {
         .background(ProxyCatUI.pageBackground.ignoresSafeArea())
         .navigationTitle("Proxies")
         .proxyCatInlineTitle()
-        .task(id: profile.isConnected) {
-            if profile.isConnected {
-                await store.refresh()
+        .task(id: revision) {
+            guard !Task.isCancelled else { return }
+            if let revision {
+                await store.refresh(configurationRevision: revision)
             } else {
                 store.reset()
             }

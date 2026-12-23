@@ -121,13 +121,7 @@ func cachedProviderBytes(raw *config.RawConfig) int64 {
 	var total int64
 	add := func(kind string, providers map[string]map[string]any) {
 		for _, provider := range providers {
-			// Decode only the vehicle fields using the provider parser's
-			// casing and scalar conversion rules. Leave payloads untouched.
-			var source struct {
-				Type string `provider:"type"`
-				Path string `provider:"path,omitempty"`
-				URL  string `provider:"url,omitempty"`
-			}
+			var source providerSource
 			if decoder.Decode(provider, &source) != nil || (source.Type != "file" && source.Type != "http") {
 				continue
 			}

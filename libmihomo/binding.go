@@ -467,7 +467,7 @@ func prepareDecodedConfig(raw *config.RawConfig, size int, settings RuntimeSetti
 	// fake-IP pools and domain filters that would never serve a query.
 	raw.DNS.EnhancedMode = C.DNSMapping
 	raw.LogLevel = log.LogLevel(settings.LogLevel)
-	cfg, err := parseReloadCandidate(raw, size)
+	cfg, err := parseReloadCandidate(raw, size, settings.ActiveProfileID)
 	if err != nil {
 		return nil, err
 	}
