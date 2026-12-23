@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -16,7 +17,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/metacubex/mihomo/adapter/outboundgroup"
 	"github.com/metacubex/mihomo/log"
+	"github.com/metacubex/mihomo/tunnel"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -359,6 +362,9 @@ func doControllerRequest(
 	}
 
 	path := req.GetPath()
+	if method == http.MethodPost && path == "/proxycat/group-members" {
+		return groupMemberSources(req.Body)
+	}
 	if !strings.HasPrefix(path, "/") {
 		return nil, status.Error(codes.InvalidArgument, "controller path must start with /")
 	}
@@ -396,6 +402,45 @@ func doControllerRequest(
 		Status: int32(httpResp.StatusCode),
 		Body:   body,
 	}, nil
+}
+
+// The REST group list only contains names. For ambiguous names the native
+// scheduler needs the actual members, in group order, after provider filters.
+// This lookup stays on private IPC and does not expose another HTTP route.
+func groupMemberSources(body []byte) (*pb.ControllerRequestResponse, error) {
+	var names []string
+	if err := json.Unmarshal(body, &names); err != nil {
+		return nil, status.Error(codes.InvalidArgument, "invalid group member names")
+	}
+	requested := make(map[string]bool, len(names))
+	for _, name := range names {
+		requested[name] = true
+	}
+	startMu.Lock()
+	proxies := tunnel.Proxies()
+	startMu.Unlock()
+	groups := make(map[string]map[string][]string)
+	for name, proxy := range proxies {
+		group, ok := proxy.Adapter().(outboundgroup.ProxyGroup)
+		if !ok {
+			continue
+		}
+		for _, member := range group.Proxies() {
+			key := member.Name()
+			if !requested[key] {
+				continue
+			}
+			if groups[name] == nil {
+				groups[name] = make(map[string][]string)
+			}
+			groups[name][key] = append(groups[name][key], member.ProxyInfo().ProviderName)
+		}
+	}
+	data, err := json.Marshal(groups)
+	if err != nil {
+		return nil, err
+	}
+	return &pb.ControllerRequestResponse{Status: http.StatusOK, Body: data}, nil
 }
 
 func controllerStatusError(err error) error {

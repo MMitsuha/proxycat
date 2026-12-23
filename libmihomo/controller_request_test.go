@@ -2,6 +2,7 @@ package libmihomo
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net"
 	"net/http"
@@ -13,6 +14,41 @@ import (
 
 	pb "github.com/proxycat/libmihomo/proto/command"
 )
+
+func TestGroupMemberSourcesDisambiguateProviderNodes(t *testing.T) {
+	path := tunnelTestSession(t)
+	if path == "" {
+		return
+	}
+	writeTunnelTestFile(t, path, `proxy-providers:
+  first: {type: inline, payload: [{name: shared, type: direct}]}
+  second: {type: inline, payload: [{name: shared, type: direct}, {name: other, type: direct}]}
+proxy-groups:
+  - {name: Pick, type: select, use: [second]}
+  - {name: Both, type: select, use: [second, first]}
+rules: ['MATCH,DIRECT']
+`)
+	if err := Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer Stop()
+	resp, err := doControllerRequest(t.Context(), &pb.ControllerRequestRequest{
+		Method: "POST", Path: "/proxycat/group-members", Body: []byte(`["shared"]`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var groups map[string]map[string][]string
+	if err := json.Unmarshal(resp.Body, &groups); err != nil {
+		t.Fatal(err)
+	}
+	if got := groups["Pick"]["shared"]; len(got) != 1 || got[0] != "second" || len(groups["Pick"]) != 1 {
+		t.Fatalf("Pick returned %v", groups["Pick"])
+	}
+	if got := groups["Both"]["shared"]; len(got) != 2 || got[0] != "second" || got[1] != "first" {
+		t.Fatalf("Both returned %v", groups["Both"])
+	}
+}
 
 func TestControllerRequestUsesUnixHTTPAndPreservesEscapedPath(t *testing.T) {
 	oldPath := controllerSocketPath.Load()

@@ -103,6 +103,8 @@ import Testing
             case ("PUT", "/providers/proxies/Provider%2FOne"):
                 await beforeProviderUpdateReturns?()
                 return .init(status: 204, body: Data())
+            case ("POST", "/proxycat/group-members"):
+                return .init(status: 200, body: Data(#"{"Auto/Group":{"Shared/Node":["Provider/One"]}}"#.utf8))
             case ("GET", "/proxies"):
                 if failProxyRefresh { return .init(status: 503, body: Data()) }
                 return .init(status: 200, body: ProxiesStoreTests.proxies(
@@ -136,8 +138,8 @@ import Testing
                     ]}
                     """.utf8))
             default:
-                if request.path.hasPrefix("/group/Choice/delay?") {
-                    return .init(status: 200, body: Data(#"{"Auto/Group":53}"#.utf8))
+                if request.path.hasPrefix("/proxies/Auto%2FGroup/delay?") {
+                    return .init(status: 200, body: Data(#"{"delay":53}"#.utf8))
                 }
                 if failNodeProbe, request.path.hasPrefix("/proxies/B/delay?") {
                     proxyProbeFailed = true

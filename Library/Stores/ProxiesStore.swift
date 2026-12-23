@@ -29,13 +29,14 @@ public final class ProxiesStore {
     public private(set) var providerTesting: Set<String> = []
     public private(set) var providerUpdating: Set<String> = []
     public private(set) var isBatchTesting = false
+    public private(set) var batchProgress = 0.0
     public private(set) var isBatchUpdating = false
 
-    private var nodes: [String: Proxy] = [:]
+    private var nodes: [NodeAddress: Proxy] = [:]
     private var providerByNode: [String: String] = [:]
+    private var groupSources: [String: [String: [String]]] = [:]
     private var providerByName: [String: ProxyProvider] = [:]
-    private var probeResults: [String: [String: Int]] = [:]
-    private var failedNodeProbes: [NodeAddress: Set<String>] = [:]
+    private var probeResults: [ProbeRequest: Int] = [:]
     private var expanded: Set<String>
     private var groupSearches: [String: String]
     private var routingChanges: Set<String> = []
@@ -50,6 +51,7 @@ public final class ProxiesStore {
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var refreshID = 0
     @ObservationIgnored private var configurationRevision: Int?
+    @ObservationIgnored private var runningProbes: [ProbeRequest: SharedProbe] = [:]
 
     public convenience init(transport: any ControllerTransport, defaults: UserDefaults = .standard) {
         self.init(controller: MihomoController(transport: transport), defaults: defaults)
@@ -86,28 +88,42 @@ public final class ProxiesStore {
             for (index, name) in orderedNames.enumerated() where order[name] == nil {
                 order[name] = index
             }
-            groups = proxies.values.filter { $0.isGroup && $0.hidden != true }.sorted {
+            let groups = proxies.values.filter { $0.isGroup && $0.hidden != true }.sorted {
                 let lhs = order[$0.name] ?? -1
                 let rhs = order[$1.name] ?? -1
                 return lhs == rhs ? $0.name < $1.name : lhs < rhs
             }
 
-            providers = allProviders.values
+            let providers = allProviders.values
                 .filter { $0.name != "default" && $0.vehicleType != "Compatible" }
                 .sorted { $0.name < $1.name }
-            providerByName = allProviders
-            var merged = proxies
+            var merged: [NodeAddress: Proxy] = [:]
+            for (name, proxy) in proxies {
+                merged[.init(name: name, provider: nil)] = proxy
+            }
             var owners: [String: String] = [:]
+            var ambiguous: Set<String> = []
             for provider in providers {
-                for node in provider.nodes where merged[node.name] == nil {
-                    merged[node.name] = node
-                    owners[node.name] = provider.name
+                for node in provider.nodes {
+                    let address = NodeAddress(name: node.name, provider: provider.name)
+                    guard merged[address] == nil else { continue }
+                    merged[address] = node
+                    if proxies[node.name] != nil || owners[node.name] != nil {
+                        ambiguous.insert(node.name)
+                    } else {
+                        owners[node.name] = provider.name
+                    }
                 }
             }
+            let sources = groups.isEmpty ? [:] : try await controller.groupMemberSources(ambiguous)
+            guard generation == self.generation, requestID == refreshID, !Task.isCancelled else { return }
+            self.groups = groups
+            self.providers = providers
+            providerByName = allProviders
             nodes = merged
             providerByNode = owners
+            groupSources = sources
             probeResults = [:]
-            failedNodeProbes = [:]
             hasLoaded = true
             loadError = nil
         } catch {
@@ -117,7 +133,7 @@ public final class ProxiesStore {
     }
 
     public func select(group: Proxy, name: String) async {
-        let group = nodes[group.name] ?? group
+        let group = nodes[.init(name: group.name, provider: nil)] ?? group
         guard group.isSelectable, group.all?.contains(name) == true else { return }
         if group.isSelector, group.now == name { return }
         await changeRouting(in: group.name) {
@@ -169,93 +185,51 @@ public final class ProxiesStore {
     }
 
     public func testGroup(_ group: Proxy) async {
-        guard !routingChanges.contains(group.name), groupTesting.insert(group.name).inserted else { return }
-        let generation = self.generation
-        defer {
-            if generation == self.generation { groupTesting.remove(group.name) }
-        }
-        let options = groupProbe(group)
-        do {
-            let delays = try await controller.groupDelay(
-                name: group.name, url: options.url, timeoutMs: options.timeout, expectedStatus: options.expected
-            )
-            guard generation == self.generation else { return }
-            await refresh()
-            guard generation == self.generation else { return }
-            for (name, delay) in delays where delay > 0 {
-                let node = resolvedNodeName(name)
-                probeResults[node, default: [:]][options.url] = delay
-            }
-        } catch {
-            guard generation == self.generation else { return }
-            // Mihomo clears a pin when it starts a group test, even if the probe times out.
-            await refresh()
-            guard generation == self.generation else { return }
-            loadError = error.localizedDescription
-        }
-    }
-
-    public func testNode(_ name: String, in group: Proxy) async {
-        let resolved = resolvedNodeName(name)
-        await testNode(.init(name: resolved, provider: providerByNode[resolved]), options: groupProbe(group))
-    }
-
-    public func testNode(_ name: String, in provider: ProxyProvider) async {
-        await testNode(.init(name: name, provider: provider.name), options: providerProbe(provider))
-    }
-
-    private func testNode(_ address: NodeAddress, options: Probe) async {
-        guard testingNodes.insert(address).inserted else { return }
-        let generation = self.generation
-        defer {
-            if generation == self.generation { testingNodes.remove(address) }
-        }
-        let delay = await probe(address, options: options)
-        guard generation == self.generation, !Task.isCancelled else { return }
-        await refresh()
-        guard generation == self.generation, !Task.isCancelled else { return }
-        // A failed probe can leave the previous history visible until a refresh succeeds.
-        if (delay ?? 0) <= 0 {
-            failedNodeProbes[address, default: []].insert(options.url)
-        } else {
-            failedNodeProbes[address]?.remove(options.url)
-        }
-    }
-
-    public func isTesting(_ name: String, in group: Proxy) -> Bool {
-        let resolved = resolvedNodeName(name)
-        return groupTesting.contains(group.name)
-            || testingNodes.contains(.init(name: resolved, provider: providerByNode[resolved]))
-    }
-
-    public func isTesting(_ name: String, in provider: ProxyProvider) -> Bool {
-        providerTesting.contains(provider.name) || testingNodes.contains(.init(name: name, provider: provider.name))
+        await testCollections(groups: [group], providers: [], batch: false)
     }
 
     public func testProvider(_ provider: ProxyProvider) async {
-        guard providerTesting.insert(provider.name).inserted else { return }
-        let generation = self.generation
-        defer {
-            if generation == self.generation { providerTesting.remove(provider.name) }
-        }
-        let options = providerProbe(provider)
-        let names = uniqueNames(provider.nodes.map(\.name))
-        for start in stride(from: 0, to: names.count, by: 10) {
-            guard generation == self.generation else { return }
-            await withTaskGroup(of: Void.self) { tasks in
-                for name in names[start..<min(start + 10, names.count)] {
-                    tasks.addTask {
-                        await self.probeProviderNode(name, provider: provider.name, options: options, generation: generation)
-                    }
-                }
-            }
-        }
-        if generation == self.generation { await refresh() }
+        await testCollections(groups: [], providers: [provider], batch: false)
     }
 
-    private func probeProviderNode(_ name: String, provider: String, options: Probe, generation: Int) async {
-        guard generation == self.generation else { return }
-        _ = await probe(.init(name: name, provider: provider), options: options)
+    public func testAll(providers showProviders: Bool) async {
+        guard !isBatchTesting else { return }
+        await testCollections(groups: showProviders ? [] : groups, providers: showProviders ? providers : [], batch: true)
+    }
+
+    public func testNode(_ name: String, in group: Proxy) async {
+        let leaf = resolvedAddress(address(for: name, in: group.name))
+        await testNode(.init(address: leaf, options: groupProbe(group)))
+    }
+
+    public func testNode(_ name: String, in provider: ProxyProvider) async {
+        let address = NodeAddress(name: name, provider: provider.name)
+        await testNode(.init(address: address, options: providerProbe(provider)))
+    }
+
+    private func testNode(_ request: ProbeRequest) async {
+        guard testingNodes.insert(request.address).inserted else { return }
+        let generation = self.generation
+        defer {
+            if generation == self.generation { testingNodes.remove(request.address) }
+        }
+        let result = await probe(request, generation: generation)
+        guard generation == self.generation, !Task.isCancelled else { return }
+        await refresh()
+        guard generation == self.generation, !Task.isCancelled else { return }
+        probeResults[request] = result.delay
+    }
+
+    public func isTesting(_ name: String, in group: Proxy) -> Bool {
+        let member = address(for: name, in: group.name)
+        return (groupTesting.contains(group.name) && probeResults[.init(address: member, options: groupProbe(group))] == nil)
+            || testingNodes.contains(resolvedAddress(member))
+    }
+
+    public func isTesting(_ name: String, in provider: ProxyProvider) -> Bool {
+        let address = NodeAddress(name: name, provider: provider.name)
+        return (providerTesting.contains(provider.name) && probeResults[.init(address: address, options: providerProbe(provider))] == nil)
+            || testingNodes.contains(address)
     }
 
     public func updateProvider(_ provider: ProxyProvider) async {
@@ -271,26 +245,6 @@ public final class ProxiesStore {
         } catch {
             guard generation == self.generation else { return }
             loadError = error.localizedDescription
-        }
-    }
-
-    public func testAll(providers showProviders: Bool) async {
-        guard !isBatchTesting else { return }
-        let generation = self.generation
-        isBatchTesting = true
-        defer {
-            if generation == self.generation { isBatchTesting = false }
-        }
-        if showProviders {
-            for provider in providers {
-                guard generation == self.generation else { return }
-                await testProvider(provider)
-            }
-        } else {
-            for group in groups {
-                guard generation == self.generation else { return }
-                await testGroup(group)
-            }
         }
     }
 
@@ -324,9 +278,10 @@ public final class ProxiesStore {
         providers = []
         nodes = [:]
         providerByNode = [:]
+        groupSources = [:]
         providerByName = [:]
         probeResults = [:]
-        failedNodeProbes = [:]
+        runningProbes = [:]
         hasLoaded = false
         loadError = nil
         isRefreshing = false
@@ -336,6 +291,7 @@ public final class ProxiesStore {
         routingChanges = []
         testingNodes = []
         isBatchTesting = false
+        batchProgress = 0
         isBatchUpdating = false
     }
 
@@ -378,7 +334,7 @@ public final class ProxiesStore {
 
     public func selectedLeaf(of group: Proxy) -> String? {
         guard let now = group.now, !now.isEmpty else { return nil }
-        return resolvedNodeName(now)
+        return resolvedAddress(address(for: now, in: group.name)).name
     }
 
     public func memberCount(in group: Proxy) -> Int {
@@ -391,21 +347,21 @@ public final class ProxiesStore {
     public func members(
         in group: Proxy, search: String, groupSearch: String, order: ProxySortOrder, hideUnavailable: Bool
     ) -> [ProxyMember] {
-        let url = testURL(for: group)
+        let options = groupProbe(group)
+        let url = options.url
         let queries = searchTerms(search, groupSearch)
         var seen: Set<String> = []
         let members = (group.all ?? []).compactMap { name -> ProxyMember? in
             guard seen.insert(name).inserted, matches(name, queries) else { return nil }
-            let resolvedName = resolvedNodeName(name)
-            let node = nodes[name]
-            let resolved = nodes[resolvedName]
-            let address = NodeAddress(name: resolvedName, provider: providerByNode[resolvedName])
-            let failed = failedNodeProbes[address]?.contains(url) == true
-            let history = preferredHistory(resolved, fallback: name == resolvedName ? nil : node, url: url)
-            let delay = probeResults[resolvedName]?[url] ?? history.last?.delay
+            let memberAddress = address(for: name, in: group.name)
+            let leaf = resolvedAddress(memberAddress)
+            let node = nodes[memberAddress]
+            let history = preferredHistory(nodes[leaf], fallback: memberAddress == leaf ? nil : node, url: url)
+            let delay = probeResults[.init(address: memberAddress, options: options)]
+                ?? probeResults[.init(address: leaf, options: options)] ?? history.last?.delay
             let member = ProxyMember(
-                name: name, node: node, selectedLeaf: name == resolvedName ? nil : resolvedName,
-                delay: failed ? nil : delay.flatMap { $0 > 0 ? $0 : nil }, quality: quality(of: history)
+                name: name, node: node, selectedLeaf: memberAddress == leaf ? nil : leaf.name,
+                delay: delay.flatMap { $0 > 0 ? $0 : nil }, quality: quality(of: history)
             )
             return hideUnavailable && !member.isGroupLike && member.delay == nil ? nil : member
         }
@@ -413,26 +369,21 @@ public final class ProxiesStore {
     }
 
     public func members(in provider: ProxyProvider, search: String, order: ProxySortOrder) -> [ProxyMember] {
-        let url = testURL(for: provider)
+        let options = providerProbe(provider)
         let queries = searchTerms(search)
         var seen: Set<String> = []
         let members = provider.nodes.compactMap { node -> ProxyMember? in
             guard seen.insert(node.name).inserted, matches(node.name, queries) else { return nil }
             let address = NodeAddress(name: node.name, provider: provider.name)
-            let failed = failedNodeProbes[address]?.contains(url) == true
-            let history = preferredHistory(node, url: url)
+            let history = preferredHistory(node, url: options.url)
+            let delay = probeResults[.init(address: address, options: options)] ?? history.last?.delay
             return ProxyMember(
                 name: node.name, node: node, selectedLeaf: nil,
-                delay: failed ? nil : history.last.flatMap { $0.delay > 0 ? $0.delay : nil },
+                delay: delay.flatMap { $0 > 0 ? $0 : nil },
                 quality: quality(of: history)
             )
         }
         return sorted(members, by: order)
-    }
-
-    private func uniqueNames(_ names: [String]) -> [String] {
-        var seen: Set<String> = []
-        return names.filter { seen.insert($0).inserted }
     }
 
     private func searchTerms(_ searches: String...) -> [String] {
@@ -445,12 +396,18 @@ public final class ProxiesStore {
         return queries.allSatisfy { candidate.contains($0) }
     }
 
-    private func resolvedNodeName(_ name: String) -> String {
-        var current = name
-        var seen: Set<String> = []
-        while let next = nodes[current]?.now, !next.isEmpty, next != current, nodes[next] != nil,
-              seen.insert(current).inserted {
-            current = next
+    private func address(for name: String, in group: String) -> NodeAddress {
+        let owner = groupSources[group]?[name]?.first ?? providerByNode[name]
+        return NodeAddress(name: name, provider: owner?.nonEmpty)
+    }
+
+    private func resolvedAddress(_ member: NodeAddress) -> NodeAddress {
+        var current = member
+        var seen: Set<NodeAddress> = []
+        while let next = nodes[current]?.now, !next.isEmpty, seen.insert(current).inserted {
+            let child = address(for: next, in: current.name)
+            guard nodes[child] != nil else { break }
+            current = child
         }
         return current
     }
@@ -522,10 +479,22 @@ public final class ProxiesStore {
         let provider: String?
     }
 
-    private struct Probe: Sendable {
+    private struct ProbeRequest: Hashable, Sendable {
+        let address: NodeAddress
+        let options: Probe
+    }
+
+    private struct Probe: Hashable, Sendable {
         let url: String
         let timeout: Int
         let expected: String?
+
+        init(url: String, timeout: Int, expected: String?) {
+            self.url = url
+            self.timeout = timeout
+            // Selectors omit the unrestricted range, automatic groups emit "*".
+            self.expected = expected == "*" ? nil : expected?.nonEmpty
+        }
     }
 
     private func groupProbe(_ group: Proxy) -> Probe {
@@ -533,7 +502,7 @@ public final class ProxiesStore {
         return Probe(
             url: group.testUrl?.nonEmpty ?? provider?.testUrl?.nonEmpty ?? MihomoController.defaultTestURL,
             timeout: group.timeout ?? provider?.timeout ?? MihomoController.defaultTimeoutMs,
-            expected: group.expectedStatus?.nonEmpty
+            expected: group.expectedStatus
         )
     }
 
@@ -541,15 +510,199 @@ public final class ProxiesStore {
         Probe(
             url: provider.testUrl?.nonEmpty ?? MihomoController.defaultTestURL,
             timeout: provider.timeout ?? MihomoController.defaultTimeoutMs,
-            expected: provider.expectedStatus?.nonEmpty
+            expected: provider.expectedStatus
         )
     }
 
-    private func probe(_ address: NodeAddress, options: Probe) async -> Int? {
-        try? await controller.proxyDelay(
-            name: address.name, provider: address.provider, url: options.url,
-            timeoutMs: options.timeout, expectedStatus: options.expected
-        )
+    private func testCollections(groups: [Proxy], providers: [ProxyProvider], batch: Bool) async {
+        let groups = groups.filter { !routingChanges.contains($0.name) && !groupTesting.contains($0.name) }
+        let providers = providers.filter { !providerTesting.contains($0.name) }
+        guard !groups.isEmpty || !providers.isEmpty else { return }
+        let generation = self.generation
+        groupTesting.formUnion(groups.map(\.name))
+        providerTesting.formUnion(providers.map(\.name))
+        if batch {
+            isBatchTesting = true
+            batchProgress = 0
+        }
+        defer {
+            if generation == self.generation {
+                groupTesting.subtract(groups.map(\.name))
+                providerTesting.subtract(providers.map(\.name))
+                if batch { isBatchTesting = false }
+            }
+        }
+
+        // Match mihomo's group test: release automatic selections before
+        // probing, including when every member subsequently times out.
+        var failure: String?
+        for group in groups where group.isSelectable && !group.isSelector {
+            guard self.generation == generation, !Task.isCancelled else { return }
+            do {
+                try await controller.unpin(group: group.name)
+            } catch {
+                failure = error.localizedDescription
+            }
+        }
+        guard self.generation == generation, !Task.isCancelled else { return }
+        let plan = probePlan(groups: groups, providers: providers)
+        let (results, lastError) = await runProbes(plan, batch: batch, generation: generation)
+        guard self.generation == generation, !Task.isCancelled else { return }
+        await refresh()
+        guard self.generation == generation, !Task.isCancelled else { return }
+        // The core's history is keyed only by URL. Retain distinct outcomes
+        // for groups with different timeouts or expected status codes.
+        probeResults.merge(results) { _, new in new }
+        if let failure {
+            loadError = failure
+        } else if !groups.isEmpty, !results.values.contains(where: { $0 > 0 }), let lastError {
+            loadError = lastError
+        }
+    }
+
+    private func runProbes(
+        _ requests: [ProbeRequest], batch: Bool, generation: Int
+    ) async -> ([ProbeRequest: Int], String?) {
+        var results: [ProbeRequest: Int] = [:]
+        var lastError: String?
+        await withTaskGroup(of: ProbeReading.self) { tasks in
+            var remaining = requests.dropFirst(ManualProbeSlots.limit).makeIterator()
+            var nextUpdate = ContinuousClock.now
+            var pending: [ProbeRequest: Int] = [:]
+            for request in requests.prefix(ManualProbeSlots.limit) {
+                tasks.addTask { await self.probe(request, generation: generation) }
+            }
+            while let reading = await tasks.next() {
+                guard self.generation == generation, !Task.isCancelled else {
+                    tasks.cancelAll()
+                    return
+                }
+                if let request = remaining.next() {
+                    tasks.addTask { await self.probe(request, generation: generation) }
+                }
+                if let error = reading.error { lastError = error }
+                results[reading.request] = reading.delay
+                pending[reading.request] = reading.delay
+                if ContinuousClock.now >= nextUpdate || results.count == requests.count {
+                    probeResults.merge(pending) { _, new in new }
+                    pending.removeAll(keepingCapacity: true)
+                    if batch { batchProgress = Double(results.count) / Double(requests.count) }
+                    nextUpdate = .now + .milliseconds(100)
+                }
+            }
+        }
+        return (results, lastError)
+    }
+
+    private func probePlan(groups: [Proxy], providers: [ProxyProvider]) -> [ProbeRequest] {
+        var seen: Set<ProbeRequest> = []
+        var queues: [ArraySlice<ProbeRequest>] = []
+        for group in groups {
+            let options = groupProbe(group)
+            var queue: [ProbeRequest] = []
+            // Probe a nested group through its own routing policy, just as
+            // GroupBase.URLTest does. It need not have a single selected leaf.
+            for name in group.all ?? [] {
+                if let sources = groupSources[group.name]?[name] {
+                    for provider in sources {
+                        let address = NodeAddress(name: name, provider: provider.nonEmpty)
+                        let request = ProbeRequest(address: address, options: options)
+                        if seen.insert(request).inserted { queue.append(request) }
+                    }
+                } else {
+                    let request = ProbeRequest(address: address(for: name, in: group.name), options: options)
+                    if seen.insert(request).inserted { queue.append(request) }
+                }
+            }
+            if !queue.isEmpty { queues.append(queue[...]) }
+        }
+        for provider in providers {
+            let options = providerProbe(provider)
+            let queue = provider.nodes.compactMap { node -> ProbeRequest? in
+                let address = NodeAddress(name: node.name, provider: provider.name)
+                let request = ProbeRequest(address: address, options: options)
+                return seen.insert(request).inserted ? request : nil
+            }
+            if !queue.isEmpty { queues.append(queue[...]) }
+        }
+
+        // Discard only the results that are about to be retested.
+        if !probeResults.isEmpty {
+            probeResults = probeResults.filter { !seen.contains($0.key) }
+        }
+        // Interleave collections so one large subscription cannot tie up
+        // every slot until its last node has started.
+        var plan: [ProbeRequest] = []
+        plan.reserveCapacity(seen.count)
+        while !queues.isEmpty {
+            for index in queues.indices { plan.append(queues[index].removeFirst()) }
+            queues.removeAll { $0.isEmpty }
+        }
+        return plan
+    }
+
+    private struct ProbeReading: Sendable {
+        let request: ProbeRequest
+        let delay: Int
+        let error: String?
+    }
+
+    private final class SharedProbe {
+        var waiters: [CheckedContinuation<ProbeReading, Never>] = []
+    }
+
+    private func probe(_ request: ProbeRequest, generation: Int) async -> ProbeReading {
+        guard generation == self.generation, !Task.isCancelled else {
+            return ProbeReading(request: request, delay: 0, error: nil)
+        }
+        if let running = runningProbes[request] {
+            return await withCheckedContinuation { running.waiters.append($0) }
+        }
+        let running = SharedProbe()
+        runningProbes[request] = running
+        await ManualProbeSlots.acquire()
+        var reading = ProbeReading(request: request, delay: 0, error: nil)
+        defer {
+            ManualProbeSlots.release()
+            if generation == self.generation { runningProbes[request] = nil }
+            for waiter in running.waiters { waiter.resume(returning: reading) }
+        }
+        guard generation == self.generation, !Task.isCancelled || !running.waiters.isEmpty else { return reading }
+        do {
+            let delay = try await controller.proxyDelay(
+                name: request.address.name, provider: request.address.provider, url: request.options.url,
+                timeoutMs: request.options.timeout, expectedStatus: request.options.expected
+            )
+            reading = ProbeReading(request: request, delay: delay, error: nil)
+        } catch {
+            reading = ProbeReading(request: request, delay: 0, error: error.localizedDescription)
+        }
+        return reading
+    }
+}
+
+// All windows and manual controls share the extension's connection budget.
+// A slot is returned only when the underlying request has actually finished.
+@MainActor
+private enum ManualProbeSlots {
+    static let limit = 10
+    private static var available = limit
+    private static var waiting: [CheckedContinuation<Void, Never>] = []
+
+    static func acquire() async {
+        if available > 0 {
+            available -= 1
+        } else {
+            await withCheckedContinuation { waiting.append($0) }
+        }
+    }
+
+    static func release() {
+        if waiting.isEmpty {
+            available += 1
+        } else {
+            waiting.removeFirst().resume()
+        }
     }
 }
 

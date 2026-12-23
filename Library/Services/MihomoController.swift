@@ -147,6 +147,32 @@ public struct MihomoController: @unchecked Sendable {
         }
     }
 
+    /// The core lists group members by name. Ask the private command service
+    /// for their providers only where a name maps to multiple proxies.
+    @MainActor
+    func groupMemberSources(_ names: Set<String>) async throws(MihomoControllerError) -> [String: [String: [String]]] {
+        guard !names.isEmpty else { return [:] }
+        let body: Data
+        do {
+            body = try JSONEncoder().encode(names)
+        } catch {
+            throw .encoding(error)
+        }
+        let data: Data
+        do {
+            data = try await perform(method: "POST", path: "/proxycat/group-members", body: body, timeout: 5)
+        } catch .requestFailed(status: 404, body: _) {
+            // The tunnel may still be running the version from before an app update.
+            return [:]
+        }
+        guard !data.isEmpty else { return [:] }
+        do {
+            return try decoder.decode([String: [String: [String]]].self, from: data)
+        } catch {
+            throw .decoding(error)
+        }
+    }
+
     /// `PUT /proxies/{group}` body `{"name": <node>}`. 204 on success.
     @MainActor
     public func select(group: String, name: String) async throws(MihomoControllerError) {

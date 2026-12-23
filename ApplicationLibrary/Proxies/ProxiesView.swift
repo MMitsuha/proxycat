@@ -58,7 +58,13 @@ public struct ProxiesView: View {
     private var proxyBrowser: some View {
         VStack(spacing: 0) {
             controls
-            Divider()
+            if store.isBatchTesting {
+                ProgressView(value: store.batchProgress)
+                    .progressViewStyle(.linear)
+                    .accessibilityIdentifier("proxies.testProgress")
+            } else {
+                Divider()
+            }
             ScrollViewReader { scroll in
                 ScrollView {
                     LazyVStack(spacing: 12) {
