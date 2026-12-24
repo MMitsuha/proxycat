@@ -49,34 +49,29 @@ public struct ProxyNodeOption: Sendable, Decodable, Identifiable {
 }
 
 public enum ProxyNodeYAML {
+    private static func decode<T: Decodable>(_ operation: (inout NSError?) -> Data?) throws -> T {
+        let data = try LibmihomoBridge.call(operation)
+        return try JSONDecoder().decode(T.self, from: data ?? Data())
+    }
+
     public static func optionSchema() throws -> [String: [ProxyNodeOption]] {
-        var error: NSError?
-        let data = LibmihomoProxyEditorSchema(&error)
-        if let error { throw error }
-        return try JSONDecoder().decode([String: [ProxyNodeOption]].self, from: data ?? Data())
+        try decode { LibmihomoProxyEditorSchema(&$0) }
     }
 
     public static func catalog(in yaml: String) throws -> ProxyNodeCatalog {
-        var error: NSError?
-        let data = LibmihomoReadProxyNodes(yaml, &error)
-        if let error { throw error }
-        return try JSONDecoder().decode(ProxyNodeCatalog.self, from: data ?? Data())
+        try decode { LibmihomoReadProxyNodes(yaml, &$0) }
     }
 
     public static func parse(link: String) throws -> ImportedProxyNode {
-        var error: NSError?
-        let data = LibmihomoImportProxyLink(link, &error)
-        if let error { throw error }
-        return try JSONDecoder().decode(ImportedProxyNode.self, from: data ?? Data())
+        try decode { LibmihomoImportProxyLink(link, &$0) }
     }
 
     public static func applying(
         _ fields: [String: String?], to yaml: String, originalName: String?, template: String?, group: String?
     ) throws -> String {
         let changes = try JSONEncoder().encode(fields)
-        var error: NSError?
-        let result = LibmihomoPatchProxyNode(yaml, originalName ?? "", template ?? "", group ?? "", changes, &error)
-        if let error { throw error }
-        return result
+        return try LibmihomoBridge.call {
+            LibmihomoPatchProxyNode(yaml, originalName ?? "", template ?? "", group ?? "", changes, &$0)
+        }
     }
 }

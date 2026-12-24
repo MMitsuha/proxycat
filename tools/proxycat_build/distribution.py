@@ -20,6 +20,7 @@ from .config import (
     ROOT,
     XCODEPROJ_PATH,
     BuildError,
+    absolute_path,
 )
 from .process import require, run
 
@@ -30,10 +31,6 @@ _METHODS = {"ad-hoc": "release-testing", "development": "debugging"}
 _ARCHIVE_NAME = re.compile(
     r"ProxyCat-(ios|macos)-[0-9.]+-[0-9.]+-\d{8}T\d{12}Z\.xcarchive"
 )
-
-
-def _path(path: Path) -> Path:
-    return Path(path).expanduser().absolute()
 
 
 def _read_plist(path: Path) -> dict:
@@ -49,7 +46,7 @@ def _read_plist(path: Path) -> dict:
 
 def archive_info(path: Path) -> dict:
     """Read the actual installed app, including the platform omitted by some archives."""
-    path = _path(path)
+    path = absolute_path(path)
     metadata = _read_plist(path / "Info.plist")
     properties = metadata.get("ApplicationProperties")
     if not isinstance(properties, dict):
@@ -86,7 +83,7 @@ def archive_info(path: Path) -> dict:
 
 
 def _archives(platform: str | None, output: Path | None) -> list[dict]:
-    root = _path(output or BUILD_DIR / "archives")
+    root = absolute_path(output or BUILD_DIR / "archives")
     found = []
     for path in root.glob("*.xcarchive"):
         if path.is_symlink() or not path.is_dir():
@@ -144,7 +141,7 @@ def authentication_args() -> tuple[str, ...]:
         return ()
     if not all((key, issuer, path)):
         raise BuildError(f"set {', '.join(keys)} together", exit_code=2)
-    source = _path(Path(path))
+    source = absolute_path(path)
     if not source.is_file():
         raise BuildError("ASC_KEY_PATH must point to an existing private key file", exit_code=2)
     return ("-authenticationKeyPath", str(source), "-authenticationKeyID", key,
@@ -180,7 +177,7 @@ def archive(
     if not all(re.fullmatch(r"\d+(?:\.\d+){0,2}", v) for v in (version, build)):
         raise BuildError("invalid marketing version or build number", exit_code=2)
     auth = authentication_args()
-    root = _path(output or BUILD_DIR / "archives")
+    root = absolute_path(output or BUILD_DIR / "archives")
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     path = root / f"ProxyCat-{platform}-{version}-{build}-{stamp}.xcarchive"
     if path.exists() or path.is_symlink():
@@ -191,7 +188,7 @@ def archive(
         mihomo.build(target="all")
     project.generate(team=team)
     root.mkdir(parents=True, exist_ok=True)
-    options = ["-derivedDataPath", _path(derived_data)] if derived_data else []
+    options = ["-derivedDataPath", absolute_path(derived_data)] if derived_data else []
     print(f"Archiving {platform} {version} ({build}) to {path}", flush=True)
     _xcode([
         "-project", XCODEPROJ_PATH.name, "-scheme", DEFAULT_SCHEME,
@@ -213,7 +210,7 @@ def archive_all(**options) -> list[Path]:
 
 
 def _export_root(output: Path, archive: Path) -> Path:
-    root = _path(output)
+    root = absolute_path(output)
     if root.resolve().is_relative_to(archive.resolve()):
         raise BuildError("export --output must be outside the input archive", exit_code=2)
     return root
@@ -235,7 +232,7 @@ def export_archive(
         raise BuildError("invalid Xcode export method or destination", exit_code=2)
     if destination == "upload" and method != "app-store-connect":
         raise BuildError("only app-store-connect supports upload", exit_code=2)
-    archive = _path(archive)
+    archive = absolute_path(archive)
     info = archive_info(archive)
     if info["bundle_id"] != BUNDLE_ID:
         raise BuildError(f"unexpected bundle identifier: {info['bundle_id']}")
@@ -275,7 +272,7 @@ def export(
 ) -> Path:
     if kind != "symbols":
         platform = "ios" if kind == "ipa" else "macos"
-    path = _path(archive) if archive else latest_archive(platform)
+    path = absolute_path(archive) if archive else latest_archive(platform)
     info = archive_info(path)
     if info["bundle_id"] != BUNDLE_ID or platform not in (None, info["platform"]):
         raise BuildError(f"expected a {platform or 'ProxyCat'} archive: {path}")

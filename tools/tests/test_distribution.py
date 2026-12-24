@@ -1,6 +1,5 @@
 """Exercise archive/export commands in temporary directories without invoking Xcode."""
 
-import argparse
 import io
 import os
 import plistlib
@@ -12,22 +11,10 @@ from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
 
-from tools.proxycat_build import cli, signing
+from tools.proxycat_build import signing
 from tools.proxycat_build import distribution as dist
 from tools.proxycat_build.config import BuildError
-
-
-def make_archive(path, platform="ios", *, version="1.2.3", build="42", bundle=dist.BUNDLE_ID):
-    app = path / "Products/Applications/ProxyCat.app"
-    info = {"CFBundleIdentifier": bundle, "CFBundleShortVersionString": version,
-            "CFBundleVersion": build}
-    properties = dict(info, ApplicationPath="Applications/ProxyCat.app", Team="TEAM")
-    base = app if platform == "ios" else app / "Contents"
-    base.mkdir(parents=True)
-    info["DTPlatformName"] = "iphoneos" if platform == "ios" else "macosx"
-    (base / "Info.plist").write_bytes(plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
-    (path / "Info.plist").write_bytes(plistlib.dumps({"ApplicationProperties": properties}))
-    return path
+from tools.tests.support import command_runner, make_archive
 
 
 class DistributionTests(unittest.TestCase):
@@ -50,13 +37,7 @@ class DistributionTests(unittest.TestCase):
         self.run = stack.enter_context(patch.object(dist, "run", side_effect=self.fake_tool))
         stack.enter_context(patch("subprocess.run", side_effect=AssertionError("unexpected tool")))
         self.plists = []
-        self.parser = argparse.ArgumentParser()
-        dist.register(cli._commands(self.parser), cli._commands)
-
-    def invoke(self, *args):
-        values = vars(self.parser.parse_args(args))
-        values.pop("command")
-        return values.pop("handler")(**values)
+        self.invoke = command_runner(dist.register)
 
     def fake_tool(self, args, **kwargs):
         if args[0] == "xcodebuild":

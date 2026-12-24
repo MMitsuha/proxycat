@@ -13,19 +13,27 @@ import Libmihomo
 public enum LibmihomoBridge {
     public static let tunnelMTU = Int(LibmihomoTunnelMTU)
 
-    public static func prepareIOSNetworkPlan() throws -> TunnelNetworkPlan {
+    static func call<Result>(_ operation: (inout NSError?) -> Result) throws -> Result {
         var error: NSError?
-        let json = LibmihomoPrepareIOSNetworkPlan(&error)
+        let result = operation(&error)
         if let error { throw error }
+        return result
+    }
+
+    private static func requireSuccess(_ name: String, _ operation: (inout NSError?) -> Bool) throws {
+        var error: NSError?
+        guard operation(&error) else {
+            throw error ?? makeError("\(name) returned false")
+        }
+    }
+
+    public static func prepareIOSNetworkPlan() throws -> TunnelNetworkPlan {
+        let json = try call { LibmihomoPrepareIOSNetworkPlan(&$0) }
         return try JSONDecoder().decode(TunnelNetworkPlan.self, from: Data(json.utf8))
     }
 
     public static func start() throws {
-        var err: NSError?
-        let ok = LibmihomoStart(&err)
-        if !ok {
-            throw err ?? makeError("LibmihomoStart returned false")
-        }
+        try requireSuccess("LibmihomoStart") { LibmihomoStart(&$0) }
     }
 
     /// Hot-swap the running mihomo core. Re-reads runtime_settings.json
@@ -33,19 +41,11 @@ public enum LibmihomoBridge {
     /// the new config. The TUN fd, OOM killer, and gRPC command server
     /// keep running across the swap.
     public static func reload() throws {
-        var err: NSError?
-        let ok = LibmihomoReload(&err)
-        if !ok {
-            throw err ?? makeError("LibmihomoReload returned false")
-        }
+        try requireSuccess("LibmihomoReload") { LibmihomoReload(&$0) }
     }
 
     public static func setTunFd(_ fd: Int) throws {
-        var err: NSError?
-        let ok = LibmihomoSetTunFd(fd, &err)
-        if !ok {
-            throw err ?? makeError("LibmihomoSetTunFd returned false")
-        }
+        try requireSuccess("LibmihomoSetTunFd") { LibmihomoSetTunFd(fd, &$0) }
     }
 
     public static func stop() {
@@ -64,11 +64,7 @@ public enum LibmihomoBridge {
     /// certificate file URL. The user still has to install and trust it
     /// through iOS Settings; this only prepares the file for that flow.
     public static func ensureMitmCertificate() throws -> URL {
-        var err: NSError?
-        let path = LibmihomoEnsureMitmCertificate(&err)
-        if let err {
-            throw err
-        }
+        let path = try call { LibmihomoEnsureMitmCertificate(&$0) }
         guard !path.isEmpty else {
             throw makeError("LibmihomoEnsureMitmCertificate returned an empty path")
         }
@@ -78,42 +74,28 @@ public enum LibmihomoBridge {
     /// Return a synthetic certificate chain signed by mihomo's MITM CA.
     /// Used by the host app to evaluate iOS trust for HTTPS interception.
     public static func mitmTrustProbePEM(host: String = "mitm.mihomo") throws -> Data {
-        var err: NSError?
-        let data = LibmihomoMitmTrustProbePEM(host, &err)
-        if let err {
-            throw err
-        }
-        return data ?? Data()
+        try call { LibmihomoMitmTrustProbePEM(host, &$0) } ?? Data()
     }
 
     static func readMitmEditorConfig(_ source: String) throws -> Data {
-        var error: NSError?
-        let result = LibmihomoReadMitmEditorConfig(source, &error)
-        if let error { throw error }
+        let result = try call { LibmihomoReadMitmEditorConfig(source, &$0) }
         guard let result else { throw makeError("Could not read MITM configuration.") }
         return result
     }
 
     static func patchMitmEditorConfig(original: String, latest: String, changes: Data) throws -> String {
-        var error: NSError?
-        let result = LibmihomoPatchMitmEditorConfig(original, latest, changes, &error)
-        if let error { throw error }
-        return result
+        try call { LibmihomoPatchMitmEditorConfig(original, latest, changes, &$0) }
     }
 
     public static func validateMitmRulePattern(_ pattern: String) throws {
-        var error: NSError?
-        LibmihomoValidateMitmRulePattern(pattern, &error)
-        if let error { throw error }
+        _ = try call { LibmihomoValidateMitmRulePattern(pattern, &$0) }
     }
 
     public static func validateMitmRuleScript(_ script: String) throws {
         guard !script.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw MitmProfileConfigError.missingRuleScript
         }
-        var error: NSError?
-        LibmihomoValidateMitmRuleScript(script, &error)
-        if let error { throw error }
+        _ = try call { LibmihomoValidateMitmRuleScript(script, &$0) }
     }
 
     /// Tell the embedded gRPC command server where to listen. Path must
@@ -173,11 +155,7 @@ public enum LibmihomoBridge {
     /// is running. Used by the profile editor before saving — unrelated
     /// to the disk-loading path Start / Reload follow.
     public static func validate(yaml: Data) throws {
-        var err: NSError?
-        LibmihomoValidate(yaml, &err)
-        if let err {
-            throw err
-        }
+        _ = try call { LibmihomoValidate(yaml, &$0) }
     }
 
     /// `validate(yaml:)` on a detached background task — mihomo's parser
@@ -210,12 +188,7 @@ public enum LibmihomoBridge {
     /// session's path without rotating.
     @discardableResult
     public static func startLogFile(captureEnabled: Bool = false) throws -> String {
-        var err: NSError?
-        let path = captureEnabled ? LibmihomoStartLogFileWithCapture(&err) : LibmihomoStartLogFile(&err)
-        if let err {
-            throw err
-        }
-        return path
+        try call { captureEnabled ? LibmihomoStartLogFileWithCapture(&$0) : LibmihomoStartLogFile(&$0) }
     }
 
     /// Flush + close the active log file. Safe to call multiple times.

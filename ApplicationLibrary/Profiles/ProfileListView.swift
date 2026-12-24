@@ -13,7 +13,6 @@ public struct ProfileListView: View {
     @State private var shareItem: ProfileShareItem?
     @State private var isSelecting = false
     @State private var selection: Set<UUID> = []
-    @State private var showMerge = false
     @State private var searchText = ""
     @State private var refreshing: Set<UUID> = []
 
@@ -122,7 +121,7 @@ public struct ProfileListView: View {
                 }
                 ToolbarItem(placement: .proxyCatTrailing) {
                     Button {
-                        showMerge = true
+                        presentedSheet = .merging
                     } label: {
                         Label("Merge", systemImage: "arrow.triangle.merge")
                     }
@@ -164,16 +163,6 @@ public struct ProfileListView: View {
                 }
             }
         }
-        .sheet(isPresented: $showMerge) {
-            NavigationStack {
-                ProfileMergeView(profiles: selectedProfiles) {
-                    exitSelection()
-                }
-            }
-            #if os(macOS)
-            .frame(minWidth: 640, idealWidth: 720, minHeight: 460, idealHeight: 530)
-            #endif
-        }
         .fileImporter(
             isPresented: $showImporter,
             allowedContentTypes: [
@@ -183,20 +172,7 @@ public struct ProfileListView: View {
             ],
             allowsMultipleSelection: false
         ) { result in
-            switch result {
-            case let .success(urls):
-                guard let url = urls.first else { return }
-                Task {
-                    do {
-                        _ = try await profileStore.importYAML(from: url)
-                        HapticFeedback.success.play()
-                    } catch {
-                        actionError = error.localizedDescription
-                    }
-                }
-            case let .failure(error):
-                actionError = error.localizedDescription
-            }
+            Task { await importFile(result) }
         }
         .sheet(item: $presentedSheet) { sheet in
             NavigationStack {
@@ -211,6 +187,8 @@ public struct ProfileListView: View {
                     MitmProfileConfigView(profile: profile)
                 case .downloading:
                     ProfileDownloadView()
+                case .merging:
+                    ProfileMergeView(profiles: selectedProfiles, onFinish: exitSelection)
                 }
             }
             #if os(macOS)
@@ -373,12 +351,18 @@ public struct ProfileListView: View {
         try await profileStore.refreshRemote(profile)
     }
 
-    private func share(_ profile: Profile) {
+    private func importFile(_ result: Result<[URL], Error>) async {
         do {
-            shareItem = try ProfileShareItem(profile)
+            guard let url = try result.get().first else { return }
+            try await profileStore.importYAML(from: url)
+            HapticFeedback.success.play()
         } catch {
             actionError = error.localizedDescription
         }
+    }
+
+    private func share(_ profile: Profile) {
+        run { shareItem = try ProfileShareItem(profile) }
     }
 
     /// Re-downloads every profile that has a `remoteURL`. Errors from
@@ -386,10 +370,8 @@ public struct ProfileListView: View {
     /// abort the rest — the user sees the first failure in the alert
     /// and can swipe-refresh again to retry.
     private func refreshAllRemote() async {
-        let remotes = profileStore.profiles.filter { $0.remoteURL != nil }
-        guard !remotes.isEmpty else { return }
         var firstError: String?
-        for profile in remotes {
+        for profile in profileStore.profiles where profile.remoteURL != nil {
             do {
                 try await refreshRemote(profile)
             } catch {
@@ -560,6 +542,7 @@ public struct ProfileListView: View {
     private enum EditorSheet: Identifiable {
         case creating
         case downloading
+        case merging
         case editing(Profile)
         case nodes(Profile)
         case mitm(Profile)
@@ -568,6 +551,7 @@ public struct ProfileListView: View {
             switch self {
             case .creating: return "creating"
             case .downloading: return "downloading"
+            case .merging: return "merging"
             case let .editing(profile): return "editing-\(profile.id.uuidString)"
             case let .nodes(profile): return "nodes-\(profile.id.uuidString)"
             case let .mitm(profile): return "mitm-\(profile.id.uuidString)"

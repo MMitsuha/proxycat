@@ -105,6 +105,8 @@ type commandClientSession struct {
 	stopping     atomic.Bool
 }
 
+var errCommandDisconnected = errors.New("command IPC is not connected")
+
 const commandReloadTimeout = 30 * time.Second
 
 var commandConnectBackoff = backoff.Config{
@@ -335,10 +337,11 @@ func (c *CommandClient) Reload() error {
 		if status.Code(err) == codes.ResourceExhausted && len(trailer.Get(reloadMemoryTrailer)) > 0 {
 			return errReloadMemory
 		}
-		if status.Code(err) == codes.FailedPrecondition && grpcMessage(err) == errRoutesNeedReconnect.Error() {
+		message := commandError(err)
+		if status.Code(err) == codes.FailedPrecondition && message.Error() == errRoutesNeedReconnect.Error() {
 			return errRoutesNeedReconnect
 		}
-		return fmt.Errorf("%s", grpcMessage(err))
+		return message
 	}
 	return nil
 }
@@ -347,14 +350,12 @@ func (c *CommandClient) Reload() error {
 func (c *CommandClient) RefreshLogLevel() error {
 	cli := c.grpcClient()
 	if cli == nil {
-		return errors.New("command IPC is not connected")
+		return errCommandDisconnected
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if _, err := cli.RefreshLogLevel(ctx, &pb.RefreshLogLevelRequest{}); err != nil {
-		return errors.New(grpcMessage(err))
-	}
-	return nil
+	_, err := cli.RefreshLogLevel(ctx, &pb.RefreshLogLevelRequest{})
+	return commandError(err)
 }
 
 // IsReloadMemoryError identifies a reload refused by the running core.
@@ -378,7 +379,7 @@ func (c *CommandClient) ControllerRequest(
 ) (*ControllerResponse, error) {
 	cli := c.grpcClient()
 	if cli == nil {
-		return nil, errors.New("command IPC is not connected")
+		return nil, errCommandDisconnected
 	}
 	if timeoutMs <= 0 {
 		timeoutMs = 5000
@@ -392,7 +393,7 @@ func (c *CommandClient) ControllerRequest(
 		Body:        body,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("%s", grpcMessage(err))
+		return nil, commandError(err)
 	}
 	return &ControllerResponse{
 		Status: int(resp.GetStatus()),
@@ -413,14 +414,14 @@ func commandSocketTarget(socketPath string) string {
 	return "unix://" + socketPath
 }
 
-// grpcMessage strips the verbose "rpc error: code = X desc =" prefix gRPC adds
+// commandError strips the verbose "rpc error: code = X desc =" prefix gRPC adds
 // to status.Error so the host UI can show the original Go error text.
-func grpcMessage(err error) string {
+func commandError(err error) error {
 	if err == nil {
-		return ""
+		return nil
 	}
 	if s, ok := status.FromError(err); ok {
-		return s.Message()
+		return errors.New(s.Message())
 	}
-	return err.Error()
+	return errors.New(err.Error())
 }

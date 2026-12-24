@@ -3,7 +3,6 @@ import NetworkExtension
 import SwiftUI
 
 public struct DashboardView: View {
-    @Environment(ExtensionEnvironment.self) private var environment
     @Environment(ExtensionProfile.self) private var profile
     @Environment(CommandClient.self) private var commandClient
     @Environment(ProfileStore.self) private var profileStore
@@ -24,7 +23,7 @@ public struct DashboardView: View {
                 if showWebsiteLatency {
                     DashboardLatencyView(
                         isConnected: profile.isConnected,
-                        isNetworkTransitioning: isInTransition
+                        isNetworkTransitioning: isConnectionBusy
                     )
                 }
             }
@@ -56,7 +55,7 @@ public struct DashboardView: View {
 
             Button(action: toggle) {
                 HStack(spacing: 6) {
-                    if isInTransition {
+                    if isConnectionBusy {
                         ProgressView()
                             .controlSize(.small)
                             .tint(.white)
@@ -72,7 +71,7 @@ public struct DashboardView: View {
             .buttonStyle(.borderedProminent)
             .controlSize(.regular)
             .tint(profile.isConnected ? .red : .accentColor)
-            .disabled(!AppConfiguration.supportsVPN || isInTransition
+            .disabled(!AppConfiguration.supportsVPN || isConnectionBusy
                 || (!profile.isConnected && profileStore.active == nil))
             .accessibilityLabel(Text(toggleButtonLabel))
             .accessibilityIdentifier("dashboard.connect")
@@ -83,8 +82,8 @@ public struct DashboardView: View {
                     .foregroundStyle(.secondary)
             }
 
-            webUIRow
-            proxiesRow
+            webUIRow.accessibilityIdentifier("dashboard.webUI")
+            proxiesRow.accessibilityIdentifier("dashboard.proxies")
         }
         .proxyCatCard()
         .accessibilityElement(children: .contain)
@@ -93,74 +92,47 @@ public struct DashboardView: View {
 
     @ViewBuilder
     private var webUIRow: some View {
-        let isAvailable = profile.isConnected && !settings.disableExternalController
-        if isAvailable, let url = AppConfiguration.webUIURL {
-            Link(destination: url) {
-                ProxyCatActionRow(
-                    title: "Open Web UI",
-                    systemImage: "safari",
-                    trailingImage: "arrow.up.right"
-                )
-            }
-            .accessibilityIdentifier("dashboard.webUI")
+        let url = profile.isConnected && !settings.disableExternalController ? AppConfiguration.webUIURL : nil
+        let row = ProxyCatActionRow(
+            title: "Open Web UI", systemImage: "safari", trailingImage: "arrow.up.right", isEnabled: url != nil
+        )
+        if let url {
+            Link(destination: url) { row }
         } else {
-            ProxyCatActionRow(
-                title: "Open Web UI",
-                systemImage: "safari",
-                trailingImage: "arrow.up.right",
-                isEnabled: false
-            )
-            .accessibilityIdentifier("dashboard.webUI")
+            row
         }
     }
 
     @ViewBuilder
     private var proxiesRow: some View {
+        let row = ProxyCatActionRow(
+            title: "Proxies", systemImage: "globe.asia.australia", isEnabled: profile.isConnected
+        )
         if profile.isConnected {
             NavigationLink {
                 ProxiesView(transport: commandClient)
             } label: {
-                ProxyCatActionRow(
-                    title: "Proxies",
-                    systemImage: "globe.asia.australia"
-                )
+                row
             }
             #if os(macOS)
             .buttonStyle(.plain)
             #endif
-            .accessibilityIdentifier("dashboard.proxies")
         } else {
-            ProxyCatActionRow(
-                title: "Proxies",
-                systemImage: "globe.asia.australia",
-                isEnabled: false
-            )
-            .accessibilityIdentifier("dashboard.proxies")
+            row
         }
     }
 
-    @ViewBuilder
     private var profilePill: some View {
-        if let active = profileStore.active {
-            ProxyCatBadge(
-                text: active.name,
-                tint: .accentColor,
-                systemImage: "doc.text",
-                font: .caption.weight(.medium),
-                horizontalPadding: 10,
-                verticalPadding: 5
-            )
-            .lineLimit(1)
-        } else {
-            ProxyCatBadge(
-                text: String(localized: "No profile", bundle: .main),
-                tint: .gray,
-                systemImage: "doc.text",
-                font: .caption.weight(.medium),
-                horizontalPadding: 10,
-                verticalPadding: 5
-            )
-        }
+        let active = profileStore.active
+        return ProxyCatBadge(
+            text: active?.name ?? String(localized: "No profile", bundle: .main),
+            tint: active == nil ? .gray : .accentColor,
+            systemImage: "doc.text",
+            font: .caption.weight(.medium),
+            horizontalPadding: 10,
+            verticalPadding: 5
+        )
+        .lineLimit(active == nil ? nil : 1)
     }
 
     private var statusColor: Color {
@@ -173,18 +145,17 @@ public struct DashboardView: View {
         }
     }
 
-    private var isInTransition: Bool {
+    private var tunnelIsTransitioning: Bool {
         switch profile.status {
-        case .connecting, .disconnecting, .reasserting: return true
-        default: return isStarting
+        case .connecting, .disconnecting, .reasserting: true
+        default: false
         }
     }
 
+    private var isConnectionBusy: Bool { isStarting || tunnelIsTransitioning }
+
     private var toggleButtonLabel: String {
-        switch profile.status {
-        case .connecting, .disconnecting, .reasserting: return profile.statusDescription
-        default: break
-        }
+        if tunnelIsTransitioning { return profile.statusDescription }
         if isStarting { return String(localized: "Connecting") }
         return profile.isConnected ? String(localized: "Disconnect") : String(localized: "Connect")
     }
@@ -229,7 +200,7 @@ public struct DashboardView: View {
         HStack(spacing: 12) {
             MemoryBar(memory: commandClient.memory, live: profile.isConnected)
             Divider().frame(height: 36)
-            connectionsCell
+            connectionsCell.accessibilityIdentifier("dashboard.connections")
         }
         .proxyCatCard()
         .accessibilityIdentifier("dashboard.memory")
@@ -237,18 +208,16 @@ public struct DashboardView: View {
 
     @ViewBuilder
     private var connectionsCell: some View {
-        let isInteractive = profile.isConnected
-        if isInteractive {
+        let label = connectionsLabel(isInteractive: profile.isConnected)
+        if profile.isConnected {
             NavigationLink {
                 ConnectionsView(transport: commandClient)
             } label: {
-                connectionsLabel(isInteractive: true)
+                label
             }
             .buttonStyle(.plain)
-            .accessibilityIdentifier("dashboard.connections")
         } else {
-            connectionsLabel(isInteractive: false)
-                .accessibilityIdentifier("dashboard.connections")
+            label
         }
     }
 
@@ -275,7 +244,7 @@ public struct DashboardView: View {
     // MARK: - Actions
 
     private func toggle() {
-        if isInTransition { return }
+        if isConnectionBusy { return }
         if profile.isConnected {
             HapticFeedback.impact.play()
             profile.stop()

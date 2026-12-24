@@ -223,10 +223,10 @@ func checkMitmScopeProviders(roots []*yaml.Node, scopes []mitmScope, allDomains 
 			}
 			names, _, _ = strings.Cut(names, ":")
 			for name := range strings.SplitSeq(names, ",") {
-				source, _ := mappingValue(sectionValue(roots[i], "rule-providers"), name)
+				source := mappingValue(sectionValue(roots[i], "rule-providers"), name)
 				for _, earlier := range roots[:i] {
-					previous, exists := mappingValue(sectionValue(earlier, "rule-providers"), name)
-					if !exists {
+					previous := mappingValue(sectionValue(earlier, "rule-providers"), name)
+					if previous == nil {
 						continue
 					}
 					// Named merging keeps the first definition across profiles.
@@ -274,8 +274,8 @@ func (m *profileMerger) applyMitmScope(scope mitmScope) error {
 		if err := replacement.Encode(field.value); err != nil {
 			return fmt.Errorf("could not encode mitm.%s: %w", field.key, err)
 		}
-		current, exists := mappingValue(block, field.key)
-		if !exists {
+		current := mappingValue(block, field.key)
+		if current == nil {
 			block.Content = append(block.Content, proxyString(field.key), &replacement)
 			continue
 		}

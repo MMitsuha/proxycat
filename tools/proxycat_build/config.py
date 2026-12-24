@@ -49,6 +49,11 @@ TOOL_ENV = {
 }
 
 
+def absolute_path(value: str | Path) -> Path:
+    """Expand the user directory without following symlinks."""
+    return Path(value).expanduser().absolute()
+
+
 class BuildError(RuntimeError):
     """A user-actionable build failure."""
 

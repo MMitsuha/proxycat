@@ -10,7 +10,7 @@ from xml.parsers.expat import ExpatError
 from zipfile import BadZipFile, ZipFile
 
 from . import distribution, mihomo, versions, xcode
-from .config import BUILD_DIR, GEO_DIR, GEO_FILES, UI_DIR, BuildError
+from .config import BUILD_DIR, GEO_DIR, GEO_FILES, UI_DIR, BuildError, absolute_path
 from .distribution import BUNDLE_ID
 from .process import require, run
 
@@ -84,7 +84,7 @@ def _dmg(path: Path, work: Path, version: str, build: str) -> None:
 
 
 def build(version: str, *, output: Path | None = None) -> list[Path]:
-    destination = (output or BUILD_DIR / "github" / version).expanduser().absolute()
+    destination = absolute_path(output or BUILD_DIR / "github" / version)
     if destination.exists() or destination.is_symlink():
         raise BuildError(f"choose a new --output directory. Already exists: {destination}")
     _check_inputs()

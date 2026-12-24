@@ -357,6 +357,11 @@ private func makeDirectory() throws -> URL {
 @MainActor
 @Suite struct WebConfigRouterTests {
     private let router = WebConfigRouter()
+    private let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+
+    private func makeStore() -> ProfileStore {
+        ProfileStore(root: root, runtime: RuntimeSettings(path: root.appendingPathComponent("runtime").path))
+    }
 
     private func revision(of response: WebConfigHTTPResponse) throws -> String {
         struct Detail: Decodable { let revision: String }
@@ -409,10 +414,29 @@ private func makeDirectory() throws -> URL {
         #expect(WebConfigRouter.status(for: ProfileError.contentChanged) == 409)
     }
 
-    @Test func webEditsRequireTheRevisionOfBothYAMLAndName() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    @Test func profileRoutesDistinguishInvalidPathsAndUnsupportedMethods() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
-        let store = ProfileStore(root: root, runtime: RuntimeSettings(path: root.appendingPathComponent("runtime").path))
+        let store = makeStore()
+        let router = WebConfigRouter(store: store)
+        let profile = try await store.importYAML(.init(content: "mixed-port: 7890\n"), name: "A")
+        let path = "/api/profiles/\(profile.id)"
+        for (method, route, expected) in [
+            ("GET", "/api/profiles/", 400), ("GET", "/api/profiles/unknown", 404),
+            ("POST", path, 405), ("GET", path + "/activate", 405),
+            ("GET", path + "/", 404), ("POST", path + "/activate/other", 404),
+            ("PUT", path, 400), ("POST", "/api/profiles", 400)
+        ] {
+            let request = WebConfigHTTPRequest(method: method, path: route, query: ["token": "test"],
+                                               headers: [:], body: Data())
+            let response = await router.respond(to: request, token: "test")
+            #expect(response.status == expected, "\(method) \(route)")
+        }
+        #expect(store.profiles == [profile])
+    }
+
+    @Test func webEditsRequireTheRevisionOfBothYAMLAndName() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = makeStore()
         let router = WebConfigRouter(store: store)
         let yaml = "mixed-port: 7890\r\n"
         let profile = try await store.importYAML(.init(content: yaml), name: "A")
@@ -442,9 +466,8 @@ private func makeDirectory() throws -> URL {
     }
 
     @Test func deletingFromAnOldBrowserTabPreservesTheNewerRevision() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let store = ProfileStore(root: root, runtime: RuntimeSettings(path: root.appendingPathComponent("runtime").path))
+        let store = makeStore()
         let original = ValidatedProfileYAML(content: "mixed-port: 7890\n")
         let profile = try await store.importYAML(original, name: "Initial")
         let router = WebConfigRouter(store: store)
@@ -472,9 +495,8 @@ private func makeDirectory() throws -> URL {
     }
 
     @Test func activationReportsReloadFailureAndCanRetryTheSelectedProfile() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let store = ProfileStore(root: root, runtime: RuntimeSettings(path: root.appendingPathComponent("runtime").path))
+        let store = makeStore()
         let yaml = ValidatedProfileYAML(content: "mixed-port: 7890\n")
         _ = try await store.importYAML(yaml, name: "A")
         let second = try await store.importYAML(yaml, name: "B")

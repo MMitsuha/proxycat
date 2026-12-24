@@ -288,6 +288,17 @@ public final class ProfileStore {
         return profile
     }
 
+    /// Read in selection order so the first profile owns conflicting definitions.
+    @discardableResult
+    public func importMerged(_ profiles: [Profile], name: String) async throws -> Profile {
+        let urls = profiles.map { directory.appendingPathComponent($0.fileName) }
+        let merged = try await Task.detached(priority: .userInitiated) {
+            let sources = try urls.map { try String(contentsOf: $0, encoding: .utf8) }
+            return try ProfileMerge.merge(sources: sources)
+        }.value
+        return try await importYAML(merged, name: name)
+    }
+
     /// Downloads, validates, and imports a remote profile in one pipeline.
     /// The validated token is passed directly into `importYAML` so the same
     /// fetched YAML is never parsed twice before being written.
@@ -312,9 +323,7 @@ public final class ProfileStore {
         let generation = restoreGeneration
         let didStart = url.startAccessingSecurityScopedResource()
         defer { if didStart { url.stopAccessingSecurityScopedResource() } }
-        let content = try await Task.detached(priority: .userInitiated) {
-            try String(contentsOf: url, encoding: .utf8)
-        }.value
+        let content = try await Self.readYAML(at: url)
         guard generation == restoreGeneration else { throw CancellationError() }
         let name = url.deletingPathExtension().lastPathComponent
         return try await importYAML(content, name: name)

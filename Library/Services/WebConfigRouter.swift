@@ -29,86 +29,60 @@ final class WebConfigRouter {
             return .jsonError("Unauthorized", status: 401)
         }
 
-        if request.path == "/api/default-profile" {
-            guard request.method == "GET" else {
-                return .empty(status: 405)
-            }
+        do {
+            return try await apiResponse(for: request)
+        } catch {
+            return .jsonError(error.localizedDescription, status: Self.status(for: error))
+        }
+    }
+
+    private func apiResponse(for request: WebConfigHTTPRequest) async throws -> WebConfigHTTPResponse {
+        switch request.path {
+        case "/api/default-profile":
+            guard request.method == "GET" else { return .empty(status: 405) }
             return .json(DefaultProfileResponse(yaml: BundledAssets.defaultProfileYAML ?? ""))
-        }
-
-        if request.path == "/api/profiles" {
+        case "/api/profiles":
             switch request.method {
-            case "GET":
-                return .json(profileSummaries())
-            case "POST":
-                return await createProfile(request)
-            default:
-                return .empty(status: 405)
+            case "GET": return .json(store.profiles.map { profileSummary($0) })
+            case "POST": return try await createProfile(request)
+            default: return .empty(status: 405)
             }
+        default:
+            break
         }
 
-        if request.path.hasPrefix("/api/profiles/") {
-            let rest = request.path.dropFirst("/api/profiles/".count)
-            let parts = rest.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
-            guard let id = parts.first, !id.isEmpty else {
-                return .jsonError("Missing profile id", status: 400)
-            }
-            guard let profile = profile(withID: id) else {
-                return .jsonError("Profile not found", status: 404)
-            }
-
-            if parts.count == 1 {
-                switch request.method {
-                case "GET":
-                    do {
-                        let yaml = try await store.readCurrentYAML(of: profile)
-                        return .json(ProfileDetail(id: profile.id.uuidString, name: profile.name, yaml: yaml,
-                                                   revision: revision(name: profile.name, yaml: yaml)))
-                    } catch {
-                        return .jsonError(error.localizedDescription, status: Self.status(for: error))
-                    }
-                case "PUT":
-                    return await updateProfile(profile, request: request)
-                case "DELETE":
-                    do {
-                        let yaml = try await store.readCurrentYAML(of: profile)
-                        let tag = revision(name: profile.name, yaml: yaml)
-                        guard request.headers["if-match"] == "\"\(tag)\"",
-                              store.profiles.contains(profile) else { throw ProfileError.contentChanged }
-                        try store.delete(profile)
-                        return .empty(status: 204)
-                    } catch {
-                        return .jsonError(error.localizedDescription, status: Self.status(for: error))
-                    }
-                default:
-                    return .empty(status: 405)
-                }
-            }
-
-            if parts.count == 2, parts[1] == "activate" {
-                guard request.method == "POST" else {
-                    return .empty(status: 405)
-                }
-                do {
-                    let result: SettingsChangeCoordinator.ApplicationResult
-                    if let settings {
-                        try store.select(profile)
-                        result = await settings.applySelection()
-                    } else {
-                        try store.setActive(profile)
-                        result = .selected
-                    }
-                    guard store.active == profile else { throw ProfileError.contentChanged }
-                    var summary = profileSummary(profile)
-                    summary.application = result
-                    return .json(summary)
-                } catch {
-                    return .jsonError(error.localizedDescription, status: Self.status(for: error))
-                }
-            }
+        let prefix = "/api/profiles/"
+        guard request.path.hasPrefix(prefix) else { return .jsonError("Not found", status: 404) }
+        let parts = request.path.dropFirst(prefix.count).split(separator: "/", omittingEmptySubsequences: false)
+        guard let id = parts.first, !id.isEmpty else {
+            return .jsonError("Missing profile id", status: 400)
         }
+        guard let profile = profile(withID: String(id)) else {
+            return .jsonError("Profile not found", status: 404)
+        }
+        if parts.count == 2, parts[1] == "activate" {
+            guard request.method == "POST" else { return .empty(status: 405) }
+            return try await activate(profile)
+        }
+        guard parts.count == 1 else { return .jsonError("Not found", status: 404) }
 
-        return .jsonError("Not found", status: 404)
+        switch request.method {
+        case "GET":
+            let yaml = try await store.readCurrentYAML(of: profile)
+            return .json(ProfileDetail(id: profile.id.uuidString, name: profile.name, yaml: yaml,
+                                       revision: revision(name: profile.name, yaml: yaml)))
+        case "PUT":
+            return try await updateProfile(profile, request: request)
+        case "DELETE":
+            let yaml = try await store.readCurrentYAML(of: profile)
+            let tag = revision(name: profile.name, yaml: yaml)
+            guard request.headers["if-match"] == "\"\(tag)\"",
+                  store.profiles.contains(profile) else { throw ProfileError.contentChanged }
+            try store.delete(profile)
+            return .empty(status: 204)
+        default:
+            return .empty(status: 405)
+        }
     }
 
     // MARK: - Static assets
@@ -148,7 +122,22 @@ final class WebConfigRouter {
 
     // MARK: - API handlers
 
-    private func createProfile(_ request: WebConfigHTTPRequest) async -> WebConfigHTTPResponse {
+    private func activate(_ profile: Profile) async throws -> WebConfigHTTPResponse {
+        let result: SettingsChangeCoordinator.ApplicationResult
+        if let settings {
+            try store.select(profile)
+            result = await settings.applySelection()
+        } else {
+            try store.setActive(profile)
+            result = .selected
+        }
+        guard store.active == profile else { throw ProfileError.contentChanged }
+        var summary = profileSummary(profile)
+        summary.application = result
+        return .json(summary)
+    }
+
+    private func createProfile(_ request: WebConfigHTTPRequest) async throws -> WebConfigHTTPResponse {
         guard let body = try? JSONDecoder().decode(ProfileCreateRequest.self, from: request.body) else {
             return .jsonError("Invalid JSON body", status: 400)
         }
@@ -156,34 +145,26 @@ final class WebConfigRouter {
         guard !name.isEmpty else {
             return .jsonError("Profile name cannot be empty", status: 400)
         }
-        do {
-            let profile = try await store.importYAML(body.yaml, name: name)
-            return .json(profileSummary(profile, yaml: body.yaml), status: 201)
-        } catch {
-            return .jsonError(error.localizedDescription, status: Self.status(for: error))
-        }
+        let profile = try await store.importYAML(body.yaml, name: name)
+        return .json(profileSummary(profile, yaml: body.yaml), status: 201)
     }
 
     private func updateProfile(
         _ profile: Profile,
         request: WebConfigHTTPRequest
-    ) async -> WebConfigHTTPResponse {
+    ) async throws -> WebConfigHTTPResponse {
         guard let body = try? JSONDecoder().decode(ProfileUpdateRequest.self, from: request.body) else {
             return .jsonError("Invalid JSON body", status: 400)
         }
-        do {
-            let existing = try await store.readCurrentYAML(of: profile)
-            guard body.revision == revision(name: profile.name, yaml: existing) else {
-                throw ProfileError.contentChanged
-            }
-            try await store.updateContent(of: profile, yaml: body.yaml, name: body.name, expectedYAML: existing)
-            guard let updated = store.profiles.first(where: { $0.id == profile.id }) else {
-                throw ProfileError.profileDeleted
-            }
-            return .json(profileSummary(updated, yaml: body.yaml))
-        } catch {
-            return .jsonError(error.localizedDescription, status: Self.status(for: error))
+        let existing = try await store.readCurrentYAML(of: profile)
+        guard body.revision == revision(name: profile.name, yaml: existing) else {
+            throw ProfileError.contentChanged
         }
+        try await store.updateContent(of: profile, yaml: body.yaml, name: body.name, expectedYAML: existing)
+        guard let updated = store.profiles.first(where: { $0.id == profile.id }) else {
+            throw ProfileError.profileDeleted
+        }
+        return .json(profileSummary(updated, yaml: body.yaml))
     }
 
     /// Invalid YAML and other caller mistakes are 400s; storage failures
@@ -204,10 +185,6 @@ final class WebConfigRouter {
             }
         }
         return 500
-    }
-
-    private func profileSummaries() -> [ProfileSummary] {
-        store.profiles.map { profileSummary($0) }
     }
 
     private func profileSummary(_ profile: Profile, yaml: String? = nil) -> ProfileSummary {

@@ -11,7 +11,7 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from .config import BuildError
+from .config import BuildError, absolute_path
 from .process import run
 
 _ORIGIN = "https://api.appstoreconnect.apple.com"
@@ -28,7 +28,7 @@ def team_token(now: int) -> str:
     )
     if not (key and issuer and filename):
         raise BuildError("set ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_PATH for a team API key", exit_code=2)
-    path = Path(filename).expanduser().absolute()
+    path = absolute_path(filename)
     if not path.is_file():
         raise BuildError("ASC_KEY_PATH must point to a readable .p8 file", exit_code=2)
 

@@ -60,9 +60,13 @@
     activateBtn.disabled = busy || !current || dirty;
   }
 
+  function profileSummary(id) {
+    return profiles.find((profile) => profile.id === id);
+  }
+
   function setBusy(value) {
     busy = value;
-    const isActive = profiles.some((profile) => profile.id === current?.id && profile.isActive);
+    const isActive = profileSummary(current?.id)?.isActive;
     nameInput.readOnly = yamlInput.readOnly = tokenInput.readOnly = busy;
     newBtn.disabled = refreshBtn.disabled = $("tokenBtn").disabled = busy;
     activateBtn.textContent = isActive ? "Reapply" : "Activate";
@@ -129,6 +133,13 @@
     run(() => openProfile(id));
   }
 
+  function span(className, text = "") {
+    const element = document.createElement("span");
+    element.className = className;
+    element.textContent = text;
+    return element;
+  }
+
   function renderProfiles() {
     const focusedId = profileList.contains(document.activeElement)
       ? document.activeElement.dataset.profileId
@@ -145,21 +156,14 @@
       if (profile.id === focusedId) focusedRow = row;
       row.addEventListener("click", selectProfile);
 
-      const icon = document.createElement("span");
-      icon.className = "icon-file";
+      const icon = span("icon-file");
       icon.setAttribute("aria-hidden", "true");
-
-      const label = document.createElement("span");
-      label.className = "profile-label";
-      const name = document.createElement("span");
-      name.className = "profile-name";
-      name.textContent = profile.name;
-      const meta = document.createElement("span");
-      meta.className = "profile-meta";
+      const label = span("profile-label");
       const source = profile.hasRemote ? "Remote" : "Local";
-      meta.textContent = profile.isActive ? "Selected · " + source : source;
-
-      label.append(name, meta);
+      label.append(
+        span("profile-name", profile.name),
+        span("profile-meta", profile.isActive ? "Selected · " + source : source),
+      );
       row.append(icon, label);
       item.append(row);
       return item;
@@ -202,7 +206,7 @@
 
   function setDocument(profile, draft = null) {
     const detail = profile || draft;
-    const isRemote = profiles.some((summary) => summary.id === profile?.id && summary.hasRemote);
+    const isRemote = profileSummary(profile?.id)?.hasRemote;
     $("remoteUpdateWarning").hidden = !isRemote;
     yamlInput.setAttribute("aria-describedby", isRemote ? "remoteUpdateWarning hint" : "hint");
     editor.hidden = !detail;
@@ -236,16 +240,21 @@
   }
 
   async function openProfile(id) {
-    const detail = await api(profilePath(id));
-    setDocument(detail);
+    setDocument(await api(profilePath(id)));
   }
 
   async function openPreferredProfile() {
-    const wanted = profiles.find((profile) => profile.id === current?.id)
+    const wanted = profileSummary(current?.id)
       || profiles.find((profile) => profile.isActive)
       || profiles[0];
     if (wanted) await openProfile(wanted.id);
     else showEmpty();
+  }
+
+  async function refreshProfiles() {
+    profiles = await api("/api/profiles");
+    renderProfiles();
+    await openPreferredProfile();
   }
 
   async function connect(value) {
@@ -274,12 +283,7 @@
   });
 
   refreshBtn.addEventListener("click", () => {
-    if (!canDiscard()) return;
-    run(async () => {
-      profiles = await api("/api/profiles");
-      renderProfiles();
-      await openPreferredProfile();
-    });
+    if (canDiscard()) run(refreshProfiles);
   });
 
   editor.addEventListener("submit", (event) => {
@@ -331,9 +335,7 @@
       });
       profiles = profiles.filter((profile) => profile.id !== id);
       showEmpty();
-      profiles = await api("/api/profiles");
-      renderProfiles();
-      await openPreferredProfile();
+      await refreshProfiles();
       showFeedback("Profile deleted.");
     });
   });

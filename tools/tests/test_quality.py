@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import io
 import json
 import subprocess
@@ -12,8 +11,9 @@ from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import call, patch
 
-from tools.proxycat_build import cli, quality
+from tools.proxycat_build import quality
 from tools.proxycat_build.config import BuildError
+from tools.tests.support import command_runner
 
 
 class QualityTests(unittest.TestCase):
@@ -49,19 +49,13 @@ class QualityTests(unittest.TestCase):
         self._write("libmihomo/go.sum", "fixture")
         self._write("VERSION", "1.2.3")
         self._write("CHANGELOG.md", "# Changes\n\n## [未发布]\n")
-        self.parser = argparse.ArgumentParser(prog="build.py")
-        quality.register(cli._commands(self.parser), cli._commands)
+        self._invoke = command_runner(quality.register)
 
     def _write(self, name: str, content: str = "") -> Path:
         path = self.root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
         return path
-
-    def _invoke(self, *args: str):
-        values = vars(self.parser.parse_args(args))
-        handler = values.pop("handler")
-        return handler(**{k: v for k, v in values.items() if k != "command" and not k.startswith("_")})
 
     def _tool(self, argv, **kwargs):
         stdout = ""

@@ -21,8 +21,6 @@ import Observation
 public final class DailyUsageStore {
     public static let shared = DailyUsageStore()
 
-    @ObservationIgnored private static let logger = ProxyCatLogger(subsystem: "io.proxycat.Library", category: "DailyUsageStore")
-
     /// Most-recent-last. Caps at `DailyUsage.maxRetainedDays` (30).
     public private(set) var entries: [DailyUsageEntry]
 

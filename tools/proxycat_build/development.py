@@ -11,7 +11,7 @@ from pathlib import Path
 from xml.parsers.expat import ExpatError
 
 from . import workflows, xcode
-from .config import BUILD_DIR, DEFAULT_CONFIGURATION, DEFAULT_SCHEME, BuildError
+from .config import BUILD_DIR, DEFAULT_CONFIGURATION, DEFAULT_SCHEME, BuildError, absolute_path
 from .output import display
 from .process import run
 
@@ -228,10 +228,6 @@ def screenshots(
     return {"result_bundle": str(bundle), "images": [str(path) for path in files]}
 
 
-def _path(value: str) -> Path:
-    return Path(value).expanduser().absolute()
-
-
 def register(add, commands) -> None:
     group = commands(add("run", "Build and launch ProxyCat"), "platform")
     sim = group("sim", "Build, install and launch on an iOS Simulator", run_ios, platform="sim")
@@ -243,7 +239,7 @@ def register(add, commands) -> None:
     signing = mac.add_mutually_exclusive_group()
     signing.add_argument("--team", help="Apple team ID for VPN-enabled signing")
     signing.add_argument("--adhoc", action="store_true", help="build the isolated preview")
-    mac.add_argument("--app", type=_path, help="open an existing ProxyCat.app without building")
+    mac.add_argument("--app", type=absolute_path, help="open an existing ProxyCat.app without building")
     mac.add_argument("--install", action="store_true", help="install in /Applications before opening")
     listing = add("devices", "List iOS simulators and paired devices", devices)
     listing.add_argument("platform", nargs="?", choices=("all", "sim", "device"), default="all")
@@ -256,8 +252,8 @@ def register(add, commands) -> None:
     shots = add("screenshots", "Run iOS UI tests and export their screenshot attachments", screenshots)
     shots.add_argument("--only", action="append", metavar="SUITE[/TEST]",
                        help="repeat to select tests (default: node options and MITM settings)")
-    shots.add_argument("--output", type=_path, help="parent of a new run directory (default: build/screenshots)")
+    shots.add_argument("--output", type=absolute_path, help="parent of a new run directory (default: build/screenshots)")
     for parser in (sim, device, mac, shots):
-        parser.add_argument("--derived-data", type=_path, help="Xcode DerivedData directory")
+        parser.add_argument("--derived-data", type=absolute_path, help="Xcode DerivedData directory")
     for parser in (sim, device, log, shots):
         parser.add_argument("--device", help="iOS device name or UDID (default: $SIMULATOR_UDID or $DEVICE_UDID)")

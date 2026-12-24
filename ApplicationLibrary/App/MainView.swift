@@ -5,11 +5,11 @@ import UIKit
 #endif
 
 public struct MainView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @State private var environment: ExtensionEnvironment
     @State private var selection: Tab = .dashboard
     @State private var importError: String?
     @State private var isBootstrapped = false
-    @Environment(\.scenePhase) private var scenePhase
 
     public init(environment: ExtensionEnvironment = ExtensionEnvironment()) {
         _environment = State(initialValue: environment)
@@ -26,20 +26,7 @@ public struct MainView: View {
                 guard let pendingTap, inbox.take(pendingTap) else { return }
                 try? await environment.commandClient.handleNotificationTap(pendingTap)
             }
-            .task {
-                environment.commandClient.setAppActive(scenePhase == .active)
-                #if os(macOS)
-                environment.webConfig.setAppActive(true)
-                #else
-                environment.webConfig.setAppActive(scenePhase == .active)
-                #endif
-                await environment.bootstrap()
-                ICloudBackupStore.shared.startAutoSync()
-                #if os(iOS)
-                UIApplication.shared.isIdleTimerDisabled = environment.webConfig.state.isRunning
-                #endif
-                isBootstrapped = true
-            }
+            .task { await bootstrap() }
             .task(id: shouldAutomaticallyUpdateProfiles) {
                 guard shouldAutomaticallyUpdateProfiles else { return }
                 await ProfileStore.shared.runAutomaticUpdates()
@@ -57,10 +44,7 @@ public struct MainView: View {
                 Task { await handleIncomingFile(url) }
             }
             .onChange(of: scenePhase) { _, phase in
-                environment.commandClient.setAppActive(phase == .active)
-                #if os(iOS)
-                environment.webConfig.setAppActive(phase == .active)
-                #endif
+                updateActivity(phase)
                 if phase == .active {
                     ICloudBackupStore.shared.startAutoSync()
                 } else {
@@ -82,55 +66,60 @@ public struct MainView: View {
                 get: { selection },
                 set: { if let tab = $0 { selection = tab } }
             )) {
-                tabLabel(.dashboard).tag(Tab.dashboard)
-                tabLabel(.profiles).tag(Tab.profiles)
-                tabLabel(.logs).tag(Tab.logs)
-                tabLabel(.statistics).tag(Tab.statistics)
+                ForEach(Tab.allCases, id: \.self) { tab in
+                    tabLabel(tab).tag(tab)
+                }
             }
             .listStyle(.sidebar)
             .navigationSplitViewColumnWidth(min: 160, ideal: 185, max: 230)
         } detail: {
-            NavigationStack {
-                switch selection {
-                case .dashboard: DashboardView()
-                case .profiles: ProfileListView()
-                case .logs: LogView()
-                case .statistics: StatisticsView()
-                }
-            }
-            .id(selection)
+            NavigationStack { destination(selection) }
+                .id(selection)
         }
         #else
         TabView(selection: $selection) {
-            NavigationStack {
-                DashboardView()
+            ForEach(Tab.allCases, id: \.self) { tab in
+                NavigationStack { destination(tab) }
+                    .tabItem { tabLabel(tab) }
+                    .tag(tab)
+                    .accessibilityIdentifier("screen.\(tab.rawValue)")
             }
-            .tabItem { tabLabel(.dashboard) }
-            .tag(Tab.dashboard)
-            .accessibilityIdentifier("screen.dashboard")
-
-            NavigationStack {
-                ProfileListView()
-            }
-            .tabItem { tabLabel(.profiles) }
-            .tag(Tab.profiles)
-            .accessibilityIdentifier("screen.profiles")
-
-            NavigationStack {
-                LogView()
-            }
-            .tabItem { tabLabel(.logs) }
-            .tag(Tab.logs)
-            .accessibilityIdentifier("screen.logs")
-
-            NavigationStack {
-                SettingsView()
-            }
-            .tabItem { tabLabel(.settings) }
-            .tag(Tab.settings)
-            .accessibilityIdentifier("screen.settings")
         }
         #endif
+    }
+
+    @ViewBuilder
+    private func destination(_ tab: Tab) -> some View {
+        switch tab {
+        case .dashboard: DashboardView()
+        case .profiles: ProfileListView()
+        case .logs: LogView()
+        #if os(macOS)
+        case .statistics: StatisticsView()
+        #else
+        case .settings: SettingsView()
+        #endif
+        }
+    }
+
+    private func updateActivity(_ phase: ScenePhase) {
+        environment.commandClient.setAppActive(phase == .active)
+        #if os(iOS)
+        environment.webConfig.setAppActive(phase == .active)
+        #endif
+    }
+
+    private func bootstrap() async {
+        updateActivity(scenePhase)
+        #if os(macOS)
+        environment.webConfig.setAppActive(true)
+        #endif
+        await environment.bootstrap()
+        ICloudBackupStore.shared.startAutoSync()
+        #if os(iOS)
+        UIApplication.shared.isIdleTimerDisabled = environment.webConfig.state.isRunning
+        #endif
+        isBootstrapped = true
     }
 
     /// Imports a YAML file delivered by the system (Share sheet, Open With,
@@ -148,57 +137,29 @@ public struct MainView: View {
         }
     }
 
-    @ViewBuilder
     private func tabLabel(_ tab: Tab) -> some View {
-        Label(tab.title, systemImage: tab.systemImage)
-            .accessibilityIdentifier(tab.accessibilityID)
+        let (title, image) = tab.label
+        return Label(title, systemImage: image)
+            .accessibilityIdentifier("tab.\(tab.rawValue)")
     }
 
-    enum Tab: Hashable {
-        case dashboard
-        case profiles
-        case logs
+    private enum Tab: String, CaseIterable {
+        case dashboard, profiles, logs
         #if os(macOS)
         case statistics
         #else
         case settings
         #endif
 
-        var title: LocalizedStringKey {
+        var label: (LocalizedStringKey, String) {
             switch self {
-            case .dashboard: return "Dashboard"
-            case .profiles: return "Profiles"
-            case .logs: return "Logs"
+            case .dashboard: ("Dashboard", "speedometer")
+            case .profiles: ("Profiles", "doc.text")
+            case .logs: ("Logs", "text.alignleft")
             #if os(macOS)
-            case .statistics: return "Statistics"
+            case .statistics: ("Statistics", "chart.bar.xaxis")
             #else
-            case .settings: return "Settings"
-            #endif
-            }
-        }
-
-        var systemImage: String {
-            switch self {
-            case .dashboard: return "speedometer"
-            case .profiles: return "doc.text"
-            case .logs: return "text.alignleft"
-            #if os(macOS)
-            case .statistics: return "chart.bar.xaxis"
-            #else
-            case .settings: return "gearshape"
-            #endif
-            }
-        }
-
-        var accessibilityID: String {
-            switch self {
-            case .dashboard: return "tab.dashboard"
-            case .profiles: return "tab.profiles"
-            case .logs: return "tab.logs"
-            #if os(macOS)
-            case .statistics: return "tab.statistics"
-            #else
-            case .settings: return "tab.settings"
+            case .settings: ("Settings", "gearshape")
             #endif
             }
         }

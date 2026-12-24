@@ -248,6 +248,30 @@ import Testing
         ProfileStore(root: root, runtime: RuntimeSettings(path: runtimeURL.path))
     }
 
+    @Test func mergeImportsInSelectionOrderAndLeavesSourcesIntact() async throws {
+        defer { try? fm.removeItem(at: root) }
+        let store = makeStore()
+        let firstYAML = "mixed-port: 7890\nrules: ['MATCH,DIRECT']"
+        let first = try await store.importYAML(firstYAML, name: "First")
+        let secondYAML = "mixed-port: 7891\nrules: ['DOMAIN,example.org,REJECT']"
+        let second = try await store.importYAML(secondYAML, name: "Second")
+
+        let merged = try await store.importMerged([second, first], name: "Combined")
+        let content = try await store.readCurrentYAML(of: merged)
+        #expect(content.contains("mixed-port: 7891"))
+        #expect(content.contains("DOMAIN,example.org,REJECT"))
+        #expect(content.contains("MATCH,DIRECT"))
+        #expect(store.profiles == [first, second, merged])
+        #expect(store.active == first)
+        #expect(try await store.readCurrentYAML(of: first) == firstYAML)
+        #expect(try await store.readCurrentYAML(of: second) == secondYAML)
+
+        await #expect(throws: ProfileMergeError.notEnoughProfiles) {
+            try await store.importMerged([first], name: "Incomplete")
+        }
+        #expect(store.profiles == [first, second, merged])
+    }
+
     @Test func nativeDraftCannotUndoConcurrentRenameOrSubscriptionRefresh() async throws {
         defer { try? fm.removeItem(at: root) }
         let store = makeStore()

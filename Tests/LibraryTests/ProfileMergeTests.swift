@@ -80,13 +80,13 @@ import Testing
         #expect(specific.lowerBound < fallback.lowerBound)
     }
 
-    @Test func requiresTwoProfiles() async {
-        await #expect(throws: ProfileMergeError.self) {
+    @Test func requiresTwoProfiles() {
+        #expect(throws: ProfileMergeError.self) {
             _ = try ProfileMerge.merge(sources: [proxyA])
         }
     }
 
-    @Test func rejectsAnchoredContent() async {
+    @Test func rejectsAnchoredContent() {
         let anchored = """
         proxies:
           - &node
@@ -97,7 +97,7 @@ import Testing
             cipher: aes-256-gcm
             password: "x"
         """
-        await #expect(throws: NSError.self) {
+        #expect(throws: NSError.self) {
             _ = try ProfileMerge.merge(sources: [proxyA, anchored])
         }
     }

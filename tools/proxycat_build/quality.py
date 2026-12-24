@@ -18,6 +18,7 @@ from .config import (
     UI_DIR,
     XCFRAMEWORK_PATH,
     BuildError,
+    absolute_path,
 )
 from .process import capture, require, run
 
@@ -160,20 +161,25 @@ def size(*, paths: list[Path] | None = None, top: int = 0) -> list[dict]:
         raise BuildError("--top must be non-negative", exit_code=2)
     result = []
     for path in paths or _products():
-        path = path.expanduser().absolute()
+        path = absolute_path(path)
         if path.is_symlink() or not (path.is_dir() or path.is_file()):
             raise BuildError(f"expected a regular file or directory: {path}")
         files = path.rglob("*") if path.is_dir() else [path]
         # Framework bundles often contain aliases to their versioned binaries.
-        sizes = [(file.stat().st_size, file) for file in files
-                 if not file.is_symlink() and file.is_file()]
-        total = sum(length for length, _ in sizes)
+        total = 0
+        sizes = []
+        for file in files:
+            if file.is_symlink() or not file.is_file():
+                continue
+            length = file.stat().st_size
+            total += length
+            if top and file != path:
+                sizes.append((length, file))
         print(f"{mihomo._human_size(total):>12}  {path}")
         largest = []
-        if top and path.is_dir():
-            for length, file in sorted(sizes, reverse=True)[:top]:
-                print(f"  {mihomo._human_size(length):>12}  {file.relative_to(path)}")
-                largest.append({"path": str(file), "bytes": length})
+        for length, file in sorted(sizes, reverse=True)[:top]:
+            print(f"  {mihomo._human_size(length):>12}  {file.relative_to(path)}")
+            largest.append({"path": str(file), "bytes": length})
         result.append({"path": str(path), "bytes": total, "largest": largest})
     if not result:
         print("No build products found. Pass a path to inspect a specific artifact.")
@@ -199,7 +205,7 @@ def ci(
         workflows.test_python()
         xcode.test(
             simulator=swift == "sim", ui=False, destination=destination,
-            derived_data=derived_data.expanduser().absolute() if derived_data else None,
+            derived_data=absolute_path(derived_data) if derived_data else None,
         )
         result["tests"] = ["go", "python", swift]
     print("Local checks passed." if not skip_tests else "Local checks passed. Tests skipped.")

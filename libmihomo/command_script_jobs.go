@@ -46,29 +46,26 @@ func (*commandServiceImpl) RunScriptJob(ctx context.Context, req *pb.RunScriptJo
 func (c *CommandClient) HandleNotificationTap(token string) error {
 	cli := c.grpcClient()
 	if cli == nil {
-		return errors.New("command IPC is not connected")
+		return errCommandDisconnected
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	ctx = metadata.AppendToOutgoingContext(ctx, notificationTapHeader, token)
 	_, err := cli.RunScriptJob(ctx, &pb.RunScriptJobRequest{})
-	if err != nil {
-		return errors.New(grpcMessage(err))
-	}
-	return nil
+	return commandError(err)
 }
 
 // ListScriptJobs returns JSON descriptors from the active tunnel process.
 func (c *CommandClient) ListScriptJobs() ([]byte, error) {
 	cli := c.grpcClient()
 	if cli == nil {
-		return nil, errors.New("command IPC is not connected")
+		return nil, errCommandDisconnected
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	reply, err := cli.ListScriptJobs(ctx, &pb.ListScriptJobsRequest{})
 	if err != nil {
-		return nil, errors.New(grpcMessage(err))
+		return nil, commandError(err)
 	}
 	return reply.JobsJson, nil
 }
@@ -82,7 +79,7 @@ type ScriptJobResult struct {
 func (c *CommandClient) RunScriptJob(name, id, input string) (*ScriptJobResult, error) {
 	cli := c.grpcClient()
 	if cli == nil {
-		return nil, errors.New("command IPC is not connected")
+		return nil, errCommandDisconnected
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -92,7 +89,7 @@ func (c *CommandClient) RunScriptJob(name, id, input string) (*ScriptJobResult, 
 		return &ScriptJobResult{Unavailable: true}, nil
 	}
 	if err != nil {
-		return nil, errors.New(grpcMessage(err))
+		return nil, commandError(err)
 	}
 	return &ScriptJobResult{Output: reply.Output}, nil
 }

@@ -1,6 +1,5 @@
 """Signing command tests using only synthetic identities, profiles and tool output."""
 
-import argparse
 import io
 import json
 import os
@@ -13,9 +12,9 @@ from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
 
-from tools.proxycat_build import cli, signing
+from tools.proxycat_build import signing
 from tools.proxycat_build.config import BuildError
-from tools.tests.test_distribution import make_archive
+from tools.tests.support import command_runner, make_archive
 
 
 def rights(target="", platform="ios"):
@@ -57,17 +56,11 @@ class SigningTests(unittest.TestCase):
         stack.enter_context(patch.object(signing, "require", side_effect=lambda name: name))
         self.run = stack.enter_context(patch.object(signing, "run", side_effect=self.fake_tool))
         stack.enter_context(patch("subprocess.run", side_effect=AssertionError("unexpected tool")))
-        self.parser = argparse.ArgumentParser()
-        signing.register(cli._commands(self.parser), cli._commands)
+        self.invoke = command_runner(signing.register)
         self.digests = ["A" * 40, "B" * 40, "C" * 40]
         self.overrides = {}
         self.hardened = True
         self.notary_status = "Accepted"
-
-    def invoke(self, *args):
-        values = vars(self.parser.parse_args(args))
-        values.pop("command")
-        return values.pop("handler")(**values)
 
     def fake_tool(self, args, **kwargs):
         output = errors = ""

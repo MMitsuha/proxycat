@@ -52,10 +52,10 @@ func MergeProfiles(sourcesJSON []byte) ([]byte, error) {
 	m := &profileMerger{
 		seenProxies:   map[string]bool{},
 		seenGroups:    map[string]*yaml.Node{},
-		seenRules:     map[string]bool{},
-		seenMitmRules: map[string]bool{},
+		seenRules:     ruleSet{},
+		seenMitmRules: ruleSet{},
 	}
-	if err := m.seed(roots[0], 0); err != nil {
+	if err := m.seed(roots[0]); err != nil {
 		return nil, err
 	}
 	mitmScope, err := mergedMitmScope(roots)
@@ -97,8 +97,8 @@ type profileMerger struct {
 	base          *yaml.Node // first profile's root mapping
 	seenProxies   map[string]bool
 	seenGroups    map[string]*yaml.Node
-	seenRules     map[string]bool
-	seenMitmRules map[string]bool
+	seenRules     ruleSet
+	seenMitmRules ruleSet
 }
 
 func parseMergeSource(index int, source string) (*yaml.Node, error) {
@@ -132,26 +132,22 @@ func parseMergeSource(index int, source string) (*yaml.Node, error) {
 	return root, nil
 }
 
-type mergeField struct{ key, value *yaml.Node }
-
-func mergeFields(mapping *yaml.Node, index int, kind string) ([]mergeField, error) {
-	var fields []mergeField
+func validateMergeFields(mapping *yaml.Node, index int, kind string) error {
 	seen := map[string]bool{}
 	for i := 0; i+1 < len(mapping.Content); i += 2 {
 		key := mapping.Content[i]
 		if key.Kind != yaml.ScalarNode {
-			return nil, fmt.Errorf("profile %d: the %s contains a complex key", index+1, kind)
+			return fmt.Errorf("profile %d: the %s contains a complex key", index+1, kind)
 		}
 		if key.ShortTag() == "!!merge" {
-			return nil, inheritedMergeFieldError(index, kind)
+			return inheritedMergeFieldError(index, kind)
 		}
 		if seen[key.Value] {
-			return nil, fmt.Errorf("profile %d: duplicate %s %q", index+1, kind, key.Value)
+			return fmt.Errorf("profile %d: duplicate %s %q", index+1, kind, key.Value)
 		}
 		seen[key.Value] = true
-		fields = append(fields, mergeField{key, mapping.Content[i+1]})
 	}
-	return fields, nil
+	return nil
 }
 
 func inheritedMergeFieldError(index int, section string) error {
@@ -170,68 +166,41 @@ func hasMergeKey(mapping *yaml.Node) bool {
 	return false
 }
 
-func findField(fields []mergeField, name string) *yaml.Node {
-	for _, f := range fields {
-		if f.key.Value == name {
-			return f.value
+func mappingValue(mapping *yaml.Node, key string) *yaml.Node {
+	if mapping == nil || mapping.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		if mapping.Content[i].Value == key {
+			return mapping.Content[i+1]
 		}
 	}
 	return nil
 }
 
-// sourceSequence resolves a list-valued section of a source document. An
-// explicit null counts as absent; a non-list value is an error.
-func sourceSequence(fields []mergeField, key string, index int) (*yaml.Node, bool, error) {
-	v := findField(fields, key)
-	if v == nil {
-		return nil, false, nil
+// An explicit null contributes nothing, but still occupies its key in the base.
+func sectionValue(root *yaml.Node, key string) *yaml.Node {
+	v := mappingValue(root, key)
+	if v != nil && v.Kind == yaml.ScalarNode && v.ShortTag() == "!!null" {
+		return nil
 	}
-	if v.Kind == yaml.ScalarNode && v.ShortTag() == "!!null" {
-		return nil, false, nil
-	}
-	if v.Kind != yaml.SequenceNode {
-		return nil, false, fmt.Errorf("profile %d: %s must be a list", index+1, key)
-	}
-	return v, true, nil
+	return v
 }
 
-func sourceMapping(fields []mergeField, key string, index int) (*yaml.Node, error) {
-	v := findField(fields, key)
-	if v == nil {
-		return nil, nil
-	}
-	if v.Kind == yaml.ScalarNode && v.ShortTag() == "!!null" {
-		return nil, nil
-	}
-	if v.Kind != yaml.MappingNode {
-		return nil, fmt.Errorf("profile %d: %s must be a mapping", index+1, key)
+func sourceSequence(root *yaml.Node, key string, index int) (*yaml.Node, error) {
+	v := sectionValue(root, key)
+	if v != nil && v.Kind != yaml.SequenceNode {
+		return nil, fmt.Errorf("profile %d: %s must be a list", index+1, key)
 	}
 	return v, nil
 }
 
-func mappingValue(mapping *yaml.Node, key string) (*yaml.Node, bool) {
-	if mapping == nil || mapping.Kind != yaml.MappingNode {
-		return nil, false
+func sourceMapping(root *yaml.Node, key string, index int) (*yaml.Node, error) {
+	v := sectionValue(root, key)
+	if v != nil && v.Kind != yaml.MappingNode {
+		return nil, fmt.Errorf("profile %d: %s must be a mapping", index+1, key)
 	}
-	for i := 0; i+1 < len(mapping.Content); i += 2 {
-		if mapping.Content[i].Value == key {
-			return mapping.Content[i+1], true
-		}
-	}
-	return nil, false
-}
-
-// sectionValue resolves a top-level section of the base document, treating
-// an explicit null as absent.
-func sectionValue(root *yaml.Node, key string) *yaml.Node {
-	v, ok := mappingValue(root, key)
-	if !ok {
-		return nil
-	}
-	if v.Kind == yaml.ScalarNode && v.ShortTag() == "!!null" {
-		return nil
-	}
-	return v
+	return v, nil
 }
 
 // checkMergeable rejects anchors and aliases in content that is about to
@@ -253,41 +222,72 @@ func mergeItemName(item *yaml.Node, section string, index int) (string, error) {
 	if item.Kind != yaml.MappingNode {
 		return "", fmt.Errorf("profile %d: every %s entry must be a mapping with a name", index+1, section)
 	}
-	for i := 0; i+1 < len(item.Content); i += 2 {
-		if item.Content[i].Value != "name" {
-			continue
-		}
-		v := item.Content[i+1]
-		if v.Kind != yaml.ScalarNode || v.ShortTag() == "!!null" || v.Value == "" {
-			return "", fmt.Errorf("profile %d: every %s entry needs a non-empty name", index+1, section)
-		}
-		return v.Value, nil
+	name := mappingValue(item, "name")
+	if name == nil {
+		return "", fmt.Errorf("profile %d: every %s entry needs a name", index+1, section)
 	}
-	return "", fmt.Errorf("profile %d: every %s entry needs a name", index+1, section)
+	if name.Kind != yaml.ScalarNode || name.ShortTag() == "!!null" || name.Value == "" {
+		return "", fmt.Errorf("profile %d: every %s entry needs a non-empty name", index+1, section)
+	}
+	return name.Value, nil
 }
 
-func yamlNodeKey(n *yaml.Node) (string, error) {
-	out, err := yaml.Marshal(n)
+// Routing and MITM rules use separate sets but the same YAML equality.
+type ruleSet map[string]bool
+
+func (seen ruleSet) add(item *yaml.Node) (bool, error) {
+	out, err := yaml.Marshal(item)
 	if err != nil {
-		return "", err
+		return false, err
 	}
-	return string(out), nil
+	key := string(out)
+	if seen[key] {
+		return false, nil
+	}
+	seen[key] = true
+	return true, nil
+}
+
+func (seen ruleSet) seed(list *yaml.Node) error {
+	if list == nil || list.Kind != yaml.SequenceNode {
+		return nil
+	}
+	for _, item := range list.Content {
+		if _, err := seen.add(item); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (seen ruleSet) additions(list *yaml.Node) ([]*yaml.Node, error) {
+	var additions []*yaml.Node
+	for _, item := range list.Content {
+		fresh, err := seen.add(item)
+		if err != nil {
+			return nil, err
+		}
+		if fresh {
+			additions = append(additions, item)
+		}
+	}
+	return additions, nil
 }
 
 // seed registers the first profile's own entries so later profiles are
 // deduplicated against them.
-func (m *profileMerger) seed(root *yaml.Node, index int) error {
+func (m *profileMerger) seed(root *yaml.Node) error {
+	const index = 0
 	m.base = root
-	fields, err := mergeFields(root, index, "top-level document")
-	if err != nil {
+	if err := validateMergeFields(root, index, "top-level document"); err != nil {
 		return err
 	}
 	for _, key := range []string{"proxies", "proxy-groups"} {
-		seq, present, err := sourceSequence(fields, key, index)
+		seq, err := sourceSequence(root, key, index)
 		if err != nil {
 			return err
 		}
-		if !present {
+		if seq == nil {
 			continue
 		}
 		for _, item := range seq.Content {
@@ -302,58 +302,40 @@ func (m *profileMerger) seed(root *yaml.Node, index int) error {
 			}
 		}
 	}
-	rules, present, err := sourceSequence(fields, "rules", index)
+	rules, err := sourceSequence(root, "rules", index)
 	if err != nil {
 		return err
 	}
-	if present {
-		for _, item := range rules.Content {
-			key, err := yamlNodeKey(item)
-			if err != nil {
-				return err
-			}
-			m.seenRules[key] = true
-		}
+	if err := m.seenRules.seed(rules); err != nil {
+		return err
 	}
-	if mitm := sectionValue(root, "mitm"); mitm != nil {
-		if list, ok := mappingValue(mitm, "rules"); ok && list.Kind == yaml.SequenceNode {
-			for _, item := range list.Content {
-				key, err := yamlNodeKey(item)
-				if err != nil {
-					return err
-				}
-				m.seenMitmRules[key] = true
-			}
-		}
-	}
-	return nil
+	return m.seenMitmRules.seed(mappingValue(sectionValue(root, "mitm"), "rules"))
 }
 
 func (m *profileMerger) mergeSource(root *yaml.Node, index int, enabledMitm bool) error {
-	fields, err := mergeFields(root, index, "top-level document")
-	if err != nil {
+	if err := validateMergeFields(root, index, "top-level document"); err != nil {
 		return err
 	}
-	if err := m.mergeProxies(fields, index); err != nil {
+	if err := m.mergeProxies(root, index); err != nil {
 		return err
 	}
-	if err := m.mergeGroups(fields, index); err != nil {
+	if err := m.mergeGroups(root, index); err != nil {
 		return err
 	}
 	for _, section := range []string{"proxy-providers", "rule-providers", "sub-rules"} {
-		if err := m.mergeNamedMapping(fields, index, section); err != nil {
+		if err := m.mergeNamedMapping(root, index, section); err != nil {
 			return err
 		}
 	}
-	if err := m.mergeRules(fields, index); err != nil {
+	if err := m.mergeRules(root, index); err != nil {
 		return err
 	}
-	return m.mergeMitm(fields, index, enabledMitm)
+	return m.mergeMitm(root, index, enabledMitm)
 }
 
-func (m *profileMerger) mergeProxies(fields []mergeField, index int) error {
-	seq, present, err := sourceSequence(fields, "proxies", index)
-	if err != nil || !present {
+func (m *profileMerger) mergeProxies(root *yaml.Node, index int) error {
+	seq, err := sourceSequence(root, "proxies", index)
+	if err != nil || seq == nil {
 		return err
 	}
 	if err := checkMergeable(seq, "proxies", index); err != nil {
@@ -377,9 +359,9 @@ func (m *profileMerger) mergeProxies(fields []mergeField, index int) error {
 	return m.appendSequence("proxies", additions)
 }
 
-func (m *profileMerger) mergeGroups(fields []mergeField, index int) error {
-	seq, present, err := sourceSequence(fields, "proxy-groups", index)
-	if err != nil || !present {
+func (m *profileMerger) mergeGroups(root *yaml.Node, index int) error {
+	seq, err := sourceSequence(root, "proxy-groups", index)
+	if err != nil || seq == nil {
 		return err
 	}
 	var additions []*yaml.Node
@@ -392,7 +374,7 @@ func (m *profileMerger) mergeGroups(fields []mergeField, index int) error {
 			continue
 		}
 		if existing, duplicate := m.seenGroups[name]; duplicate {
-			if _, err := mergeFields(item, index, "proxy group"); err != nil {
+			if err := validateMergeFields(item, index, "proxy group"); err != nil {
 				return err
 			}
 			// Nothing moves, so the incoming group may keep its anchors;
@@ -415,8 +397,8 @@ func (m *profileMerger) mergeGroups(fields []mergeField, index int) error {
 
 // Copy only plain member names so aliases from a later document never rebind.
 func mergeGroupMembers(existing, incoming *yaml.Node, key string, index int) error {
-	src, ok := mappingValue(incoming, key)
-	if !ok || src.ShortTag() == "!!null" {
+	src := mappingValue(incoming, key)
+	if src == nil || src.ShortTag() == "!!null" {
 		return nil
 	}
 	if src.Kind != yaml.SequenceNode {
@@ -451,35 +433,38 @@ func mergeGroupMembers(existing, incoming *yaml.Node, key string, index int) err
 	return nil
 }
 
-func (m *profileMerger) mergeNamedMapping(fields []mergeField, index int, section string) error {
-	src, err := sourceMapping(fields, section, index)
+func (m *profileMerger) mergeNamedMapping(root *yaml.Node, index int, section string) error {
+	src, err := sourceMapping(root, section, index)
 	if err != nil || src == nil {
 		return err
 	}
 	if hasMergeKey(src) {
 		return inheritedMergeFieldError(index, section)
 	}
-	if hasMergeKey(sectionValue(m.base, section)) {
+	base := sectionValue(m.base, section)
+	if hasMergeKey(base) {
 		return inheritedMergeFieldError(0, section)
 	}
 	if err := checkMergeable(src, section, index); err != nil {
 		return err
 	}
 
-	added := map[string]bool{}
+	seen := map[string]bool{}
+	if base != nil && base.Kind == yaml.MappingNode {
+		for i := 0; i+1 < len(base.Content); i += 2 {
+			seen[base.Content[i].Value] = true
+		}
+	}
 	var pairs []*yaml.Node
 	for i := 0; i+1 < len(src.Content); i += 2 {
 		key, value := src.Content[i], src.Content[i+1]
 		if key.Kind != yaml.ScalarNode {
 			return fmt.Errorf("profile %d: %s names must be plain strings", index+1, section)
 		}
-		if _, exists := mappingValue(sectionValue(m.base, section), key.Value); exists {
+		if seen[key.Value] {
 			continue
 		}
-		if added[key.Value] {
-			continue
-		}
-		added[key.Value] = true
+		seen[key.Value] = true
 		pairs = append(pairs, key, value)
 	}
 	if len(pairs) == 0 {
@@ -493,91 +478,74 @@ func (m *profileMerger) mergeNamedMapping(fields []mergeField, index int, sectio
 	return nil
 }
 
-func (m *profileMerger) mergeRules(fields []mergeField, index int) error {
-	seq, present, err := sourceSequence(fields, "rules", index)
-	if err != nil || !present {
+func (m *profileMerger) mergeRules(root *yaml.Node, index int) error {
+	seq, err := sourceSequence(root, "rules", index)
+	if err != nil || seq == nil {
 		return err
 	}
 	if err := checkMergeable(seq, "rules", index); err != nil {
 		return err
 	}
-	var additions []*yaml.Node
-	for _, item := range seq.Content {
-		key, err := yamlNodeKey(item)
-		if err != nil {
-			return err
-		}
-		if m.seenRules[key] {
-			continue
-		}
-		m.seenRules[key] = true
-		additions = append(additions, item)
+	additions, err := m.seenRules.additions(seq)
+	if err != nil {
+		return err
 	}
 	return m.appendSequence("rules", additions)
 }
 
-func (m *profileMerger) mergeMitm(fields []mergeField, index int, enabledMitm bool) error {
-	src, err := sourceMapping(fields, "mitm", index)
+func (m *profileMerger) mergeMitm(root *yaml.Node, index int, enabledMitm bool) error {
+	src, err := sourceMapping(root, "mitm", index)
 	if err != nil || src == nil {
 		return err
 	}
 	if err := checkMergeable(src, "mitm", index); err != nil {
 		return err
 	}
-	srcFields, err := mergeFields(src, index, "mitm block")
-	if err != nil {
+	if err := validateMergeFields(src, index, "mitm block"); err != nil {
 		return err
 	}
-	enable := false
-	if value := findField(srcFields, "enable"); value != nil {
+	var enable bool
+	if value := mappingValue(src, "enable"); value != nil {
 		if err := value.Decode(&enable); err != nil {
 			return fmt.Errorf("profile %d: invalid mitm.enable: %w", index+1, err)
 		}
 	}
-	if sectionValue(m.base, "mitm") == nil && !enable {
-		// Without interception, a block carrying only "enable: false"
-		// would add noise; real content still deserves a home.
-		contributes := false
-		for _, f := range srcFields {
-			if f.key.Value != "enable" {
-				contributes = true
-				break
-			}
-		}
-		if !contributes {
-			return nil
-		}
+	// A disabled block with no other fields contributes nothing.
+	empty := len(src.Content) == 0 || (len(src.Content) == 2 && src.Content[0].Value == "enable")
+	if empty && !enable && sectionValue(m.base, "mitm") == nil {
+		return nil
 	}
 	baseMitm, err := m.baseMapping("mitm")
 	if err != nil {
 		return err
 	}
-	for _, f := range srcFields {
-		switch f.key.Value {
+	for i := 0; i+1 < len(src.Content); i += 2 {
+		key, value := src.Content[i], src.Content[i+1]
+		switch key.Value {
 		case "enable":
 			// The combined scope supplies the enabled state.
 		case "domain", "exclude-domain", "ports":
 			if !enabledMitm {
-				if err := mergeScalarList(baseMitm, f.key.Value, "mitm."+f.key.Value, f.value, index); err != nil {
+				if err := mergeScalarList(baseMitm, key.Value, "mitm."+key.Value, value, index); err != nil {
 					return err
 				}
 			}
 		case "rules":
-			if err := m.mergeMitmRules(baseMitm, f.value, index); err != nil {
+			if err := m.mergeMitmRules(baseMitm, value, index); err != nil {
 				return err
 			}
 		case "jobs":
-			if err := mergeMitmJobs(baseMitm, f.value, index); err != nil {
+			if err := mergeMitmJobs(baseMitm, value, index); err != nil {
 				return err
 			}
 		default:
-			if enabledMitm && (f.key.Value == "encrypted-sni-policy" || f.key.Value == "auto-quic-fallback") {
+			if enabledMitm && (key.Value == "encrypted-sni-policy" || key.Value == "auto-quic-fallback") {
 				continue
 			}
-			if _, exists := mappingValue(baseMitm, f.key.Value); exists {
+			if mappingValue(baseMitm, key.Value) != nil {
 				continue
 			}
-			baseMitm.Content = append(baseMitm.Content, f.key, f.value)
+			baseMitm.Content = append(baseMitm.Content, key, value)
 		}
 	}
 	return nil
@@ -615,20 +583,9 @@ func (m *profileMerger) mergeMitmRules(baseMitm, src *yaml.Node, index int) erro
 	if src.Kind != yaml.SequenceNode {
 		return fmt.Errorf("profile %d: mitm.rules must be a list", index+1)
 	}
-	var additions []*yaml.Node
-	for _, item := range src.Content {
-		key, err := yamlNodeKey(item)
-		if err != nil {
-			return err
-		}
-		if m.seenMitmRules[key] {
-			continue
-		}
-		m.seenMitmRules[key] = true
-		additions = append(additions, item)
-	}
-	if len(additions) == 0 {
-		return nil
+	additions, err := m.seenMitmRules.additions(src)
+	if err != nil || len(additions) == 0 {
+		return err
 	}
 	baseList, err := listInSection(baseMitm, "rules", "mitm.rules")
 	if err != nil {
@@ -667,68 +624,54 @@ func mergeScalarList(parent *yaml.Node, key, path string, srcList *yaml.Node, in
 	return nil
 }
 
-func listInSection(parent *yaml.Node, key, path string) (*yaml.Node, error) {
-	if v, exists := mappingValue(parent, key); exists {
-		if v.Kind == yaml.ScalarNode && v.ShortTag() == "!!null" {
-			v.Kind, v.Tag, v.Value, v.Style, v.Content = yaml.SequenceNode, "!!seq", "", 0, nil
-		}
-		if v.Kind != yaml.SequenceNode || v.Anchor != "" {
-			return nil, fmt.Errorf("the first profile's %s is not an editable list", path)
-		}
-		return v, nil
+// Reuse explicit nulls in place so their comments survive the merge.
+func ensureCollection(parent *yaml.Node, key string, kind yaml.Kind) *yaml.Node {
+	value := mappingValue(parent, key)
+	if value == nil {
+		value = &yaml.Node{}
+		parent.Content = append(parent.Content, proxyString(key), value)
+	} else if value.Kind != yaml.ScalarNode || value.ShortTag() != "!!null" {
+		return value
 	}
-	seq := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
-	parent.Content = append(parent.Content, proxyString(key), seq)
-	return seq, nil
+	tag := "!!seq"
+	if kind == yaml.MappingNode {
+		tag = "!!map"
+	}
+	value.Kind, value.Tag, value.Value, value.Style, value.Content = kind, tag, "", 0, nil
+	return value
+}
+
+func listInSection(parent *yaml.Node, key, path string) (*yaml.Node, error) {
+	list := ensureCollection(parent, key, yaml.SequenceNode)
+	if list.Kind != yaml.SequenceNode || list.Anchor != "" {
+		return nil, fmt.Errorf("the first profile's %s is not an editable list", path)
+	}
+	return list, nil
 }
 
 func (m *profileMerger) appendSequence(key string, additions []*yaml.Node) error {
 	if len(additions) == 0 {
 		return nil
 	}
-	baseSeq, err := m.baseSequence(key)
-	if err != nil {
-		return err
+	list := ensureCollection(m.base, key, yaml.SequenceNode)
+	if list.Anchor != "" {
+		return fmt.Errorf("the first profile's %s uses a YAML anchor", key)
 	}
-	baseSeq.Content = append(baseSeq.Content, additions...)
+	if list.Kind != yaml.SequenceNode {
+		return fmt.Errorf("the first profile's %s is not a list", key)
+	}
+	list.Content = append(list.Content, additions...)
 	return nil
 }
 
-// baseSequence returns the base document's list for key, converting an
-// explicit null or appending the entry when absent.
-func (m *profileMerger) baseSequence(key string) (*yaml.Node, error) {
-	if v, exists := mappingValue(m.base, key); exists {
-		if v.Anchor != "" {
-			return nil, fmt.Errorf("the first profile's %s uses a YAML anchor", key)
-		}
-		if v.Kind == yaml.ScalarNode && v.ShortTag() == "!!null" {
-			v.Kind, v.Tag, v.Value, v.Style, v.Content = yaml.SequenceNode, "!!seq", "", 0, nil
-		}
-		if v.Kind != yaml.SequenceNode {
-			return nil, fmt.Errorf("the first profile's %s is not a list", key)
-		}
-		return v, nil
-	}
-	seq := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
-	m.base.Content = append(m.base.Content, proxyString(key), seq)
-	return seq, nil
-}
-
 func (m *profileMerger) baseMapping(key string) (*yaml.Node, error) {
-	if v, exists := mappingValue(m.base, key); exists {
-		if v.Anchor != "" {
-			return nil, fmt.Errorf("the first profile's %s uses a YAML anchor", key)
-		}
-		if v.Kind == yaml.ScalarNode && v.ShortTag() == "!!null" {
-			v.Kind, v.Tag, v.Value, v.Style, v.Content = yaml.MappingNode, "!!map", "", 0, nil
-		}
-		if v.Kind != yaml.MappingNode {
-			return nil, fmt.Errorf("the first profile's %s is not a mapping", key)
-		}
-		return v, nil
+	block := ensureCollection(m.base, key, yaml.MappingNode)
+	if block.Anchor != "" {
+		return nil, fmt.Errorf("the first profile's %s uses a YAML anchor", key)
 	}
-	block := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-	m.base.Content = append(m.base.Content, proxyString(key), block)
+	if block.Kind != yaml.MappingNode {
+		return nil, fmt.Errorf("the first profile's %s is not a mapping", key)
+	}
 	return block, nil
 }
 
@@ -742,10 +685,10 @@ func (m *profileMerger) encode() ([]byte, error) {
 	if err := enc.Close(); err != nil {
 		return nil, fmt.Errorf("could not encode the merged profile: %w", err)
 	}
-	result := out.String()
+	result := []byte(out.String())
 	var check yaml.Node
-	if err := yaml.Unmarshal([]byte(result), &check); err != nil {
+	if err := yaml.Unmarshal(result, &check); err != nil {
 		return nil, fmt.Errorf("the merged profile could not be re-parsed: %w", err)
 	}
-	return []byte(result), nil
+	return result, nil
 }

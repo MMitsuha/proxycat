@@ -28,6 +28,7 @@ from . import (
 )
 from .app_icon import OUT as ICON_OUTPUT
 from .app_icon import write as write_app_icon
+from .config import absolute_path
 from .output import Display, execute, publish
 
 _EXAMPLES = """\
@@ -61,19 +62,12 @@ _LEGACY = {
 }
 
 
-_GLOBAL = ("--dry-run", "--json", "--verbose", "--quiet")
-
-
-def _common(parser: argparse.ArgumentParser) -> None:
-    group = parser.add_argument_group("Output")
-    group.add_argument("--dry-run", action="store_true", default=argparse.SUPPRESS,
-                       help="preview steps without running commands or contacting services")
-    group.add_argument("--json", action="store_true", default=argparse.SUPPRESS,
-                       help="write a single JSON response")
-    group.add_argument("--verbose", action="store_true", default=argparse.SUPPRESS,
-                       help="include command details")
-    group.add_argument("--quiet", action="store_true", default=argparse.SUPPRESS,
-                       help="suppress normal progress output")
+_OUTPUT_FLAGS = {
+    "--dry-run": "preview steps without running commands or contacting services",
+    "--json": "write a single JSON response",
+    "--verbose": "include command details",
+    "--quiet": "suppress normal progress output",
+}
 
 
 class _BuildParser(argparse.ArgumentParser):
@@ -81,7 +75,9 @@ class _BuildParser(argparse.ArgumentParser):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        _common(self)
+        group = self.add_argument_group("Output")
+        for flag, help_text in _OUTPUT_FLAGS.items():
+            group.add_argument(flag, action="store_true", default=argparse.SUPPRESS, help=help_text)
         self.set_defaults(_route=self.prog.removeprefix("build.py "), _summary=self.description)
 
 
@@ -89,8 +85,8 @@ def _parse_args(parser: argparse.ArgumentParser, argv: list[str]) -> argparse.Na
     # Extract output flags before legacy-prefix translation. Everything after --
     # belongs to XcodeGen or to a positional argument, even a literal --dry-run.
     end = argv.index("--") if "--" in argv else len(argv)
-    prefix = [arg for arg in argv[:end] if arg in _GLOBAL]
-    argv = [arg for arg in argv[:end] if arg not in _GLOBAL] + argv[end:]
+    prefix = [arg for arg in argv[:end] if arg in _OUTPUT_FLAGS]
+    argv = [arg for arg in argv[:end] if arg not in _OUTPUT_FLAGS] + argv[end:]
     if not argv:
         return parser.parse_args(prefix)
     name, *rest = argv
@@ -154,12 +150,8 @@ def _core_commands(parser: argparse.ArgumentParser) -> None:
     checkout.add_argument("ref", help="tag, commit or branch in the mihomo submodule")
 
 
-def _absolute_path(value: str) -> Path:
-    return Path(value).expanduser().absolute()
-
-
 def _derived_data(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--derived-data", type=_absolute_path, help="Xcode DerivedData directory")
+    parser.add_argument("--derived-data", type=absolute_path, help="Xcode DerivedData directory")
 
 
 def _build_commands(parser: argparse.ArgumentParser) -> None:
@@ -196,7 +188,7 @@ def _test_commands(parser: argparse.ArgumentParser) -> None:
             help="restrict the selected target to a suite or test (repeatable)",
         )
         _derived_data(platform)
-        platform.add_argument("--result-bundle", type=_absolute_path, help="output .xcresult path")
+        platform.add_argument("--result-bundle", type=absolute_path, help="output .xcresult path")
     snapshots = add("snapshots", "Compare iOS snapshots in all languages", workflows.test_snapshots)
     snapshots.add_argument(
         "--device", help="simulator name or UDID (default: $SIMULATOR_UDID or iPhone 17 Pro)"

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import io
 import json
 import os
@@ -14,10 +13,10 @@ from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import call, patch
 
-from tools.proxycat_build import cli
 from tools.proxycat_build import development as dev
 from tools.proxycat_build.config import BuildError
 from tools.proxycat_build.output import Display, display
+from tools.tests.support import command_runner
 
 
 def _simulator(udid: str, state: str = "Shutdown") -> dict:
@@ -47,8 +46,7 @@ class DevelopmentTests(unittest.TestCase):
         self.run = stack.enter_context(patch.object(dev, "run", side_effect=self._tool))
         self.build = stack.enter_context(patch.object(dev.xcode, "build_ios"))
         self.ui = stack.enter_context(patch.object(dev.xcode, "test"))
-        self.parser = argparse.ArgumentParser(prog="build.py")
-        dev.register(cli._commands(self.parser), cli._commands)
+        self._invoke = command_runner(dev.register)
 
     def _tool(self, argv, **kwargs):
         stdout = ""
@@ -68,11 +66,6 @@ class DevelopmentTests(unittest.TestCase):
         elif "show" in argv:
             stdout = "log line\n"
         return subprocess.CompletedProcess(argv, 0, stdout, "")
-
-    def _invoke(self, *args: str):
-        values = vars(self.parser.parse_args(args))
-        handler = values.pop("handler")
-        return handler(**{k: v for k, v in values.items() if k != "command" and not k.startswith("_")})
 
     def _app(self, folder: str, identifier: str = "io.proxycat.Pcat") -> Path:
         app = self.root / folder / "ProxyCat.app"

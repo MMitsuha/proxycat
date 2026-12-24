@@ -162,18 +162,6 @@ func mappingNames(t *testing.T, value any) []string {
 	return names
 }
 
-func equalStrings(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
 func TestMergeProfilesCombinesEverything(t *testing.T) {
 	merged := mergeProfiles(t, mergeProfileA, mergeProfileB)
 	root := mergedRoot(t, merged)
@@ -193,7 +181,7 @@ func TestMergeProfilesCombinesEverything(t *testing.T) {
 	}
 
 	proxies := root["proxies"]
-	if names := mappingNames(t, proxies); !equalStrings(names, []string{"Alpha", "Shared", "Beta"}) {
+	if names := mappingNames(t, proxies); !slices.Equal(names, []string{"Alpha", "Shared", "Beta"}) {
 		t.Errorf("proxy names = %v, want [Alpha Shared Beta]", names)
 	}
 	// The duplicate keeps the first occurrence.
@@ -205,7 +193,7 @@ func TestMergeProfilesCombinesEverything(t *testing.T) {
 	}
 
 	groups := root["proxy-groups"]
-	if names := mappingNames(t, groups); !equalStrings(names, []string{"Select", "Auto"}) {
+	if names := mappingNames(t, groups); !slices.Equal(names, []string{"Select", "Auto"}) {
 		t.Fatalf("group names = %v, want [Select Auto]", names)
 	}
 	for _, entry := range groups.([]any) {
@@ -214,7 +202,7 @@ func TestMergeProfilesCombinesEverything(t *testing.T) {
 			continue
 		}
 		members := stringList(t, mapping["proxies"])
-		if !equalStrings(members, []string{"Alpha", "Shared", "DIRECT", "Beta"}) {
+		if !slices.Equal(members, []string{"Alpha", "Shared", "DIRECT", "Beta"}) {
 			t.Errorf("Select members = %v, want [Alpha Shared DIRECT Beta]", members)
 		}
 	}
@@ -233,7 +221,7 @@ func TestMergeProfilesCombinesEverything(t *testing.T) {
 
 	rules := stringList(t, root["rules"])
 	wantRules := []string{"GEOIP,CN,DIRECT", "DOMAIN-SUFFIX,example.com,Beta", "MATCH,Select"}
-	if !equalStrings(rules, wantRules) {
+	if !slices.Equal(rules, wantRules) {
 		t.Errorf("rules = %v, want %v", rules, wantRules)
 	}
 
@@ -244,10 +232,10 @@ func TestMergeProfilesCombinesEverything(t *testing.T) {
 	if enabled, ok := mitm["enable"].(bool); !ok || !enabled {
 		t.Errorf("mitm.enable = %#v, want true (any profile enabling wins)", mitm["enable"])
 	}
-	if domain := stringList(t, mitm["domain"]); !equalStrings(domain, []string{"a.example"}) {
+	if domain := stringList(t, mitm["domain"]); !slices.Equal(domain, []string{"a.example"}) {
 		t.Errorf("mitm.domain = %v, want [a.example]", domain)
 	}
-	if ports := stringList(t, mitm["ports"]); !equalStrings(ports, []string{"443", "80"}) {
+	if ports := stringList(t, mitm["ports"]); !slices.Equal(ports, []string{"443", "80"}) {
 		t.Errorf("mitm.ports = %v, want [443 80]", ports)
 	}
 	ruleList, ok := mitm["rules"].([]any)
@@ -314,7 +302,7 @@ func TestMergeProfilesEnablesMITMWhenOnlyLaterProfileDoes(t *testing.T) {
 	if enabled, _ := mitm["enable"].(bool); !enabled {
 		t.Error("mitm.enable should be true")
 	}
-	if domain := stringList(t, mitm["domain"]); !equalStrings(domain, []string{"b.example"}) {
+	if domain := stringList(t, mitm["domain"]); !slices.Equal(domain, []string{"b.example"}) {
 		t.Errorf("mitm.domain = %v", domain)
 	}
 }
@@ -328,7 +316,7 @@ func TestMergeProfilesKeepsFirstMITMDomainsWhenLaterDisables(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !raw.Mitm.Enable || raw.Mitm.AutoQUICFallback || len(raw.Mitm.ExcludeDomain) != 0 || !equalStrings(raw.Mitm.Domain, []string{"a.example"}) ||
+		if !raw.Mitm.Enable || raw.Mitm.AutoQUICFallback || len(raw.Mitm.ExcludeDomain) != 0 || !slices.Equal(raw.Mitm.Domain, []string{"a.example"}) ||
 			len(raw.Mitm.Ports) != 1 || raw.Mitm.Ports[0] != 443 || raw.Mitm.EncryptedSNIPolicy.String() != "skip" {
 			t.Fatalf("unexpected combined MITM scope:\n%s", merged)
 		}
@@ -344,7 +332,7 @@ func TestMergeProfilesPreservesMITMExclusionsAndFallback(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !raw.Mitm.AutoQUICFallback || !equalStrings(raw.Mitm.ExcludeDomain, []string{"private.example"}) {
+		if !raw.Mitm.AutoQUICFallback || !slices.Equal(raw.Mitm.ExcludeDomain, []string{"private.example"}) {
 			t.Fatalf("unexpected combined MITM fallback or exclusions:\n%s", merged)
 		}
 	}
@@ -517,6 +505,25 @@ mitm:
 	}
 }
 
+func TestMergeProfilesFillsNullSectionsWithoutReplacingNamedEntries(t *testing.T) {
+	merged := mergeProfiles(t,
+		"proxies: null # nodes\nrules: ~\nproxy-providers: null\nrule-providers: {original: null}\n",
+		"proxies: [{name: A}]\nrules: ['MATCH,A']\nproxy-providers: {first: {}}\nrule-providers: {original: {}, next: {}}\n",
+		"proxies: null\nrules: ['MATCH,A', 'DOMAIN,example.org,A']\nproxy-providers: null\n")
+	root := mergedRoot(t, merged)
+	if !strings.Contains(merged, "# nodes") || !slices.Equal(mappingNames(t, root["proxies"]), []string{"A"}) {
+		t.Fatalf("expected the original comment and the new node:\n%s", merged)
+	}
+	if !slices.Equal(stringList(t, root["rules"]), []string{"DOMAIN,example.org,A", "MATCH,A"}) {
+		t.Fatalf("unexpected rule order or duplicates:\n%s", merged)
+	}
+	providers := root["rule-providers"].(map[string]any)
+	if len(providers) != 2 || providers["original"] != nil || providers["next"] == nil ||
+		root["proxy-providers"].(map[string]any)["first"] == nil {
+		t.Fatalf("unexpected provider merge:\n%s", merged)
+	}
+}
+
 func TestMergeProfilesErrors(t *testing.T) {
 	valid := "proxies:\n  - {name: A, type: ss, server: a, port: 1, cipher: aes-256-gcm, password: x}\n"
 	cases := []struct {
@@ -610,10 +617,10 @@ func TestMergeGroupsCombinesProvidersAndExplicitMembers(t *testing.T) {
 		if pair[0] == b {
 			want = []string{"B", "A"}
 		}
-		if got := stringList(t, group["use"]); !equalStrings(got, want) {
+		if got := stringList(t, group["use"]); !slices.Equal(got, want) {
 			t.Errorf("use = %v, want %v", got, want)
 		}
-		if got := stringList(t, group["proxies"]); !equalStrings(got, []string{"DIRECT"}) {
+		if got := stringList(t, group["proxies"]); !slices.Equal(got, []string{"DIRECT"}) {
 			t.Errorf("proxies = %v", got)
 		}
 	}

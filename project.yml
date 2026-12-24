@@ -198,6 +198,8 @@ targets:
       # dependency-free shared sources directly, like PcatControl does.
       - path: Library/Support/AppConfiguration.swift
       - path: Library/Support/TunnelActivity.swift
+      - path: Library/Models/DailyUsage.swift
+      - path: Library/Models/TrafficSnapshot.swift
       - path: Library/Support/WidgetState.swift
       - path: Library/Support/ByteFormatter.swift
       - path: Localizable.xcstrings

@@ -58,15 +58,11 @@ struct DashboardLatencyView: View {
             }
 
             if dynamicTypeSize.isAccessibilitySize {
-                stackedSites
+                VStack(spacing: 14) { sites }
             } else {
                 ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .top, spacing: 12) {
-                        ForEach(WebsiteLatency.Site.allCases, id: \.self) { siteView($0) }
-                    }
-                    LazyVGrid(columns: Self.siteColumns, spacing: 10) {
-                        ForEach(WebsiteLatency.Site.allCases, id: \.self) { siteView($0) }
-                    }
+                    HStack(alignment: .top, spacing: 12) { sites }
+                    LazyVGrid(columns: Self.siteColumns, spacing: 10) { sites }
                 }
             }
         }
@@ -81,14 +77,10 @@ struct DashboardLatencyView: View {
         }
     }
 
-    private var stackedSites: some View {
-        VStack(spacing: 14) {
-            ForEach(WebsiteLatency.Site.allCases, id: \.self) { siteView($0) }
+    private var sites: some View {
+        ForEach(WebsiteLatency.Site.allCases, id: \.self) { site in
+            LatencySiteView(site: site, samples: history[site] ?? [], historyLimit: Self.historyLimit)
         }
-    }
-
-    private func siteView(_ site: WebsiteLatency.Site) -> some View {
-        LatencySiteView(site: site, samples: history[site] ?? [], historyLimit: Self.historyLimit)
     }
 
     private func measureWhileVisible() async {

@@ -117,19 +117,12 @@ public enum MitmProfileConfigYAML {
     }
 
     public static func parsePortsText(_ text: String) throws -> [UInt16] {
-        let parts = text
-            .split { character in
-                character == "," || character.isWhitespace
-            }
-            .map(String.init)
-
         var ports: [UInt16] = []
         var seen = Set<UInt16>()
-        for part in parts {
-            guard let intValue = Int(part), (1...65_535).contains(intValue) else {
-                throw MitmProfileConfigError.invalidPort(part)
+        for part in text.split(whereSeparator: { $0 == "," || $0.isWhitespace }) {
+            guard let port = UInt16(part), port > 0 else {
+                throw MitmProfileConfigError.invalidPort(String(part))
             }
-            let port = UInt16(intValue)
             if seen.insert(port).inserted {
                 ports.append(port)
             }
@@ -161,13 +154,14 @@ public enum MitmProfileConfigYAML {
     }
 
     public static func normalizedRulesYAML(_ text: String) -> String {
-        var lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: .newlines)
+        var lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: .newlines)[...]
         while lines.first?.trimmingCharacters(in: .whitespaces).isEmpty == true { lines.removeFirst() }
         while lines.last?.trimmingCharacters(in: .whitespaces).isEmpty == true { lines.removeLast() }
-        if let header = lines.first?.trimmingCharacters(in: .whitespaces),
-           header.hasPrefix("rules:"),
-           header.dropFirst("rules:".count).trimmingCharacters(in: .whitespaces).first.map({ $0 == "#" }) ?? true {
-            return lines.dropFirst().map { $0.hasPrefix("  ") ? String($0.dropFirst(2)) : $0 }.joined(separator: "\n")
+        if let header = lines.first?.trimmingCharacters(in: .whitespaces), header.hasPrefix("rules:") {
+            let suffix = header.dropFirst("rules:".count).trimmingCharacters(in: .whitespaces)
+            if suffix.isEmpty || suffix.hasPrefix("#") {
+                return lines.dropFirst().map { $0.hasPrefix("  ") ? String($0.dropFirst(2)) : $0 }.joined(separator: "\n")
+            }
         }
         return lines.joined(separator: "\n")
     }

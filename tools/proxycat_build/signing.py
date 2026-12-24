@@ -14,7 +14,7 @@ from pathlib import Path
 from xml.parsers.expat import ExpatError
 
 from . import distribution
-from .config import BuildError
+from .config import BuildError, absolute_path
 from .distribution import BUNDLE_ID, PLATFORMS
 from .process import require, run
 
@@ -284,7 +284,7 @@ def verify(
     if developer_id and platform == "ios":
         raise BuildError("Developer ID requires macOS", exit_code=2)
     platform = "macos" if developer_id else platform
-    source = Path(path or archive or distribution.latest_archive(platform)).expanduser().absolute()
+    source = absolute_path(path or archive or distribution.latest_archive(platform))
     team = team or os.environ.get("XCODE_DEVELOPMENT_TEAM")
     if archive or source.suffix == ".xcarchive":
         info = distribution.archive_info(source)
@@ -309,7 +309,7 @@ def verify(
 
 
 def _notary_path(path: Path, *, allow_zip: bool = False) -> Path:
-    path = Path(path).expanduser().absolute()
+    path = absolute_path(path)
     if path.suffix == ".app" and (path / "Contents/Info.plist").is_file():
         return path
     formats = (".dmg", ".pkg", ".zip") if allow_zip else (".dmg", ".pkg")

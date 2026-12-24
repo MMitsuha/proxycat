@@ -73,31 +73,15 @@ public struct WidgetStateSnapshot: Codable, Equatable, Sendable {
         self.updatedAt = updatedAt
     }
 
-    /// `YYYY-MM-DD` in `calendar` for `date`, in the fixed POSIX locale
-    /// so keys never depend on the user's region. Kept in the same
-    /// format as `DailyUsage.dayKey`; duplicated here because the
-    /// widget extension compiles this file without the Library models.
     public static func dayKey(for date: Date, calendar: Calendar = .current) -> String {
-        var cal = calendar
-        cal.locale = Locale(identifier: "en_US_POSIX")
-        let components = cal.dateComponents([.year, .month, .day], from: date)
-        return String(
-            format: "%04d-%02d-%02d",
-            components.year ?? 1970,
-            components.month ?? 1,
-            components.day ?? 1
-        )
+        DailyUsage.dayKey(for: date, calendar: calendar)
     }
 
     public var todayTotal: Int64 { Self.addBytes(todayUp, todayDown) }
     public var sessionTotal: Int64 { Self.addBytes(sessionUpTotal, sessionDownTotal) }
 
-    /// Sums byte counters with the same clamp-and-saturate rule the
-    /// dashboard uses (`TrafficSnapshot.addBytes`). Duplicated here so
-    /// this file stays dependency-free for the widget extension target.
     public static func addBytes(_ lhs: Int64, _ rhs: Int64) -> Int64 {
-        let (sum, overflow) = max(0, lhs).addingReportingOverflow(max(0, rhs))
-        return overflow ? .max : sum
+        TrafficSnapshot.addBytes(lhs, rhs)
     }
 
     /// True when the host has not published anything yet (fresh install,

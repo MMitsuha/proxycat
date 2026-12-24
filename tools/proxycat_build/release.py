@@ -10,7 +10,7 @@ from datetime import date
 from pathlib import Path
 
 from . import github_packages, project, versions, workflows, xcode
-from .config import ROOT, BuildError
+from .config import ROOT, BuildError, absolute_path
 from .process import require, run
 
 _NUMBER = r"(?:0|[1-9][0-9]*)"
@@ -288,7 +288,7 @@ def _packages(assets: list[Path]) -> list[Path]:
     packages = []
     names = set()
     for value in assets:
-        path = value.expanduser().absolute()
+        path = absolute_path(value)
         # gh interprets globs and "file#label" itself, even without a shell.
         if (any(char in str(path) for char in "*?[]#\\")
                 or not re.fullmatch(r"(?:ProxyCat|Pcat)(?:[-_.][A-Za-z0-9]+)*\.(?:ipa|pkg|dmg)",

@@ -348,20 +348,14 @@ public final class ProxiesStore {
         in group: Proxy, search: String, groupSearch: String, order: ProxySortOrder, hideUnavailable: Bool
     ) -> [ProxyMember] {
         let options = groupProbe(group)
-        let url = options.url
         let queries = searchTerms(search, groupSearch)
         var seen: Set<String> = []
         let members = (group.all ?? []).compactMap { name -> ProxyMember? in
             guard seen.insert(name).inserted, matches(name, queries) else { return nil }
-            let memberAddress = address(for: name, in: group.name)
-            let leaf = resolvedAddress(memberAddress)
-            let node = nodes[memberAddress]
-            let history = preferredHistory(nodes[leaf], fallback: memberAddress == leaf ? nil : node, url: url)
-            let delay = probeResults[.init(address: memberAddress, options: options)]
-                ?? probeResults[.init(address: leaf, options: options)] ?? history.last?.delay
-            let member = ProxyMember(
-                name: name, node: node, selectedLeaf: memberAddress == leaf ? nil : leaf.name,
-                delay: delay.flatMap { $0 > 0 ? $0 : nil }, quality: quality(of: history)
+            let address = address(for: name, in: group.name)
+            let leaf = resolvedAddress(address)
+            let member = makeMember(
+                at: address, node: nodes[address], options: options, leaf: leaf == address ? nil : leaf
             )
             return hideUnavailable && !member.isGroupLike && member.delay == nil ? nil : member
         }
@@ -375,15 +369,20 @@ public final class ProxiesStore {
         let members = provider.nodes.compactMap { node -> ProxyMember? in
             guard seen.insert(node.name).inserted, matches(node.name, queries) else { return nil }
             let address = NodeAddress(name: node.name, provider: provider.name)
-            let history = preferredHistory(node, url: options.url)
-            let delay = probeResults[.init(address: address, options: options)] ?? history.last?.delay
-            return ProxyMember(
-                name: node.name, node: node, selectedLeaf: nil,
-                delay: delay.flatMap { $0 > 0 ? $0 : nil },
-                quality: quality(of: history)
-            )
+            return makeMember(at: address, node: node, options: options)
         }
         return sorted(members, by: order)
+    }
+
+    private func makeMember(at address: NodeAddress, node: Proxy?, options: Probe, leaf: NodeAddress? = nil) -> ProxyMember {
+        let history = preferredHistory(leaf.flatMap { nodes[$0] }, fallback: node, url: options.url)
+        let delay = probeResults[.init(address: address, options: options)]
+            ?? leaf.flatMap { probeResults[.init(address: $0, options: options)] }
+            ?? history.last?.delay
+        return ProxyMember(
+            name: address.name, node: node, selectedLeaf: leaf?.name,
+            delay: delay.flatMap { $0 > 0 ? $0 : nil }, quality: quality(of: history)
+        )
     }
 
     private func searchTerms(_ searches: String...) -> [String] {
@@ -427,7 +426,7 @@ public final class ProxiesStore {
         return node.history
     }
 
-    private func preferredHistory(_ node: Proxy?, fallback: Proxy? = nil, url: String) -> [ProxyDelayPoint] {
+    private func preferredHistory(_ node: Proxy?, fallback: Proxy?, url: String) -> [ProxyDelayPoint] {
         let candidates = [node, fallback].compactMap { $0 }
         for candidate in candidates {
             if let history = exactHistory(candidate, url: url), !history.isEmpty { return history }
