@@ -98,6 +98,19 @@ extension View {
     }
 }
 
+extension Label {
+    /// In an iOS Form, the default style reserves a leading icon column
+    /// even when the icon disappears against a prominent button's tint.
+    func proxyCatFormActionLabel() -> some View {
+        self
+            #if os(iOS)
+            .labelStyle(.titleOnly)
+            #endif
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+    }
+}
+
 extension ToolbarItemPlacement {
     static var proxyCatLeading: Self {
         #if os(macOS)

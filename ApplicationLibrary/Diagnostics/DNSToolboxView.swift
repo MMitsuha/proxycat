@@ -58,7 +58,7 @@ struct DNSToolboxView: View {
                 }
                 Button { begin(.query) } label: {
                     Label(mapping ? "Look Up Mapping" : "Resolve", systemImage: "magnifyingglass")
-                        .frame(maxWidth: .infinity)
+                        .proxyCatFormActionLabel()
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(!canQuery)

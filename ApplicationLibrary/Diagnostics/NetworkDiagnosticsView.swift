@@ -137,7 +137,7 @@ struct NetworkDiagnosticsView: View {
                     running = true
                 } label: {
                     Label(report == nil ? "Run Diagnostics" : "Run Again", systemImage: "waveform.path.ecg")
-                        .frame(maxWidth: .infinity)
+                        .proxyCatFormActionLabel()
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(NetworkDiagnostics.target(host) == nil)
