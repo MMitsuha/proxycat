@@ -37,6 +37,16 @@ public struct DashboardView: View {
         .navigationTitle("ProxyCat")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.large)
+        .toolbar {
+            ToolbarItem(placement: .proxyCatTrailing) {
+                NavigationLink {
+                    NetworkDiagnosticsView()
+                } label: {
+                    Label("Network Diagnostics", systemImage: "waveform.path.ecg")
+                }
+                .accessibilityIdentifier("dashboard.diagnostics")
+            }
+        }
         #endif
         .errorAlert($connectError, title: "Cannot connect", hapticFeedback: true)
     }

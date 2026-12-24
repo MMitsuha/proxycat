@@ -36,6 +36,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             }
             #endif
         } catch {
+            NetworkEventStore.shared.record(.tunnelStartFailed)
             Self.logger.error("startTunnel failed: \(error.localizedDescription)")
             // A failure can happen anywhere between "memory monitor up"
             // and "mihomo fully started". Tear down everything the
@@ -135,6 +136,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         await pathMonitor.startAndWaitForPath()
         #endif
         try LibmihomoBridge.start()
+        TrafficAnalysisCollector.start()
 
         #if os(iOS)
         // 6. Watch the OS default network path. iOS surfaces Wi-Fi ↔
@@ -169,6 +171,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             Self.reloadWidgets()
         }
         #endif
+        TrafficAnalysisCollector.stop()
         pathMonitor.stop()
         // Flush before mihomo shuts down so the trailing "session ended"
         // marker reflects the real reason for stopping. (Stop() also

@@ -88,6 +88,7 @@ final class NetworkPathMonitor {
     private let queue = DispatchQueue(label: "io.proxycat.pcat.path", qos: .utility)
 
     private var monitor: NWPathMonitor?
+    private var timeline = NetworkPathRecorder()
     private var generation = 0
     private var baseline: Baseline = .awaiting
     private var currentSignature: PathSignature?
@@ -141,6 +142,7 @@ final class NetworkPathMonitor {
         LibmihomoBridge.setTunnelUplink("")
         #endif
         LibmihomoBridge.setScriptNetworkType("unavailable")
+        TrafficAnalysisCollector.setNetworkType("unavailable")
     }
 
     /// Treat every wake as a potential interface change, but throttle the
@@ -162,6 +164,7 @@ final class NetworkPathMonitor {
     /// Must be called from `queue`.
     private func resetState() {
         generation += 1
+        timeline = NetworkPathRecorder()
         pendingWorkItem?.cancel()
         pendingWorkItem = nil
         pendingClosesConnections = false
@@ -178,6 +181,7 @@ final class NetworkPathMonitor {
     /// fresh route.
     private func handlePathUpdate(_ path: NWPath, generation: Int) {
         guard generation == self.generation else { return }
+        timeline.observe(path)
         let signature = PathSignature(path)
         #if os(macOS)
         // New dials must switch immediately, before the debounced DNS reset.
@@ -187,6 +191,7 @@ final class NetworkPathMonitor {
             signature.usesWiFi ? "wifi" : signature.usesCellular ? "cellular" :
             signature.usesWired ? "wired" : "other"
         LibmihomoBridge.setScriptNetworkType(network)
+        TrafficAnalysisCollector.setNetworkType(network)
         logger.info(
             "NWPathMonitor update generation=\(generation) baseline=\(baseline.logDescription) \(describe(path))"
         )

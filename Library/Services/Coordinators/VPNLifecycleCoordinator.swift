@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import NetworkExtension
 
 // MARK: - VPN lifecycle
@@ -12,6 +13,7 @@ public final class VPNLifecycleCoordinator {
     private let profile: ExtensionProfile
     private let commandClient: CommandClient
     private var observationTask: Task<Void, Never>?
+    private var pathTask: Task<Void, Never>?
 
     public init(profile: ExtensionProfile, commandClient: CommandClient) {
         self.profile = profile
@@ -30,6 +32,9 @@ public final class VPNLifecycleCoordinator {
                 guard !Task.isCancelled else { return }
                 guard status != last else { continue }
                 last = status
+                if let state = NetworkEvent.VPNState(status) {
+                    NetworkEventStore.shared.record(.vpn(state))
+                }
                 self?.apply(status)
             }
         }
@@ -37,9 +42,28 @@ public final class VPNLifecycleCoordinator {
 
     deinit {
         observationTask?.cancel()
+        pathTask?.cancel()
     }
 
     private func apply(_ status: NEVPNStatus) {
+        // While the tunnel runs, its own monitor records path changes, even
+        // when the host is suspended. Avoid counting the same change twice.
+        if status == .invalid || status == .disconnected {
+            if pathTask == nil {
+                pathTask = Task {
+                    let monitor = NWPathMonitor()
+                    defer { monitor.cancel() }
+                    var recorder = NetworkPathRecorder()
+                    for await path in monitor {
+                        guard !Task.isCancelled else { return }
+                        recorder.observe(path)
+                    }
+                }
+            }
+        } else {
+            pathTask?.cancel()
+            pathTask = nil
+        }
         switch status {
         case .connecting, .connected, .reasserting:
             commandClient.connect()

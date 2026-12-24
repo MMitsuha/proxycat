@@ -284,6 +284,9 @@ func Start() error {
 		err = buildAndApplyConfig(session.initialBytes, func() (*config.Config, error) {
 			return prepareDecodedConfig(session.profile.RawConfig, session.size, session.settings)
 		}, applyNativeConfig)
+		if err == nil {
+			trafficProfileID.Store(session.settings.ActiveProfileID)
+		}
 	} else {
 		err = applyActiveConfig()
 	}
@@ -342,9 +345,13 @@ func applyActiveConfig() error {
 	if err != nil {
 		return err
 	}
-	return buildAndApplyConfig(before, func() (*config.Config, error) {
+	err = buildAndApplyConfig(before, func() (*config.Config, error) {
 		return prepareConfig(yaml, settings)
 	}, applyNativeConfig)
+	if err == nil {
+		trafficProfileID.Store(settings.ActiveProfileID)
+	}
+	return err
 }
 
 // Keep the matchers and footprint history for the last successful
@@ -376,6 +383,7 @@ func buildAndApplyConfig(before int64, build func() (*config.Config, error), app
 		return err
 	}
 	applied = true
+	setTrafficAdapters(cfg.Proxies)
 	if coreReloadGuard != nil && before > 0 {
 		coreReloadGuard.lastBuildBytes = max(0, max(afterParse, MemoryUsage())-before)
 	}
@@ -594,6 +602,7 @@ func Stop() {
 
 	pendingSession = nil
 	runningSession = nil
+	trafficProfileID.Store("")
 	pendingFd = 0
 	if !started.Swap(false) {
 		clearTunnelSockets()

@@ -11,6 +11,7 @@ struct ProxyGroupCard: View {
     let scroll: ScrollViewProxy
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var qualityMember: ProxyMember?
 
     var body: some View {
         ProxyCollectionCard(
@@ -57,15 +58,19 @@ struct ProxyGroupCard: View {
             ProxyMemberGrid(isCardLayout: showCards, isEmpty: members.isEmpty) {
                 ForEach(members) { member in
                     ProxyMemberCard(
-                        member: member, url: store.testURL(for: group), isSelected: group.now == member.name,
+                        member: member, order: order, url: store.testURL(for: group), isSelected: group.now == member.name,
                         isTesting: store.isTesting(member.name, in: group),
                         isChangingRouting: store.isChangingRouting(in: group.name) || store.groupTesting.contains(group.name),
                         onSelect: group.isSelectable ? { Task { await store.select(group: group, name: member.name) } } : nil,
-                        onTest: { Task { await store.testNode(member.name, in: group) } }
+                        onTest: { Task { await store.testNode(member.name, in: group) } },
+                        onQuality: { qualityMember = member }
                     )
                     .id(ProxyMemberLocation(group: group.name, node: member.name))
                 }
             }
+        }
+        .sheet(item: $qualityMember) { member in
+            ProxyQualityView(member: member, store: store, source: .group(group))
         }
     }
 }
@@ -76,6 +81,7 @@ struct ProxyProviderCard: View {
     let search: String
     let order: ProxySortOrder
     let showCards: Bool
+    @State private var qualityMember: ProxyMember?
 
     var body: some View {
         ProxyCollectionCard(
@@ -104,12 +110,16 @@ struct ProxyProviderCard: View {
             ProxyMemberGrid(isCardLayout: showCards, isEmpty: members.isEmpty) {
                 ForEach(members) { member in
                     ProxyMemberCard(
-                        member: member, url: store.testURL(for: provider), isSelected: false,
+                        member: member, order: order, url: store.testURL(for: provider), isSelected: false,
                         isTesting: store.isTesting(member.name, in: provider), isChangingRouting: false,
-                        onSelect: nil, onTest: { Task { await store.testNode(member.name, in: provider) } }
+                        onSelect: nil, onTest: { Task { await store.testNode(member.name, in: provider) } },
+                        onQuality: { qualityMember = member }
                     )
                 }
             }
+        }
+        .sheet(item: $qualityMember) { member in
+            ProxyQualityView(member: member, store: store, source: .provider(provider))
         }
     }
 }
@@ -202,14 +212,53 @@ private struct ProxyMemberGrid<Content: View>: View {
 private struct ProxyMemberCard: View {
     @State private var showingScripts = false
     let member: ProxyMember
+    let order: ProxySortOrder
     let url: String
     let isSelected: Bool
     let isTesting: Bool
     let isChangingRouting: Bool
     let onSelect: (() -> Void)?
     let onTest: () -> Void
+    let onQuality: () -> Void
 
     var body: some View {
+        VStack(spacing: 0) {
+            controls
+            if member.supportsQualityHistory {
+                qualityButton
+            }
+        }
+        .background(isSelected ? Color.accentColor.opacity(0.13) : ProxyCatUI.pageBackground, in: shape)
+        .overlay { shape.strokeBorder(isSelected ? Color.accentColor.opacity(0.55) : .primary.opacity(0.06)) }
+        .contextMenu {
+            if member.supportsQualityHistory {
+                Button(action: onQuality) {
+                    Label("Quality history", systemImage: "chart.xyaxis.line")
+                }
+            }
+            if member.node?.isGroup == false {
+                Button { showingScripts = true } label: {
+                    Label("Node Scripts", systemImage: "terminal")
+                }
+                .accessibilityIdentifier("proxies.scripts.\(member.name)")
+            }
+        }
+        .sheet(isPresented: $showingScripts) {
+            NavigationStack {
+                ScriptJobsView(node: member.name)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Done") { showingScripts = false }
+                        }
+                    }
+            }
+            #if os(macOS)
+            .frame(minWidth: 480, minHeight: 360)
+            #endif
+        }
+    }
+
+    private var controls: some View {
         HStack(spacing: 0) {
             if let onSelect {
                 Button {
@@ -249,29 +298,39 @@ private struct ProxyMemberCard: View {
             .accessibilityValue(member.delay.map { Text("\($0) ms") } ?? Text("No latency measurement"))
         }
         .padding(.trailing, 4)
-        .background(isSelected ? Color.accentColor.opacity(0.13) : ProxyCatUI.pageBackground, in: shape)
-        .overlay { shape.strokeBorder(isSelected ? Color.accentColor.opacity(0.55) : .primary.opacity(0.06)) }
-        .contextMenu {
-            if member.node?.isGroup == false {
-                Button { showingScripts = true } label: {
-                    Label("Node Scripts", systemImage: "terminal")
-                }
-                .accessibilityIdentifier("proxies.scripts.\(member.name)")
-            }
-        }
-        .sheet(isPresented: $showingScripts) {
-            NavigationStack {
-                ScriptJobsView(node: member.name)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Done") { showingScripts = false }
-                        }
+    }
+
+    private var qualityButton: some View {
+        Button(action: onQuality) {
+            HStack(spacing: 5) {
+                Image(systemName: "chart.xyaxis.line")
+                if order == .jitterAscending, let summary = member.qualitySummary {
+                    Text("Jitter")
+                    Spacer(minLength: 0)
+                    if let jitter = summary.jitter {
+                        Text("\(jitter, format: .number.precision(.fractionLength(0...1))) ms")
+                    } else {
+                        Text(verbatim: "—")
                     }
+                } else if let rate = member.qualitySummary?.availability {
+                    Text("Availability")
+                    Spacer(minLength: 0)
+                    Text(rate, format: .percent.precision(.fractionLength(0...1)))
+                } else {
+                    Text("Quality history")
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.forward")
+                }
             }
-            #if os(macOS)
-            .frame(minWidth: 480, minHeight: 360)
-            #endif
+            .font(.caption2.weight(.medium).monospacedDigit())
+            .foregroundStyle(Color.accentColor)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 34)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityHint(Text("Quality history"))
+        .accessibilityIdentifier("proxies.quality.\(member.name)")
     }
 
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 10) }

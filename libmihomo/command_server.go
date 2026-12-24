@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/metacubex/mihomo/adapter/outboundgroup"
+	"github.com/metacubex/mihomo/component/resolver"
 	"github.com/metacubex/mihomo/log"
 	"github.com/metacubex/mihomo/tunnel"
 	"google.golang.org/grpc"
@@ -362,6 +364,35 @@ func doControllerRequest(
 	}
 
 	path := req.GetPath()
+	// Native-only queries. These never reach the user-facing REST server.
+	if method == http.MethodGet && path == "/proxycat/applied-profile" {
+		// The command server may accept requests before Start finishes.
+		startMu.Lock()
+		defer startMu.Unlock()
+		return &pb.ControllerRequestResponse{Status: http.StatusOK, Body: []byte(trafficProfileID.Load())}, nil
+	}
+	if method == http.MethodPost && path == "/proxycat/dns-mapping" {
+		ip, err := netip.ParseAddr(string(req.Body))
+		if err != nil || ip.Zone() != "" {
+			return &pb.ControllerRequestResponse{Status: http.StatusBadRequest}, nil
+		}
+		// A reload replaces the mapper along with the rest of the DNS configuration.
+		startMu.Lock()
+		defer startMu.Unlock()
+		mapper := resolver.DefaultHostMapper
+		var result struct {
+			Enabled bool   `json:"enabled"`
+			Fake    bool   `json:"fake"`
+			Host    string `json:"host"`
+		}
+		if mapper != nil {
+			result.Enabled = mapper.MappingEnabled()
+			result.Fake = mapper.IsFakeIP(ip)
+			result.Host, _ = mapper.FindHostByIP(ip)
+		}
+		data, err := json.Marshal(result)
+		return &pb.ControllerRequestResponse{Status: http.StatusOK, Body: data}, err
+	}
 	if method == http.MethodPost && path == "/proxycat/group-members" {
 		return groupMemberSources(req.Body)
 	}

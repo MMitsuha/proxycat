@@ -7,6 +7,10 @@ struct AdvancedSettingsView: View {
 
         Form {
             Section("Diagnostics") {
+                ProxyCatNavigationRow(title: "Network Diagnostics", systemImage: "waveform.path.ecg",
+                                      accessibilityID: "settings.networkDiagnostics") {
+                    NetworkDiagnosticsView()
+                }
                 LabeledContent("App Group") {
                     Text(AppConfiguration.appGroupID)
                         .font(.caption)

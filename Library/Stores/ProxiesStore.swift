@@ -1,8 +1,10 @@
+import CryptoKit
 import Foundation
 import Observation
 
 public enum ProxySortOrder: String, CaseIterable, Sendable {
-    case configuration, latencyAscending, latencyDescending, qualityAscending, qualityDescending, nameAscending, nameDescending
+    case configuration, latencyAscending, latencyDescending, qualityAscending, qualityDescending
+    case availabilityDescending, jitterAscending, nameAscending, nameDescending
 }
 
 public struct ProxyMember: Identifiable {
@@ -11,6 +13,10 @@ public struct ProxyMember: Identifiable {
     public let selectedLeaf: String?
     public let delay: Int?
     public let quality: Int
+    public let qualitySummary: ProxyQualitySummary?
+    fileprivate let qualityKey: String?
+    fileprivate let qualityProfileID: UUID?
+    public var supportsQualityHistory: Bool { qualityKey != nil }
     public var id: String { name }
 
     fileprivate var isGroupLike: Bool {
@@ -34,6 +40,7 @@ public final class ProxiesStore {
 
     private var nodes: [NodeAddress: Proxy] = [:]
     private var providerByNode: [String: String] = [:]
+    private var ambiguousNodeNames: Set<String> = []
     private var groupSources: [String: [String: [String]]] = [:]
     private var providerByName: [String: ProxyProvider] = [:]
     private var probeResults: [ProbeRequest: Int] = [:]
@@ -44,6 +51,9 @@ public final class ProxiesStore {
 
     @ObservationIgnored private let controller: MihomoController
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let qualityHistory: ProxyQualityHistory
+    @ObservationIgnored private var qualityKeys: [ProbeRequest: String] = [:]
+    private var profileID: UUID?
     @ObservationIgnored private static let expandedKey = "io.proxycat.proxies.expanded"
     @ObservationIgnored private static let searchesKey = "io.proxycat.proxies.groupSearches"
     public static let autoCloseKey = "io.proxycat.proxies.autoCloseConnections"
@@ -57,18 +67,24 @@ public final class ProxiesStore {
         self.init(controller: MihomoController(transport: transport), defaults: defaults)
     }
 
-    public init(controller: MihomoController, defaults: UserDefaults = .standard) {
+    public convenience init(controller: MihomoController, defaults: UserDefaults = .standard) {
+        self.init(controller: controller, defaults: defaults, qualityHistory: .shared)
+    }
+
+    init(controller: MihomoController, defaults: UserDefaults = .standard, qualityHistory: ProxyQualityHistory) {
         self.controller = controller
         self.defaults = defaults
+        self.qualityHistory = qualityHistory
         expanded = Set(defaults.stringArray(forKey: Self.expandedKey) ?? [])
         groupSearches = defaults.dictionary(forKey: Self.searchesKey) as? [String: String] ?? [:]
     }
 
-    public func refresh(configurationRevision: Int? = nil) async {
-        if let configurationRevision, configurationRevision != self.configurationRevision {
+    public func refresh(configurationRevision: Int? = nil, profileID: UUID? = nil) async {
+        if let configurationRevision, configurationRevision != self.configurationRevision || profileID != self.profileID {
             // A failed read of the new configuration must never leave the old nodes actionable.
             reset()
             self.configurationRevision = configurationRevision
+            self.profileID = profileID
         }
         let generation = self.generation
         refreshID &+= 1
@@ -116,12 +132,16 @@ public final class ProxiesStore {
                 }
             }
             let sources = groups.isEmpty ? [:] : try await controller.groupMemberSources(ambiguous)
+            if self.configurationRevision != nil { await qualityHistory.load() }
             guard generation == self.generation, requestID == refreshID, !Task.isCancelled else { return }
+            NetworkEventStore.shared.observeProxyChanges(from: self.groups, to: groups)
             self.groups = groups
             self.providers = providers
             providerByName = allProviders
             nodes = merged
+            qualityKeys.removeAll(keepingCapacity: true)
             providerByNode = owners
+            ambiguousNodeNames = ambiguous
             groupSources = sources
             probeResults = [:]
             hasLoaded = true
@@ -175,6 +195,7 @@ public final class ProxiesStore {
             }
         } catch {
             guard generation == self.generation else { return }
+            if !Task.isCancelled { NetworkEventStore.shared.record(.proxyChangeFailed) }
             loadError = error.localizedDescription
         }
     }
@@ -211,12 +232,14 @@ public final class ProxiesStore {
         guard testingNodes.insert(request.address).inserted else { return }
         let generation = self.generation
         defer {
+            qualityHistory.flush()
             if generation == self.generation { testingNodes.remove(request.address) }
         }
         let result = await probe(request, generation: generation)
         guard generation == self.generation, !Task.isCancelled else { return }
         await refresh()
         guard generation == self.generation, !Task.isCancelled else { return }
+        if result.delay <= 0 { NetworkEventStore.shared.record(.proxyTestFailed) }
         probeResults[request] = result.delay
     }
 
@@ -274,10 +297,14 @@ public final class ProxiesStore {
 
     public func reset() {
         generation &+= 1
+        configurationRevision = nil
+        profileID = nil
+        qualityKeys = [:]
         groups = []
         providers = []
         nodes = [:]
         providerByNode = [:]
+        ambiguousNodeNames = []
         groupSources = [:]
         providerByName = [:]
         probeResults = [:]
@@ -296,6 +323,28 @@ public final class ProxiesStore {
     }
 
     public func clearLoadError() { loadError = nil }
+
+    /// The tunnel may identify its applied profile after this revision's
+    /// controller snapshot arrives. Changing the scope needs no extra poll.
+    public func setQualityProfile(_ id: UUID?) {
+        guard profileID != id else { return }
+        qualityKeys = [:]
+        profileID = id
+    }
+
+    public func qualitySamples(for member: ProxyMember) -> [ProxyQualitySample] {
+        guard member.qualityProfileID == profileID, let key = member.qualityKey else { return [] }
+        return qualityHistory[key]?.samples ?? []
+    }
+
+    public func clearQualityHistory(for member: ProxyMember) {
+        guard member.qualityProfileID == profileID, let key = member.qualityKey else { return }
+        qualityHistory.clear(key)
+    }
+
+    public var hasQualityHistory: Bool { !qualityHistory.isEmpty }
+
+    public func clearAllQualityHistory() { qualityHistory.clearAll() }
 
     public func groupSearch(_ name: String) -> String { groupSearches[name] ?? "" }
 
@@ -354,8 +403,12 @@ public final class ProxiesStore {
             guard seen.insert(name).inserted, matches(name, queries) else { return nil }
             let address = address(for: name, in: group.name)
             let leaf = resolvedAddress(address)
+            // Older tunnels cannot disambiguate identical provider namesakes.
+            // Their individual provider cards still have an exact identity.
+            let knownSource = !ambiguousNodeNames.contains(name) || groupSources[group.name]?[name]?.count == 1
             let member = makeMember(
-                at: address, node: nodes[address], options: options, leaf: leaf == address ? nil : leaf
+                at: address, node: nodes[address], options: options, leaf: leaf == address ? nil : leaf,
+                knownSource: knownSource
             )
             return hideUnavailable && !member.isGroupLike && member.delay == nil ? nil : member
         }
@@ -374,14 +427,21 @@ public final class ProxiesStore {
         return sorted(members, by: order)
     }
 
-    private func makeMember(at address: NodeAddress, node: Proxy?, options: Probe, leaf: NodeAddress? = nil) -> ProxyMember {
+    private func makeMember(
+        at address: NodeAddress, node: Proxy?, options: Probe, leaf: NodeAddress? = nil, knownSource: Bool = true
+    ) -> ProxyMember {
         let history = preferredHistory(leaf.flatMap { nodes[$0] }, fallback: node, url: options.url)
-        let delay = probeResults[.init(address: address, options: options)]
+        let request = ProbeRequest(address: address, options: options)
+        let key = knownSource ? qualityKey(for: request) : nil
+        let series = key.flatMap { qualityHistory[$0] }
+        let delay = probeResults[request]
             ?? leaf.flatMap { probeResults[.init(address: $0, options: options)] }
             ?? history.last?.delay
         return ProxyMember(
             name: address.name, node: node, selectedLeaf: leaf?.name,
-            delay: delay.flatMap { $0 > 0 ? $0 : nil }, quality: quality(of: history)
+            delay: delay.flatMap { $0 > 0 ? $0 : nil },
+            quality: series?.score ?? ProxyQualitySummary.score(delays: history.map(\.delay)),
+            qualitySummary: series?.summary, qualityKey: key, qualityProfileID: profileID
         )
     }
 
@@ -437,17 +497,21 @@ public final class ProxiesStore {
         return []
     }
 
-    private func quality(of history: [ProxyDelayPoint]) -> Int {
-        let successes = history.compactMap { $0.delay > 0 ? Double($0.delay) : nil }
-        guard !successes.isEmpty else { return 0 }
-        let count = Double(successes.count)
-        let mean = successes.reduce(0, +) / count
-        let latencyScore = min(100, max(0, 100 * (1 - log10(mean / 50) / 2))).rounded()
-        let variance = successes.reduce(0) { $0 + pow($1 - mean, 2) } / count
-        let variation = sqrt(variance) / mean
-        let stabilityScore = successes.count == 1 ? 50 : min(100, max(0, 100 * (1 - (variation - 0.1) / 0.4))).rounded()
-        let successRate = (100 * count / Double(history.count)).rounded()
-        return Int((0.5 * latencyScore + 0.3 * stabilityScore + 0.2 * successRate).rounded())
+    private func qualityKey(for request: ProbeRequest) -> String? {
+        if let cached = qualityKeys[request] { return cached }
+        // A group test exercises a routing policy. Its selected child can
+        // change mid-test, so never transfer a group result to that child.
+        guard let profileID, let node = nodes[request.address], !node.isGroup, !node.isSelectable,
+              node.type != "LoadBalance" else { return nil }
+        let options = request.options
+        let fields: [String?] = [
+            profileID.uuidString, request.address.provider, request.address.name, node.type,
+            options.url, String(options.timeout), options.expected
+        ]
+        guard let encoded = try? JSONEncoder().encode(fields) else { return nil }
+        let key = Data(SHA256.hash(data: encoded)).base64EncodedString()
+        qualityKeys[request] = key
+        return key
     }
 
     private func sorted(_ members: [ProxyMember], by order: ProxySortOrder) -> [ProxyMember] {
@@ -458,15 +522,19 @@ public final class ProxiesStore {
             case .configuration: return false
             case .nameAscending: return lhs.name.localizedCompare(rhs.name) == .orderedAscending
             case .nameDescending: return lhs.name.localizedCompare(rhs.name) == .orderedDescending
-            case .latencyAscending, .latencyDescending, .qualityAscending, .qualityDescending:
+            case .availabilityDescending:
+                return (lhs.qualitySummary?.availability ?? -1) > (rhs.qualitySummary?.availability ?? -1)
+            case .jitterAscending:
+                return (lhs.qualitySummary?.jitter ?? .infinity) < (rhs.qualitySummary?.jitter ?? .infinity)
+            case .qualityAscending, .qualityDescending:
+                let left = lhs.qualitySummary != nil || lhs.delay != nil
+                let right = rhs.qualitySummary != nil || rhs.delay != nil
+                if left != right { return left }
+                return order == .qualityAscending ? lhs.quality < rhs.quality : lhs.quality > rhs.quality
+            case .latencyAscending, .latencyDescending:
                 if (lhs.delay == nil) != (rhs.delay == nil) { return lhs.delay != nil }
                 guard let left = lhs.delay, let right = rhs.delay else { return false }
-                switch order {
-                case .latencyAscending: return left < right
-                case .latencyDescending: return left > right
-                case .qualityAscending: return lhs.quality < rhs.quality
-                default: return lhs.quality > rhs.quality
-                }
+                return order == .latencyAscending ? left < right : left > right
             }
         }
     }
@@ -525,6 +593,7 @@ public final class ProxiesStore {
             batchProgress = 0
         }
         defer {
+            qualityHistory.flush()
             if generation == self.generation {
                 groupTesting.subtract(groups.map(\.name))
                 providerTesting.subtract(providers.map(\.name))
@@ -667,6 +736,7 @@ public final class ProxiesStore {
             for waiter in running.waiters { waiter.resume(returning: reading) }
         }
         guard generation == self.generation, !Task.isCancelled || !running.waiters.isEmpty else { return reading }
+        let key = qualityKey(for: request)
         do {
             let delay = try await controller.proxyDelay(
                 name: request.address.name, provider: request.address.provider, url: request.options.url,
@@ -675,6 +745,18 @@ public final class ProxiesStore {
             reading = ProbeReading(request: request, delay: delay, error: nil)
         } catch {
             reading = ProbeReading(request: request, delay: 0, error: error.localizedDescription)
+            // Only these controller responses mean the node test failed.
+            // IPC, cancellation, malformed replies and missing nodes do not.
+            guard case .requestFailed(let status, _) = error, status == 503 || status == 504 else {
+                return reading
+            }
+        }
+        // This is the sole producer, before any shared waiters resume. The
+        // next /proxies refresh can contain this same test in multiple arrays.
+        if let key, generation == self.generation, !Task.isCancelled, reading.delay >= 0,
+           key == qualityKey(for: request) {
+            let sample = ProxyQualitySample(date: Date(), delay: reading.delay == 0 ? nil : reading.delay)
+            qualityHistory.buffer(sample, for: key)
         }
         return reading
     }

@@ -11,13 +11,14 @@ public struct ProfileDownloadView: View {
     @State private var name = ""
     @State private var nameEdited = false
     @State private var automaticallyUpdates = true
+    @State private var subscription = SubscriptionDraft()
 
     public init() {}
 
     public var body: some View {
         ProfileImportForm(
             name: name, saveSystemImage: "tray.and.arrow.down",
-            canImport: parsedURL != nil, save: download
+            canImport: parsedURL != nil && subscription.values != nil, save: download
         ) {
             Section("URL") {
                 TextField("https://example.com/sub", text: $urlText)
@@ -48,6 +49,14 @@ public struct ProfileDownloadView: View {
             } footer: {
                 Text("Allow this profile to update automatically when enabled in Settings. Updates replace the saved YAML.")
             }
+
+            Section {
+                DisclosureGroup("Manual Values") {
+                    SubscriptionFields(draft: $subscription)
+                }
+            } footer: {
+                Text("Usage and expiry are read on download. You can fill in missing values here or later in Subscription Details.")
+            }
         }
         .navigationTitle("Download Profile")
     }
@@ -62,7 +71,8 @@ public struct ProfileDownloadView: View {
 
     private func download(name: String) async throws {
         guard let url = parsedURL else { throw ProfileError.invalidURL }
-        try await store.importRemote(from: url, name: name, automaticallyUpdates: automaticallyUpdates)
+        try await store.importRemote(from: url, name: name, automaticallyUpdates: automaticallyUpdates,
+                                     subscriptionDefaults: subscription.values)
     }
 
     private var parsedURL: URL? {

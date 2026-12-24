@@ -49,6 +49,7 @@ type moduleParameter struct {
 }
 
 type moduleOutput struct {
+	Impact      *moduleImpact     `json:"impact,omitempty"`
 	Bypass      []string          `json:"-"`
 	ExtraScopes []modulePortScope `json:"-"`
 	Routes      moduleRoutes      `json:"-"`
@@ -80,6 +81,9 @@ func CompileModule(inputJSON string) string {
 		if err == nil {
 			err = new(config.Config).ApplyMitmModules(modules)
 			output.ScopeKey = moduleScopeKey(modules, input, output)
+			if err == nil {
+				output.Impact = describeModuleImpact(modules, output.Routes)
+			}
 		}
 		if err != nil {
 			output.Error = err.Error()

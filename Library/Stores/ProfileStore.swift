@@ -9,7 +9,9 @@ import Observation
 /// CoreData / GRDB dependency to keep the binary small.
 @MainActor @Observable
 public final class ProfileStore {
-    public static let shared = ProfileStore(requiresProfile: { ExtensionProfile.shared.requiresActiveProfile })
+    public static let shared = ProfileStore(
+        requiresProfile: { ExtensionProfile.shared.requiresActiveProfile }, subscriptionAlerts: SubscriptionAlerts()
+    )
 
     /// Posted whenever the active profile selection changes, or the
     /// active profile's YAML on disk is rewritten. Picked up by
@@ -23,6 +25,7 @@ public final class ProfileStore {
     private static let automaticUpdateInterval: TimeInterval = 24 * 60 * 60
 
     public private(set) var profiles: [Profile] = []
+    public private(set) var failedSubscriptionUpdates: Set<UUID> = []
     /// Mirror of `runtime.activeProfileID`. Read-only
     /// from outside; mutate exclusively through `setActive` / `delete`
     /// so RuntimeSettings (the cross-process source of truth) stays
@@ -33,6 +36,7 @@ public final class ProfileStore {
     @ObservationIgnored private let root: URL
     @ObservationIgnored private let runtime: RuntimeSettings
     @ObservationIgnored private let requiresProfile: @MainActor () -> Bool
+    @ObservationIgnored private let subscriptionAlerts: SubscriptionAlerts?
     private var directory: URL { root.appendingPathComponent("Profiles", isDirectory: true) }
     private var indexURL: URL { directory.appendingPathComponent(AppConfiguration.profileIndexFileName) }
     @ObservationIgnored private let logger = ProxyCatLogger(
@@ -46,10 +50,11 @@ public final class ProfileStore {
     @ObservationIgnored private var isSeeding = false
 
     init(root: URL = FilePath.sharedDirectory, runtime: RuntimeSettings = .shared,
-         requiresProfile: @escaping @MainActor () -> Bool = { false }) {
+         requiresProfile: @escaping @MainActor () -> Bool = { false }, subscriptionAlerts: SubscriptionAlerts? = nil) {
         self.root = root
         self.runtime = runtime
         self.requiresProfile = requiresProfile
+        self.subscriptionAlerts = subscriptionAlerts
         reload()
     }
 
@@ -79,6 +84,7 @@ public final class ProfileStore {
             try runtime.setActiveProfileID(repairedID)
             activeProfileID = repairedID
             catalogLoaded = true
+            subscriptionAlerts?.reconcile(profiles)
         } catch {
             logger.error("Could not repair active profile: \(error.localizedDescription)")
             activeProfileID = runtime.activeProfileID
@@ -184,7 +190,7 @@ public final class ProfileStore {
 
     private func saveContent(
         _ yaml: ValidatedProfileYAML, of profile: Profile, name: String?, generation: Int,
-        skipUnchanged: Bool = false, expectedYAML: String? = nil
+        subscriptionUsage: SubscriptionUsage? = nil, expectedYAML: String? = nil
     ) async throws {
         let before = try profiles[currentIndex(for: profile, generation: generation)]
         if name != nil, before.name != profile.name { throw ProfileError.contentChanged }
@@ -196,7 +202,8 @@ public final class ProfileStore {
             if let expectedYAML, try !Data(contentsOf: destination).elementsEqual(expectedYAML.utf8) {
                 throw ProfileError.contentChanged
             }
-            if skipUnchanged, let existing = try? Data(contentsOf: destination), existing.elementsEqual(yaml.content.utf8) {
+            if subscriptionUsage != nil, let existing = try? Data(contentsOf: destination),
+               existing.elementsEqual(yaml.content.utf8) {
                 return false
             }
             try Data(yaml.content.utf8).write(to: staging, options: .atomic)
@@ -210,6 +217,9 @@ public final class ProfileStore {
         }
         var updated = profiles
         updated[index].lastUpdated = .now
+        if let subscriptionUsage {
+            updated[index].subscriptionUsage = subscriptionUsage.following(before.subscriptionUsage)
+        }
         if let name, !name.isEmpty { updated[index].name = name }
         if changed {
             try item.install(at: destination) {
@@ -218,6 +228,7 @@ public final class ProfileStore {
         } else {
             try JSONFileStore.save(updated, to: indexURL.path)
         }
+        if subscriptionUsage != nil { didRefresh(before, updated[index]) }
         publish(updated, active: activeProfileID, reloadActive: changed && profile.id == activeProfileID)
     }
 
@@ -263,14 +274,23 @@ public final class ProfileStore {
     public func importYAML(
         _ validatedYAML: ValidatedProfileYAML, name: String, remoteURL: URL? = nil, automaticallyUpdates: Bool = true
     ) async throws -> Profile {
+        try await install(validatedYAML, name: name, remoteURL: remoteURL, automaticallyUpdates: automaticallyUpdates)
+    }
+
+    private func install(
+        _ validatedYAML: ValidatedProfileYAML, name: String, remoteURL: URL?, automaticallyUpdates: Bool,
+        usage: SubscriptionUsage? = nil, defaults: SubscriptionValues? = nil
+    ) async throws -> Profile {
         try checkWritable()
         let generation = restoreGeneration
         let id = UUID()
-        let profile = Profile(
+        var profile = Profile(
             id: id, name: name, fileName: id.uuidString + ".yaml", remoteURL: remoteURL,
             lastUpdated: remoteURL != nil ? .now : nil,
             automaticallyUpdates: automaticallyUpdates
         )
+        profile.subscriptionUsage = usage
+        profile.subscriptionDefaults = defaults == SubscriptionValues() ? nil : defaults
         var item = StagedItem()
         let staging = item.url
         defer { item.cleanUp() }
@@ -300,14 +320,16 @@ public final class ProfileStore {
     }
 
     /// Downloads, validates, and imports a remote profile in one pipeline.
-    /// The validated token is passed directly into `importYAML` so the same
+    /// The validated token is passed directly into installation so the same
     /// fetched YAML is never parsed twice before being written.
     @discardableResult
-    public func importRemote(from url: URL, name: String, automaticallyUpdates: Bool = true) async throws -> Profile {
+    public func importRemote(from url: URL, name: String, automaticallyUpdates: Bool = true,
+                             subscriptionDefaults: SubscriptionValues? = nil) async throws -> Profile {
         let generation = restoreGeneration
-        let validated = try await Self.fetchAndValidateRemote(url)
+        let (validated, usage) = try await Self.fetchAndValidateRemote(url)
         guard generation == restoreGeneration else { throw CancellationError() }
-        return try await importYAML(validated, name: name, remoteURL: url, automaticallyUpdates: automaticallyUpdates)
+        return try await install(validated, name: name, remoteURL: url, automaticallyUpdates: automaticallyUpdates,
+                                 usage: usage, defaults: subscriptionDefaults)
     }
 
     /// Imports a YAML profile from a file URL, handling iOS security-scoped
@@ -330,17 +352,59 @@ public final class ProfileStore {
     }
 
     /// Records each successful refresh and reloads the active profile only
-    /// when its downloaded content differs from the file on disk.
-    public func refreshRemote(_ profile: Profile) async throws {
+    /// when its downloaded content differs from the file on disk. A usage
+    /// check leaves local edits and the automatic YAML update cadence intact.
+    public func refreshRemote(_ profile: Profile, usageOnly: Bool = false) async throws {
         try Task.checkCancellation()
         guard let url = profile.remoteURL else { throw ProfileError.notRemote }
         let generation = restoreGeneration
         let before = try profiles[currentIndex(for: profile, generation: generation)]
-        let validated = try await Self.fetchAndValidateRemote(url)
-        try Task.checkCancellation()
-        let index = try currentIndex(for: profile, generation: generation)
-        guard profiles[index] == before else { throw CancellationError() }
-        try await saveContent(validated, of: profile, name: nil, generation: generation, skipUnchanged: true)
+        do {
+            let (validated, usage) = try await Self.fetchAndValidateRemote(url)
+            try Task.checkCancellation()
+            let index = try currentIndex(for: profile, generation: generation)
+            guard profiles[index] == before else { throw CancellationError() }
+            if usageOnly {
+                var updated = profiles
+                updated[index].subscriptionUsage = usage.following(before.subscriptionUsage)
+                try JSONFileStore.save(updated, to: indexURL.path)
+                didRefresh(before, updated[index])
+                publish(updated, active: activeProfileID)
+            } else {
+                try await saveContent(validated, of: profile, name: nil, generation: generation, subscriptionUsage: usage)
+            }
+        } catch {
+            if !(error is CancellationError), !Task.isCancelled, (error as? URLError)?.code != .cancelled,
+               generation == restoreGeneration, profiles.contains(before),
+               failedSubscriptionUpdates.insert(profile.id).inserted {
+                subscriptionAlerts?.updateFailed(for: profile.id)
+            }
+            throw error
+        }
+    }
+
+    private func didRefresh(_ before: Profile, _ current: Profile) {
+        failedSubscriptionUpdates.remove(current.id)
+        subscriptionAlerts?.update(from: before, to: current)
+    }
+
+    public func subscriptionAlertsEnabled(for profile: Profile) -> Bool {
+        subscriptionAlerts?.isEnabled(for: profile.id) == true
+    }
+
+    /// Editing billing information never replaces YAML or changes a check date.
+    public func setSubscription(_ values: SubscriptionValues, alerts: Bool, for profile: Profile) throws {
+        let index = try currentIndex(for: profile, generation: restoreGeneration)
+        let before = profiles[index]
+        guard before.remoteURL != nil else { throw ProfileError.notRemote }
+        guard before.subscriptionDefaults == profile.subscriptionDefaults else { throw ProfileError.contentChanged }
+        var updated = profiles
+        updated[index].subscriptionDefaults = values == .init() ? nil : values
+        if updated[index] != before {
+            try JSONFileStore.save(updated, to: indexURL.path)
+            publish(updated, active: activeProfileID)
+        }
+        subscriptionAlerts?.update(from: before, to: updated[index], enabled: alerts)
     }
 
     public func setAutomaticUpdates(_ enabled: Bool, for profile: Profile) throws {
@@ -406,9 +470,9 @@ public final class ProfileStore {
         return ValidatedProfileYAML(content: content)
     }
 
-    private nonisolated static func fetchAndValidateRemote(_ url: URL) async throws -> ValidatedProfileYAML {
-        let content = try await RemoteProfileFetcher.fetch(url)
-        return try await validateYAML(content)
+    private nonisolated static func fetchAndValidateRemote(_ url: URL) async throws -> (ValidatedProfileYAML, SubscriptionUsage) {
+        let (content, usage) = try await RemoteProfileFetcher.download(url)
+        return (try await validateYAML(content), usage)
     }
 
     public func delete(_ profile: Profile) throws {
@@ -418,6 +482,8 @@ public final class ProfileStore {
         if remaining.isEmpty, requiresProfile() { throw ProfileError.tunnelRequiresProfile }
         let selection = Self.repairedActiveProfileID(profiles: remaining, storedID: activeProfileID)
         try writeIndex(remaining, active: selection)
+        failedSubscriptionUpdates.remove(current.id)
+        subscriptionAlerts?.remove(current.id)
         try? FileManager.default.removeItem(at: directory.appendingPathComponent(current.fileName))
         publish(remaining, active: selection)
     }
@@ -531,6 +597,8 @@ public final class ProfileStore {
             try commitSettings(selection)
         }
         catalogLoaded = true
+        failedSubscriptionUpdates.removeAll()
+        subscriptionAlerts?.reconcile(restored)
         publish(restored, active: selection, reloadActive: true)
     }
 

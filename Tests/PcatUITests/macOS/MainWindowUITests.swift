@@ -8,6 +8,14 @@ final class MainWindowUITests: XCTestCase {
         XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 10))
     }
 
+    func testNetworkDiagnosticsOpensFromSidebar() {
+        let app = launchInChinese()
+        let main = app.windows["main"]
+        main.staticTexts["tab.diagnostics"].click()
+        XCTAssertTrue(main.buttons["diagnostics.run"].waitForExistence(timeout: 5))
+        XCTAssertEqual(main.textFields["diagnostics.host"].value as? String, "www.apple.com")
+    }
+
     func testNewProfileUsesLocalizedDefaultName() {
         let app = launchInChinese()
         let main = app.windows["main"]

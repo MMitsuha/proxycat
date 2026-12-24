@@ -7,6 +7,7 @@ public struct ProxiesView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var store: ProxiesStore
     @State private var tab = ProxyTab.groups
+    @State private var confirmClearQuality = false
     @AppStorage("io.proxycat.proxies.search") private var search = ""
     @AppStorage("io.proxycat.proxies.sortOrder") private var order = ProxySortOrder.qualityDescending
     @AppStorage("io.proxycat.proxies.hideUnavailable") private var hideUnavailable = false
@@ -26,6 +27,7 @@ public struct ProxiesView: View {
                 )
             } else if store.hasLoaded {
                 proxyBrowser
+                    .id(environment.appliedProfileID)
             } else if let error = store.loadError {
                 ProxyCatLoadFailureView(message: error) { Task { await store.refresh() } }
             } else {
@@ -38,10 +40,13 @@ public struct ProxiesView: View {
         .task(id: revision) {
             guard !Task.isCancelled else { return }
             if let revision {
-                await store.refresh(configurationRevision: revision)
+                await store.refresh(configurationRevision: revision, profileID: environment.appliedProfileID)
             } else {
                 store.reset()
             }
+        }
+        .onChange(of: environment.appliedProfileID) { _, id in
+            if profile.isConnected { store.setQualityProfile(id) }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active, profile.isConnected { Task { await store.refresh() } }
@@ -53,6 +58,12 @@ public struct ProxiesView: View {
             ),
             title: "Action failed"
         )
+        .alert("Clear all quality history?", isPresented: $confirmClearQuality) {
+            Button("Clear", role: .destructive) { store.clearAllQualityHistory() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This removes local latency tests for all nodes across all profiles.")
+        }
     }
 
     private var proxyBrowser: some View {
@@ -180,6 +191,12 @@ public struct ProxiesView: View {
                 }
                 .disabled(store.isBatchUpdating || store.providers.isEmpty)
             }
+            Divider()
+            Button(role: .destructive) { confirmClearQuality = true } label: {
+                Label("Clear all quality history", systemImage: "trash")
+            }
+            .disabled(!store.hasQualityHistory)
+            .accessibilityIdentifier("proxies.clearQuality")
         } label: {
             Image(systemName: "ellipsis")
                 .proxyIconStyle()
@@ -201,6 +218,8 @@ private extension ProxySortOrder {
         case .latencyDescending: "Highest latency first"
         case .qualityAscending: "Lowest quality first"
         case .qualityDescending: "Highest quality first"
+        case .availabilityDescending: "Highest availability first"
+        case .jitterAscending: "Lowest jitter first"
         case .nameAscending: "Name A–Z"
         case .nameDescending: "Name Z–A"
         }

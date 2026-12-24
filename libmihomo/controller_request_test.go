@@ -117,3 +117,31 @@ func TestControllerRequestRejectsRelativePath(t *testing.T) {
 		t.Fatalf("status.Code(err) = %s, want InvalidArgument; err=%v", status.Code(err), err)
 	}
 }
+
+func TestNativeDiagnosticsDoNotUseHTTPOrResolveUnknownIPs(t *testing.T) {
+	old := trafficProfileID.Load()
+	t.Cleanup(func() { trafficProfileID.Store(old) })
+	trafficProfileID.Store("applied")
+	got, err := doControllerRequest(t.Context(), &pb.ControllerRequestRequest{
+		Method: "GET", Path: "/proxycat/applied-profile",
+	})
+	if err != nil || got.Status != http.StatusOK || string(got.Body) != "applied" {
+		t.Fatalf("profile = %v, err = %v", got, err)
+	}
+	for address, status := range map[string]int32{
+		"192.0.2.1": 200, "2001:db8::1": 200, "unknown.test": 400, "fe80::1%en0": 400, "": 400,
+	} {
+		result, err := doControllerRequest(t.Context(), &pb.ControllerRequestRequest{
+			Method: "POST", Path: "/proxycat/dns-mapping", Body: []byte(address),
+		})
+		if err != nil || result.Status != status {
+			t.Fatalf("lookup %q: %v %v", address, result, err)
+		}
+		if status == http.StatusOK {
+			var mapping map[string]any
+			if json.Unmarshal(result.Body, &mapping) != nil || mapping["host"] != "" || mapping["fake"] != false {
+				t.Fatalf("unexpected mapping: %s", result.Body)
+			}
+		}
+	}
+}

@@ -96,6 +96,7 @@ public struct MainView: View {
         case .logs: LogView()
         #if os(macOS)
         case .statistics: StatisticsView()
+        case .diagnostics: NetworkDiagnosticsView()
         #else
         case .settings: SettingsView()
         #endif
@@ -146,7 +147,7 @@ public struct MainView: View {
     private enum Tab: String, CaseIterable {
         case dashboard, profiles, logs
         #if os(macOS)
-        case statistics
+        case statistics, diagnostics
         #else
         case settings
         #endif
@@ -158,6 +159,7 @@ public struct MainView: View {
             case .logs: ("Logs", "text.alignleft")
             #if os(macOS)
             case .statistics: ("Statistics", "chart.bar.xaxis")
+            case .diagnostics: ("Network Diagnostics", "waveform.path.ecg")
             #else
             case .settings: ("Settings", "gearshape")
             #endif

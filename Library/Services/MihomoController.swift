@@ -126,6 +126,12 @@ public struct MihomoController: @unchecked Sendable {
         self.connectionsDecoder = Self.makeConnectionsDecoder()
     }
 
+    @MainActor
+    func appliedProfileID() async throws -> UUID? {
+        let data = try await perform(method: "GET", path: "/proxycat/applied-profile", timeout: 3)
+        return UUID(uuidString: String(decoding: data, as: UTF8.self))
+    }
+
     /// `GET /proxies` → `{ "proxies": { name: Proxy } }`.
     @MainActor
     public func proxies() async throws(MihomoControllerError) -> [String: Proxy] {
@@ -377,7 +383,7 @@ public struct MihomoController: @unchecked Sendable {
     }
 
     @MainActor
-    private func perform(
+    func perform(
         method: String,
         path: String,
         headers: [(String, String)] = [],

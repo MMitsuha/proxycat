@@ -26,6 +26,7 @@ struct ProxyCatApp: App {
     #if os(macOS)
     static let mainWindowID = "main"
     @State private var environment = ExtensionEnvironment()
+    @State private var menuHistory = VPNMenuHistory()
     #endif
 
     init() {
@@ -66,10 +67,9 @@ struct ProxyCatApp: App {
         }
 
         MenuBarExtra {
-            VPNMenu(profile: environment.profile, commandClient: environment.commandClient)
+            VPNMenu(environment: environment, history: menuHistory)
         } label: {
-            Image(nsImage: menuBarCatImage(connected: environment.profile.isConnected))
-                .accessibilityLabel(Text("ProxyCat"))
+            VPNMenuBarLabel(environment: environment)
         }
         .menuBarExtraStyle(.window)
         #endif
@@ -122,24 +122,5 @@ private struct SettingsWindowToolbar: NSViewRepresentable {
 
     func makeNSView(context: Context) -> ToolbarView { ToolbarView() }
     func updateNSView(_ nsView: ToolbarView, context: Context) {}
-}
-
-/// Renders the ProxyCatFace symbol for the menu bar. MenuBarExtra pins
-/// label images to the NSImage's own size — font, imageScale and frame
-/// modifiers on the label are all normalized away — so the point size
-/// here decides the rendered icon. 18 pt gives the wide cat glyph a
-/// visual weight that balances the 16-17 pt native status items beside
-/// it; the weight follows the connection state like the old Label did.
-private func menuBarCatImage(connected: Bool) -> NSImage {
-    let config = NSImage.SymbolConfiguration(
-        pointSize: 18,
-        weight: connected ? .black : .regular
-    )
-    guard let base = NSImage(named: NSImage.Name("ProxyCatFace")) else {
-        return NSImage()
-    }
-    let image = base.withSymbolConfiguration(config) ?? base
-    image.isTemplate = true
-    return image
 }
 #endif

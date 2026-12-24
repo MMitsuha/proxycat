@@ -6,6 +6,26 @@ public struct Profile: Identifiable, Equatable, Hashable, Codable, Sendable {
     public var fileName: String
     public var remoteURL: URL?
     public var lastUpdated: Date?
+    // Both keys are absent from legacy profiles. Keep user entries separate
+    // from the provider snapshot so a refresh never destroys local edits.
+    public internal(set) var subscriptionUsage: SubscriptionUsage?
+    public internal(set) var subscriptionDefaults: SubscriptionValues?
+
+    public var subscription: SubscriptionValues {
+        let manual = subscriptionDefaults ?? .init()
+        guard let usage = subscriptionUsage else { return manual }
+        // Keep older reports visible if a provider stops sending headers,
+        // while allowing the user to supply current values in the meantime.
+        func resolve<T>(_ reported: T?, _ fallback: T?) -> T? {
+            usage.isStale ? (fallback ?? reported) : (reported ?? fallback)
+        }
+        return SubscriptionValues(
+            usedBytes: resolve(usage.usedBytes, manual.usedBytes),
+            quotaBytes: resolve(usage.quotaBytes, manual.quotaBytes),
+            expiresAt: resolve(usage.expiresAt, manual.expiresAt),
+            resetsAt: resolve(usage.resetsAt, manual.resetsAt)
+        )
+    }
 
     // Omit the default from the index and backups so old profiles decode
     // as eligible without changing their backup checksum.

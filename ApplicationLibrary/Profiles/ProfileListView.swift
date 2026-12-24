@@ -45,7 +45,23 @@ public struct ProfileListView: View {
                         }
                     }
                 }
-                Section { modulesLink }
+                Section {
+                    let subscriptions = profileStore.profiles.filter { $0.remoteURL != nil }
+                    if !subscriptions.isEmpty {
+                        NavigationLink {
+                            SubscriptionOverview()
+                        } label: {
+                            HStack(spacing: 12) {
+                                ProxyCatIconTile(systemImage: "chart.pie.fill", tint: .indigo)
+                                Text("Subscriptions")
+                                Spacer()
+                                Text(subscriptions.count.formatted()).foregroundStyle(.secondary)
+                            }
+                        }
+                        .accessibilityIdentifier("profiles.subscriptions")
+                    }
+                    modulesLink
+                }
             }
 
             if profileStore.profiles.isEmpty {
@@ -185,6 +201,8 @@ public struct ProfileListView: View {
                     ProfileNodesView(profile: profile)
                 case let .mitm(profile):
                     MitmProfileConfigView(profile: profile)
+                case let .subscription(profile):
+                    SubscriptionEditor(profile: profile, alertsEnabled: profileStore.subscriptionAlertsEnabled(for: profile))
                 case .downloading:
                     ProfileDownloadView()
                 case .merging:
@@ -447,6 +465,13 @@ public struct ProfileListView: View {
 
     @ViewBuilder
     private func menuActions(_ profile: Profile) -> some View {
+        if profile.remoteURL != nil {
+            Button {
+                presentedSheet = .subscription(profile)
+            } label: {
+                Label("Subscription Details", systemImage: "chart.pie")
+            }
+        }
         profileActions(profile)
         automaticUpdateToggle(profile)
         Divider()
@@ -475,13 +500,16 @@ public struct ProfileListView: View {
                     } else {
                         Text("Local Profile")
                     }
-                    if let date = profile.lastUpdated {
+                    if let date = profile.subscriptionUsage?.checkedAt ?? profile.lastUpdated {
                         Text(verbatim: "·").accessibilityHidden(true)
                         Text(date.formatted(.relative(presentation: .named)))
                     }
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                if remote && !isSelecting {
+                    SubscriptionStatus(profile: profile, compact: true)
+                }
             }
             Spacer(minLength: 0)
             if refreshing.contains(profile.id) {
@@ -546,6 +574,7 @@ public struct ProfileListView: View {
         case editing(Profile)
         case nodes(Profile)
         case mitm(Profile)
+        case subscription(Profile)
 
         var id: String {
             switch self {
@@ -555,6 +584,7 @@ public struct ProfileListView: View {
             case let .editing(profile): return "editing-\(profile.id.uuidString)"
             case let .nodes(profile): return "nodes-\(profile.id.uuidString)"
             case let .mitm(profile): return "mitm-\(profile.id.uuidString)"
+            case let .subscription(profile): return "subscription-\(profile.id.uuidString)"
             }
         }
     }

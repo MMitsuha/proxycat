@@ -18,6 +18,11 @@ public final class ExtensionEnvironment {
     public let commandClient: CommandClient
     public let webConfig: WebConfigServer
     public var configurationRevision: Int { settings.configurationRevision }
+    public var appliedProfileID: UUID? { settings.appliedProfileID }
+
+    public func reloadSelection() async {
+        _ = await settings.applySelection()
+    }
 
     /// Persisted across log view appearances so the user's search term
     /// survives navigation. Mirrors sing-box-for-apple's logSearchText.
@@ -97,9 +102,11 @@ public final class ExtensionEnvironment {
         }
 
         settings.onError = { [weak self] message in
+            NetworkEventStore.shared.record(.settingsUpdateFailed)
             self?.reloadError = message
         }
         autoConnect.onError = { [weak self] message in
+            NetworkEventStore.shared.record(.autoConnectUpdateFailed)
             self?.autoConnectError = message
         }
 

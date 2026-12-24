@@ -19,8 +19,14 @@ struct ModuleListView: View {
         var id: UUID { module.id }
     }
 
+    private struct DebugTarget: Identifiable {
+        let id = UUID()
+        var moduleID: UUID?
+    }
+
     private let store = ModuleStore.shared
     @State private var editor: Editor?
+    @State private var debugTarget: DebugTarget?
     @State private var showImporter = false
     @State private var deletion: MitmModule?
     @State private var actionError: String?
@@ -30,7 +36,7 @@ struct ModuleListView: View {
 
     var body: some View {
         List {
-            ModulePanels(modules: store.modules, active: editor == nil && !showImporter)
+            ModulePanels(modules: store.modules, active: editor == nil && debugTarget == nil && !showImporter)
             if let error = store.loadError {
                 ProxyCatInlineErrorBanner(message: error)
             } else if store.modules.isEmpty {
@@ -48,6 +54,22 @@ struct ModuleListView: View {
                 }
             }
             Section {
+                Button {
+                    debugTarget = DebugTarget()
+                } label: {
+                    HStack(spacing: 12) {
+                        ProxyCatIconTile(systemImage: "ladybug", tint: .teal)
+                        Text("Module Debug Workbench")
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("modules.debug")
+                ProxyCatNavigationRow(title: "Module Permissions & Impact", systemImage: "hand.raised.fill",
+                                      tint: .orange, accessibilityID: "modules.impact") {
+                    ModuleImpactView()
+                }
                 ProxyCatNavigationRow(title: "Script Jobs", systemImage: "terminal", tint: .indigo,
                                       accessibilityID: "modules.jobs") {
                     ScriptJobsView()
@@ -96,6 +118,14 @@ struct ModuleListView: View {
             }
             #if os(macOS)
             .frame(minWidth: 580, idealWidth: 680, minHeight: 460, idealHeight: 580)
+            #endif
+        }
+        .sheet(item: $debugTarget) { target in
+            NavigationStack {
+                ModuleDebugView(modules: store.modules, initialID: target.moduleID)
+            }
+            #if os(macOS)
+            .frame(minWidth: 580, idealWidth: 720, minHeight: 500, idealHeight: 720)
             #endif
         }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.data]) { result in
@@ -184,6 +214,12 @@ struct ModuleListView: View {
         } label: {
             Label("Edit", systemImage: "pencil")
         }
+        Button {
+            debugTarget = DebugTarget(moduleID: module.id)
+        } label: {
+            Label("Module Debug Workbench", systemImage: "ladybug")
+        }
+        .accessibilityIdentifier("modules.debug.\(module.id.uuidString)")
         if let index = store.modules.firstIndex(where: { $0.id == module.id }), store.modules.count > 1 {
             Button {
                 run { try store.move(fromOffsets: IndexSet(integer: index), toOffset: index - 1) }

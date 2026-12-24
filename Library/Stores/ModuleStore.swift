@@ -10,11 +10,14 @@ public final class ModuleStore {
     public private(set) var modules: [MitmModule] = []
     public private(set) var loadError: String?
     public private(set) var refreshErrors: [UUID: String] = [:]
+    public private(set) var pendingReviews: [UUID: ModuleAuthorizationChanges] = [:]
 
-    private static let maximumCatalogBytes = 8 * 1024 * 1024
+    private nonisolated static let maximumCatalogBytes = 8 * 1024 * 1024
     private static let maximumScriptBytes = 2 * 1024 * 1024
     private static let maximumFileBytes = 1024 * 1024
     private let file: URL
+    private var pauseFile: URL { file.appendingPathExtension("paused") }
+    private var pausedRevisions: [UUID: UUID] = [:]
     private let fetch: @Sendable (URL, Int, Bool) async throws -> Data
     @ObservationIgnored private var refreshFinished: AsyncOneShot?
     @ObservationIgnored private var lastAttempt: [UUID: Date] = [:]
@@ -26,6 +29,8 @@ public final class ModuleStore {
     }
 
     public func reload() {
+        pendingReviews.removeAll()
+        pausedRevisions = [:]
         do {
             let data = try Data(contentsOf: file)
             guard data.count <= Self.maximumCatalogBytes else { throw ModuleStoreError.tooLarge }
@@ -49,6 +54,11 @@ public final class ModuleStore {
                 saved[index].scriptRefs = nil
             }
             modules = saved
+            if let data = try? Data(contentsOf: pauseFile, options: .mappedIfSafe),
+               data.count <= Self.maximumCatalogBytes,
+               let paused = try? JSONDecoder().decode([UUID: UUID].self, from: data) {
+                pausedRevisions = paused
+            }
             loadError = nil
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
             modules = []
@@ -63,10 +73,17 @@ public final class ModuleStore {
         var parameters: [ModuleParameter]?
         var warnings, scriptURLs, fileURLs: [String]?
         var panels: [ModulePanel]?
+        var impact: ModuleImpact.Details?
     }
 
     /// Offline: missing scripts are listed so the user can review their URLs before downloading.
     public func preview(_ module: MitmModule) throws -> MitmModule {
+        try Self.inspect(module).module
+    }
+
+    /// The same offline compilation drives validation and the permissions screen.
+    /// Never persist the projection or use it as a runtime authorization decision.
+    public nonisolated static func inspect(_ module: MitmModule) throws -> ModuleImpact {
         guard module.source.utf8.count <= MitmModule.maximumSourceBytes else { throw ModuleStoreError.tooLarge }
         if !module.url.isEmpty {
             _ = try ModuleResourceFetcher.checkedURL(module.url)
@@ -96,7 +113,7 @@ public final class ModuleStore {
         guard scripts.count <= 64, files.count <= 64 else { throw ModuleStoreError.tooLarge }
         draft.scripts = draft.scripts.filter { scripts.contains($0.key) }
         draft.files = draft.files.filter { files.contains($0.key) }
-        return draft
+        return ModuleImpact(module: draft, details: compiled.impact)
     }
 
     private func resource(_ address: String, limit: Int, automatic: Bool) async throws -> Data {
@@ -131,7 +148,7 @@ public final class ModuleStore {
         // Review new remote resources before contacting them, not after downloading.
         if automatic, !Set(draft.scriptURLs).isSubset(of: module.scripts.keys) ||
             !Set(draft.fileURLs).isSubset(of: module.files.keys) {
-            throw ModuleStoreError.review
+            throw ReviewRequired(original: module, candidate: draft, newResources: true)
         }
         var remaining = Self.maximumCatalogBytes - draft.source.utf8.count
         var bodies: [Data: String] = [:]
@@ -155,6 +172,12 @@ public final class ModuleStore {
         }
         try Task.checkCancellation()
         return draft.scriptURLs.isEmpty && draft.fileURLs.isEmpty ? draft : try preview(draft)
+    }
+
+    private struct ReviewRequired: Error {
+        let original, candidate: MitmModule
+        // A preview with missing dependencies cannot describe the full traffic scope.
+        let newResources: Bool
     }
 
     /// Foreground checks only. Do not refresh a disabled module or one with policy access.
@@ -181,7 +204,7 @@ public final class ModuleStore {
                 var draft = try await download(saved, automatic: true)
                 try Task.checkCancellation()
                 guard let key = saved.scopeKey, !key.isEmpty, key == draft.scopeKey else {
-                    throw ModuleStoreError.review
+                    throw ReviewRequired(original: saved, candidate: draft, newResources: false)
                 }
                 draft.updatedAt = now
                 try save(draft)
@@ -190,16 +213,21 @@ public final class ModuleStore {
                 if error is CancellationError || (error as? URLError)?.code == .cancelled { continue }
                 if modules.first(where: { $0.id == id })?.revision == saved.revision {
                     lastAttempt[id] = now
-                    refreshErrors[id] = error.localizedDescription
+                    if let review = error as? ReviewRequired {
+                        pendingReviews[id] = ModuleAuthorizationChanges(
+                            from: review.original, to: review.candidate, resourcesOnly: review.newResources
+                        )
+                        refreshErrors[id] = ModuleStoreError.review.localizedDescription
+                    } else {
+                        pendingReviews[id] = nil
+                        refreshErrors[id] = error.localizedDescription
+                    }
                 }
             }
         }
     }
 
-    public func save(_ module: MitmModule) throws {
-        guard loadError == nil else { throw ModuleStoreError.unreadable }
-        let index = modules.firstIndex { $0.id == module.id }
-        guard index.flatMap({ modules[$0].revision }) == module.revision else { throw ModuleStoreError.changed }
+    private func validated(_ module: MitmModule) throws -> MitmModule {
         var draft = try preview(module)
         if !draft.allowPolicy { draft.allowControl = false }
         if draft.allowPolicy || draft.url.isEmpty { draft.automaticallyUpdates = false }
@@ -209,13 +237,68 @@ public final class ModuleStore {
         if draft.enabled, !draft.fileURLs.allSatisfy({ draft.files[$0] != nil }) {
             throw ModuleStoreError.missingFiles
         }
+        return draft
+    }
+
+    public func save(_ module: MitmModule) throws {
+        guard loadError == nil else { throw ModuleStoreError.unreadable }
+        let index = modules.firstIndex { $0.id == module.id }
+        guard index.flatMap({ modules[$0].revision }) == module.revision else { throw ModuleStoreError.changed }
+        var draft = try validated(module)
         if let index, modules[index] == draft { return }
         var next = modules
         draft.revision = UUID()
         if let index { next[index] = draft } else { next.append(draft) }
         try publish(next, checkRoutes: draft.enabled && draft.allowPolicy)
         refreshErrors[module.id] = nil
+        pendingReviews[module.id] = nil
         lastAttempt[module.id] = nil
+    }
+
+    public var pausedModuleIDs: Set<UUID> {
+        Set(modules.compactMap { module in
+            guard !module.enabled, let revision = module.revision,
+                  pausedRevisions[module.id] == revision else { return nil }
+            return module.id
+        })
+    }
+
+    /// The catalog is authoritative. A receipt by itself cannot switch anything
+    /// on. Fresh revisions invalidate pending downloads and any stale receipts.
+    public func pauseEnabledModules() throws {
+        guard loadError == nil else { throw ModuleStoreError.unreadable }
+        guard modules.contains(where: \.enabled) else { return }
+        var next = modules
+        let alreadyPaused = pausedModuleIDs
+        var receipt = pausedRevisions.filter { alreadyPaused.contains($0.key) }
+        for index in next.indices where next[index].enabled {
+            let revision = UUID()
+            next[index].enabled = false
+            next[index].revision = revision
+            receipt[next[index].id] = revision
+        }
+        // Write first. If publication fails, the new revisions never match.
+        try JSONEncoder().encode(receipt).write(to: pauseFile, options: .atomic)
+        try publish(next)
+        pausedRevisions = receipt
+    }
+
+    public func resumePausedModules() throws {
+        guard loadError == nil else { throw ModuleStoreError.unreadable }
+        let paused = pausedModuleIDs
+        guard !paused.isEmpty else { return }
+        var next = modules
+        for index in next.indices where paused.contains(next[index].id) {
+            var module = next[index]
+            module.enabled = true
+            let checked = try validated(module)
+            guard module.scopeKey != nil, checked.scopeKey == module.scopeKey else { throw ModuleStoreError.review }
+            next[index] = checked
+            next[index].revision = UUID()
+        }
+        try publish(next, checkRoutes: true)
+        pausedRevisions = [:]
+        try? FileManager.default.removeItem(at: pauseFile)
     }
 
     public func setEnabled(_ enabled: Bool, id: UUID) throws {
@@ -237,6 +320,7 @@ public final class ModuleStore {
     public func remove(id: UUID) throws {
         try publish(modules.filter { $0.id != id })
         refreshErrors[id] = nil
+        pendingReviews[id] = nil
         lastAttempt[id] = nil
     }
 
@@ -260,7 +344,7 @@ public final class ModuleStore {
 
     // Rebuild references on every write so reordering or deleting the first
     // module can never leave a stale owner. Equal URLs can have different versions.
-    private static func compacted(_ records: [MitmModule]) -> [MitmModule] {
+    private nonisolated static func compacted(_ records: [MitmModule]) -> [MitmModule] {
         var owners: [Data: MitmModule.ScriptReference] = [:]
         var result = records
         for (index, record) in records.enumerated() {

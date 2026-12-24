@@ -4,8 +4,14 @@ import SwiftUI
 
 public struct StatisticsView: View {
     @Environment(DailyUsageStore.self) private var dailyUsage
+    @Environment(CommandClient.self) private var client
+    @Environment(\.scenePhase) private var scenePhase
 
+    @State private var store = TrafficAnalysisStore()
     @State private var range: StatisticsRange = .week
+    @State private var start = Calendar.current.startOfDay(for: .now)
+    @State private var end = Calendar.current.startOfDay(for: .now)
+    @State private var hourly = false
     @State private var showResetConfirm = false
 
     public init() {}
@@ -14,11 +20,17 @@ public struct StatisticsView: View {
         // Build the windowed model once per body evaluation. All cards need
         // the same slice, and SwiftUI re-evaluates body on every dailyUsage
         // publish; threading a single model through avoids duplicate reduces.
-        let model = StatisticsUsage.model(entries: dailyUsage.entries, range: range)
+        @Bindable var store = store
+        let window = StatisticsWindow(range: range, start: start, end: end)
+        let model = StatisticsUsage.model(entries: dailyUsage.entries, window: window)
+        let analysis = store.analysis.filtered(to: window.keys)
         return ScrollView {
             VStack(spacing: ProxyCatUI.pageSpacing) {
                 overviewCard(model)
-                chartCard(model)
+                chartCard(model, analysis: analysis, window: window)
+                TrafficBreakdownCard(store: store, keys: window.keys)
+                TrafficExportCard(analysis: analysis, daily: model.recent)
+                    .disabled(store.isUpdating)
                 listCard(model)
                 resetAction
             }
@@ -27,6 +39,15 @@ public struct StatisticsView: View {
         .background(ProxyCatUI.pageBackground.ignoresSafeArea())
         .navigationTitle("Statistics")
         .proxyCatInlineTitle()
+        .task(id: scenePhase == .active ? client.isConnected : nil) {
+            guard scenePhase == .active else { return }
+            repeat {
+                await store.refresh()
+                guard client.isConnected else { return }
+                try? await Task.sleep(for: .seconds(15))
+            } while !Task.isCancelled
+        }
+        .errorAlert($store.errorMessage)
         // .alert (modal) instead of .confirmationDialog: iOS 26 renders
         // confirmationDialog as a popover whose full-screen dismiss
         // region eats a rapid second tap on the trigger button, making
@@ -35,15 +56,22 @@ public struct StatisticsView: View {
             "Reset statistics?",
             isPresented: $showResetConfirm
         ) {
-            Button("Reset", role: .destructive) { dailyUsage.reset() }
+            Button("Reset", role: .destructive) {
+                Task {
+                    if await store.configure(domains: store.analysis.domainsEnabled, reset: true) {
+                        dailyUsage.reset()
+                    }
+                }
+            }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Drops the locally stored daily totals. Live traffic counters on the dashboard are unaffected.")
+            Text("Deletes all daily totals, hourly traffic and breakdowns on this device. Live counters and your domain setting stay unchanged.")
         }
     }
 
     // MARK: - Sections
 
+    @ViewBuilder
     private var rangePicker: some View {
         Picker("Range", selection: $range) {
             ForEach(StatisticsRange.allCases) { r in
@@ -52,6 +80,15 @@ public struct StatisticsView: View {
         }
         .pickerStyle(.segmented)
         .accessibilityIdentifier("statistics.range")
+        if range == .custom {
+            let calendar = Calendar.current
+            let today = calendar.startOfDay(for: .now)
+            let first = calendar.date(byAdding: .day, value: 1 - DailyUsage.maxRetainedDays, to: today) ?? today
+            DatePicker("From", selection: $start, in: min(first, end)...end, displayedComponents: .date)
+                .accessibilityIdentifier("statistics.from")
+            DatePicker("To", selection: $end, in: start...max(today, start), displayedComponents: .date)
+                .accessibilityIdentifier("statistics.to")
+        }
     }
 
     private func overviewCard(_ model: UsageModel) -> some View {
@@ -117,22 +154,32 @@ public struct StatisticsView: View {
         .frame(maxWidth: .infinity)
     }
 
-    private func chartCard(_ model: UsageModel) -> some View {
+    private func chartCard(_ model: UsageModel, analysis: TrafficAnalysis, window: StatisticsWindow) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                ProxyCatMetricHeader(
-                    title: "Daily Traffic",
-                    systemImage: "chart.bar.fill",
-                    tint: .accentColor,
-                    iconFont: .subheadline,
-                    titleFont: .subheadline.weight(.semibold)
-                )
-                Spacer()
-                chartLegend
+            Picker("Time Scale", selection: $hourly) {
+                Text("Daily Traffic").tag(false)
+                Text("Hourly Traffic").tag(true)
             }
-
-            chartContent(series: model.series)
-                .frame(height: 180)
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("statistics.scale")
+            chartLegend.frame(maxWidth: .infinity, alignment: .trailing)
+            if hourly {
+                if analysis.isEmpty {
+                    Text("No breakdown data for these dates.")
+                        .foregroundStyle(.secondary)
+                        .font(.subheadline)
+                        .frame(maxWidth: .infinity, minHeight: 180)
+                } else {
+                    TrafficHourlyChart(hours: analysis.hours)
+                        .frame(height: 180)
+                }
+                Text("Each bar combines the same local hour across the selected days.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                chartContent(series: model.series, window: window)
+                    .frame(height: 180)
+            }
         }
         .proxyCatCard()
     }
@@ -157,7 +204,7 @@ public struct StatisticsView: View {
     }
 
     @ViewBuilder
-    private func chartContent(series: [ChartPoint]) -> some View {
+    private func chartContent(series: [ChartPoint], window: StatisticsWindow) -> some View {
         if series.allSatisfy({ $0.bytes == 0 }) {
             emptyChart
         } else {
@@ -192,9 +239,9 @@ public struct StatisticsView: View {
                 // when the bar count grows: 7d → daily, 14d → every 2nd
                 // day, 30d → every 5th. With a string-categorical axis
                 // labels would crowd at any range > 7.
-                AxisMarks(values: .stride(by: .day, count: range.xAxisStrideDays)) { value in
+                AxisMarks(values: .stride(by: .day, count: window.xAxisStrideDays)) { value in
                     AxisGridLine()
-                    AxisValueLabel(format: range.xAxisFormat, centered: true)
+                    AxisValueLabel(format: window.xAxisFormat, centered: true)
                         .font(.caption2)
                 }
             }
@@ -254,7 +301,8 @@ public struct StatisticsView: View {
     }
 
     private var resetAction: some View {
-        Button(role: .destructive) {
+        let disabled = store.isUpdating || (dailyUsage.entries.isEmpty && store.analysis.isEmpty && !client.isConnected)
+        return Button(role: .destructive) {
             showResetConfirm = true
         } label: {
             HStack(spacing: 8) {
@@ -263,15 +311,15 @@ public struct StatisticsView: View {
                 Spacer()
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
-                    .opacity(dailyUsage.entries.isEmpty ? 0.35 : 1)
+                    .opacity(disabled ? 0.35 : 1)
             }
             .font(.subheadline)
-            .foregroundStyle(dailyUsage.entries.isEmpty ? Color.secondary : Color.red)
-            .opacity(dailyUsage.entries.isEmpty ? 0.48 : 1)
+            .foregroundStyle(disabled ? Color.secondary : Color.red)
+            .opacity(disabled ? 0.48 : 1)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(dailyUsage.entries.isEmpty)
+        .disabled(disabled)
         .proxyCatCard()
         .accessibilityIdentifier("statistics.reset")
     }

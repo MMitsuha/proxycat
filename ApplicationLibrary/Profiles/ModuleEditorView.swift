@@ -11,6 +11,10 @@ struct ModuleEditorView: View {
     @State private var showingParameters = false
     @State private var error: String?
     @State private var validatedSource: String?
+    @State private var savedImpact: ModuleImpact?
+    @State private var preview: ModuleImpact?
+    @State private var changes: ModuleAuthorizationChanges?
+    @State private var reviewingSave = false
 
     init(module: MitmModule, remote: Bool) {
         self.remote = remote
@@ -22,7 +26,8 @@ struct ModuleEditorView: View {
     private var hasSource: Bool {
         !draft.source.isEmpty && (!remote || (!trimmedAddress.isEmpty && draft.url == trimmedAddress))
     }
-    private var hasMetadata: Bool { hasSource && draft.source == validatedSource }
+    private var canEditParameters: Bool { hasSource && draft.source == validatedSource }
+    private var hasMetadata: Bool { canEditParameters && preview != nil }
 
     var body: some View {
         Form {
@@ -44,8 +49,8 @@ struct ModuleEditorView: View {
 
             Section {
                 Button {
-                    if hasSource && !hasMetadata { validate() }
-                    showingParameters = hasMetadata
+                    if hasSource && !canEditParameters { validate() }
+                    showingParameters = canEditParameters
                 } label: {
                     HStack {
                         Label("Module Parameters", systemImage: "slider.horizontal.3")
@@ -62,6 +67,18 @@ struct ModuleEditorView: View {
                 .buttonStyle(.plain)
                 .disabled(!hasSource)
                 .accessibilityIdentifier("module.parameters")
+                if hasMetadata, let preview {
+                    NavigationLink {
+                        Form { ModulePermissionSections(impact: preview) }
+                            .proxyCatForm()
+                            .navigationTitle("Module Permissions & Impact")
+                            .proxyCatInlineTitle()
+                    } label: {
+                        Label("Module Permissions & Impact", systemImage: "hand.raised")
+                    }
+                    .accessibilityIdentifier("module.impact")
+                    if let changes { ModuleChangesLink(changes: changes) }
+                }
             }
 
             if !remote || hasSource {
@@ -90,6 +107,23 @@ struct ModuleEditorView: View {
         .navigationDestination(isPresented: $showingParameters) {
             ModuleParametersView(module: $draft)
         }
+        .onChange(of: showingParameters) {
+            if !showingParameters && hasSource { validate() }
+        }
+        .onChange(of: draft.automaticallyUpdates) {
+            if !showingParameters && hasMetadata { validate() }
+        }
+        .navigationDestination(isPresented: $reviewingSave) {
+            if let changes {
+                ModuleChangesView(changes: changes)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Save", action: commit)
+                                .accessibilityIdentifier("module.impact.confirm")
+                        }
+                    }
+            }
+        }
         #if os(iOS)
         .scrollDismissesKeyboard(.interactively)
         #endif
@@ -113,7 +147,7 @@ struct ModuleEditorView: View {
                 guard !Task.isCancelled else { return }
                 draft = downloaded
                 address = downloaded.url
-                validatedSource = downloaded.source
+                validate()
             } catch {
                 if !Task.isCancelled { self.error = error.localizedDescription }
             }
@@ -146,8 +180,12 @@ struct ModuleEditorView: View {
             Toggle("Automatic Updates", isOn: $draft.automaticallyUpdates)
                 .disabled(draft.allowPolicy)
                 .accessibilityIdentifier("module.automaticUpdates")
-            if let message = store.refreshErrors[draft.id] {
+            if let message = store.refreshErrors[draft.id],
+               draft.updatedAt == savedImpact?.module.updatedAt {
                 ProxyCatInlineErrorBanner(message: message)
+                if changes == nil, let pending = store.pendingReviews[draft.id] {
+                    ModuleChangesLink(changes: pending)
+                }
             }
         }
     }
@@ -214,20 +252,40 @@ struct ModuleEditorView: View {
 
     private func validate() {
         do {
-            draft = try store.preview(draft)
+            let inspected = try ModuleStore.inspect(draft)
+            if savedImpact == nil, let installed = store.modules.first(where: { $0.id == draft.id }) {
+                let details = installed == draft ? inspected.details : try? ModuleStore.inspect(installed).details
+                savedImpact = ModuleImpact(module: installed, details: details)
+            }
+            changes = nil
+            if let savedImpact, savedImpact.module != inspected.module {
+                let delta = ModuleAuthorizationChanges(from: savedImpact, to: inspected)
+                changes = delta.isEmpty ? nil : delta
+            }
+            preview = inspected
+            draft = inspected.module
             validatedSource = draft.source
         } catch {
-            validatedSource = nil
+            // Keep previously parsed parameter fields available for correction.
+            preview = nil
+            changes = nil
             self.error = error.localizedDescription
         }
     }
 
     private func save() {
+        if !hasMetadata || preview?.module != draft { validate() }
+        guard hasMetadata else { return }
+        if changes != nil { reviewingSave = true } else { commit() }
+    }
+
+    private func commit() {
         do {
             try store.save(draft)
             HapticFeedback.success.play()
             dismiss()
         } catch {
+            reviewingSave = false
             self.error = error.localizedDescription
         }
     }

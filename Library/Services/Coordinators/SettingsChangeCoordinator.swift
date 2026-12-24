@@ -11,6 +11,7 @@ public final class SettingsChangeCoordinator {
     public var onError: ((String) -> Void)?
     /// The selection can change before the tunnel applies it, or even if it refuses the reload.
     private(set) var configurationRevision = 0
+    private(set) var appliedProfileID: UUID?
 
     enum Availability { case stopped, waitingForClient, ready }
     enum ApplicationResult: String, Encodable { case selected, pending, applied, failed }
@@ -18,6 +19,7 @@ public final class SettingsChangeCoordinator {
     private let availability: @MainActor @Sendable () -> Availability
     private let settings: RuntimeSettings
     private let refreshLogLevel: @MainActor () async throws -> Void
+    private let readAppliedProfile: @MainActor () async -> UUID?
     private let reload: @MainActor () async throws -> Void
     private let center: NotificationCenter
     private var needsReload = false
@@ -39,14 +41,18 @@ public final class SettingsChangeCoordinator {
             case .connecting: return .waitingForClient
             case .connected: return .ready
             }
+        }, readAppliedProfile: {
+            try? await MihomoController(transport: commandClient).appliedProfileID()
         }, refreshLogLevel: { try await commandClient.refreshLogLevel() }, reload: { try await commandClient.reload() })
     }
 
     init(center: NotificationCenter, availability: @MainActor @Sendable @escaping () -> Availability,
          settings: RuntimeSettings = .shared,
+         readAppliedProfile: @MainActor @escaping () async -> UUID? = { nil },
          refreshLogLevel: @MainActor @escaping () async throws -> Void,
          reload: @MainActor @escaping () async throws -> Void) {
         self.settings = settings
+        self.readAppliedProfile = readAppliedProfile
         self.refreshLogLevel = refreshLogLevel
         self.center = center
         self.availability = availability
@@ -68,8 +74,15 @@ public final class SettingsChangeCoordinator {
             })
         }
         tasks.append(Task { @MainActor [weak self, availability] in
-            for await _ in Observed.values(availability) {
+            for await state in Observed.values(availability) {
                 guard !Task.isCancelled else { return }
+                if state == .ready {
+                    // A newly opened host may be joining a tunnel that refused
+                    // the last selection. Ask the extension before attributing samples.
+                    await self?.syncAppliedProfile()
+                } else {
+                    self?.appliedProfileID = nil
+                }
                 await self?.applyPendingReload()
             }
         })
@@ -91,6 +104,13 @@ public final class SettingsChangeCoordinator {
 
     deinit {
         for task in tasks { task.cancel() }
+    }
+
+    private func syncAppliedProfile() async {
+        let revision = configurationRevision
+        let id = await readAppliedProfile()
+        guard !Task.isCancelled, availability() == .ready, revision == configurationRevision else { return }
+        appliedProfileID = id
     }
 
     /// An explicit retry also applies a profile that is already selected on disk.
@@ -118,6 +138,8 @@ public final class SettingsChangeCoordinator {
                 do {
                     try await reload()
                     configurationRevision &+= 1
+                    appliedProfileID = nil
+                    await syncAppliedProfile()
                     result = .applied
                 } catch let refusal as ReloadMemoryError {
                     // Reconnecting IPC cannot provide more memory for this edit.

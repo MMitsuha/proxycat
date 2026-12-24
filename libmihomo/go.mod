@@ -4,6 +4,7 @@ go 1.26.0
 
 require (
 	github.com/dlclark/regexp2 v1.12.0
+	github.com/go-quickjs/go-quickjs v0.48.0
 	github.com/metacubex/bbolt v0.0.0-20260706163408-d4ec34ad7c48
 	github.com/metacubex/mihomo v0.0.0
 	github.com/metacubex/sing v0.5.11
@@ -37,7 +38,6 @@ require (
 	github.com/gaukas/godicttls v0.0.4 // indirect
 	github.com/go-ole/go-ole v1.3.0 // indirect
 	github.com/go-quickjs/go-intl v0.11.0 // indirect
-	github.com/go-quickjs/go-quickjs v0.48.0 // indirect
 	github.com/gobwas/httphead v0.1.0 // indirect
 	github.com/gobwas/ws v1.6.1 // indirect
 	github.com/gofrs/uuid/v5 v5.5.1 // indirect

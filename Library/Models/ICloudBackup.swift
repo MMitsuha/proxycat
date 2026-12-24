@@ -87,6 +87,7 @@ public struct ICloudBackupSnapshot: Codable, Equatable, Sendable {
         var normalized = content
         for index in normalized.profiles.indices where normalized.profiles[index].profile.remoteURL != nil {
             normalized.profiles[index].profile.lastUpdated = nil
+            normalized.profiles[index].profile.subscriptionUsage = nil
         }
         return try digest(normalized, encoder: canonicalEncoder)
     }
