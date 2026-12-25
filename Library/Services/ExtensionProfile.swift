@@ -40,7 +40,12 @@ public final class ExtensionProfile {
     private let persist: @MainActor (NETunnelProviderManager) async throws -> Void
     private let reloadControl: @MainActor () -> Void
     private let hasActiveProfile: @MainActor () -> Bool
+    private let autoConnectConfig: @MainActor () -> AutoConnectConfig
     private let transitionTimeout: Duration
+    private let foregroundTransitionTimeout: Duration
+
+    private static let defaultTransitionTimeout: Duration = .seconds(15)
+    private static let defaultForegroundTransitionTimeout: Duration = .seconds(30)
 
     public convenience init() {
         self.init(
@@ -64,13 +69,18 @@ public final class ExtensionProfile {
         persist: @escaping @MainActor (NETunnelProviderManager) async throws -> Void,
         reloadControl: @escaping @MainActor () -> Void = {},
         hasActiveProfile: @escaping @MainActor () -> Bool = { ProfileStore.shared.active != nil },
-        transitionTimeout: Duration = .seconds(15)
+        autoConnectConfig: @escaping @MainActor () -> AutoConnectConfig = { HostSettingsStore.shared.autoConnect },
+        transitionTimeout: Duration = .seconds(15),
+        foregroundTransitionTimeout: Duration? = nil
     ) {
         self.loadManagers = loadManagers
         self.persist = persist
         self.reloadControl = reloadControl
         self.hasActiveProfile = hasActiveProfile
+        self.autoConnectConfig = autoConnectConfig
         self.transitionTimeout = transitionTimeout
+        self.foregroundTransitionTimeout = foregroundTransitionTimeout
+            ?? (transitionTimeout == Self.defaultTransitionTimeout ? Self.defaultForegroundTransitionTimeout : transitionTimeout)
     }
 
     public var statusDescription: String {
@@ -128,25 +138,35 @@ public final class ExtensionProfile {
     }
 
     public func start() async throws {
-        try await setConnectionEnabled(true, mayInstall: true)
+        try await setConnectionEnabled(true, mayInstall: true, timeout: foregroundTransitionTimeout)
     }
 
     /// Only the foreground Connect button may install the first VPN configuration.
     public func setControlEnabled(_ enabled: Bool, publishStatus: ((NEVPNStatus) -> Void)? = nil) async throws {
-        try await setConnectionEnabled(enabled, mayInstall: false, publishStatus: publishStatus)
+        try await setConnectionEnabled(
+            enabled,
+            mayInstall: false,
+            timeout: transitionTimeout,
+            publishStatus: publishStatus
+        )
     }
 
     private func setConnectionEnabled(
         _ enabled: Bool,
         mayInstall: Bool,
+        timeout: Duration,
         publishStatus: ((NEVPNStatus) -> Void)? = nil
     ) async throws {
         let request = UUID()
         connectionRequest = (request, enabled)
         defer {
             if connectionRequest?.id == request {
+                let shouldReconcileStatus = hasPendingStart
                 connectionRequest = nil
                 hasPendingStart = false
+                if shouldReconcileStatus {
+                    updateStatus(currentStatus)
+                }
                 publishStatus?(currentStatus)
             }
         }
@@ -180,7 +200,11 @@ public final class ExtensionProfile {
                 }
                 // Keep system preference writes and commands serialized while
                 // allowing a newer request to interrupt the terminal-state wait.
-                try await waitForConnection(enabled: enabled && !waitBeforeStarting, request: request)
+                try await waitForConnection(
+                    enabled: enabled && !waitBeforeStarting,
+                    request: request,
+                    timeout: timeout
+                )
                 try checkConnectionRequest(request)
                 if !waitBeforeStarting { return }
             }
@@ -195,9 +219,9 @@ public final class ExtensionProfile {
         try Task.checkCancellation()
     }
 
-    private func waitForConnection(enabled: Bool, request: UUID) async throws {
+    private func waitForConnection(enabled: Bool, request: UUID, timeout: Duration) async throws {
         let clock = ContinuousClock()
-        let deadline = clock.now + transitionTimeout
+        let deadline = clock.now + timeout
         while true {
             try checkConnectionRequest(request)
             let status = currentStatus
@@ -226,7 +250,7 @@ public final class ExtensionProfile {
         let manager = existing ?? Self.newManager()
         if existing == nil || !manager.isEnabled {
             if existing == nil {
-                Self.configureAutoConnect(HostSettingsStore.shared.autoConnect, on: manager)
+                Self.configureAutoConnect(autoConnectConfig(), on: manager)
             }
             manager.isEnabled = true
             try await persist(manager)
@@ -238,7 +262,7 @@ public final class ExtensionProfile {
     }
 
     public func stop() {
-        Task { try? await setConnectionEnabled(false, mayInstall: false) }
+        Task { try? await setConnectionEnabled(false, mayInstall: false, timeout: transitionTimeout) }
     }
 
     public func applyAutoConnect(_ config: AutoConnectConfig) async throws {
@@ -246,6 +270,7 @@ public final class ExtensionProfile {
             // The Connect button is the only entry point for first installation.
             // Local edits and iCloud restores remain in HostSettings until then.
             guard let manager = try await refreshManager() else { return }
+            guard !Self.matchesAutoConnect(config, on: manager) else { return }
             if config.enabled { manager.isEnabled = true }
             Self.configureAutoConnect(config, on: manager)
             try await persist(manager)
@@ -262,6 +287,24 @@ public final class ExtensionProfile {
         manager.localizedDescription = "ProxyCat"
         manager.isEnabled = true
         return manager
+    }
+
+    private static func matchesAutoConnect(
+        _ config: AutoConnectConfig,
+        on manager: NETunnelProviderManager
+    ) -> Bool {
+        if !config.enabled {
+            return !manager.isOnDemandEnabled
+        }
+        guard manager.isEnabled, manager.isOnDemandEnabled else { return false }
+        let current = manager.onDemandRules ?? []
+        let expected = buildOnDemandRules(from: config)
+        guard current.count == expected.count else { return false }
+        return zip(current, expected).allSatisfy { lhs, rhs in
+            lhs.action == rhs.action
+                && lhs.interfaceTypeMatch == rhs.interfaceTypeMatch
+                && (lhs.ssidMatch ?? []) == (rhs.ssidMatch ?? [])
+        }
     }
 
     private static func configureAutoConnect(_ config: AutoConnectConfig, on manager: NETunnelProviderManager) {
@@ -345,6 +388,16 @@ public final class ExtensionProfile {
     }
 
     private func updateStatus(_ newStatus: NEVPNStatus) {
+        // A configuration-change reload right after first-install startVPNTunnel()
+        // can hand back a fresh NEVPNConnection whose status transiently reads
+        // .disconnected before nesessionmanager syncs; keep .connecting until the
+        // start either settles or times out/cancels.
+        if newStatus == .disconnected,
+           observedStatus == .connecting,
+           hasPendingStart,
+           connectionRequest?.enabled == true {
+            return
+        }
         guard observedStatus != newStatus else { return }
         observedStatus = newStatus
         // A terminated provider cannot ask WidgetKit to reread its activity lock.

@@ -145,14 +145,18 @@ import Testing
         var saves = 0
         let (entered, signalEntry) = AsyncStream<Void>.makeStream()
         let (release, signalRelease) = AsyncStream<Void>.makeStream()
-        let profile = ExtensionProfile(loadManagers: { installed.map { [$0] } ?? [] }, persist: { manager in
-            if installed == nil {
-                signalEntry.yield()
-                for await _ in release { break }
-                installed = manager
-            }
-            saves += 1
-        })
+        let profile = ExtensionProfile(
+            loadManagers: { installed.map { [$0] } ?? [] },
+            persist: { manager in
+                if installed == nil {
+                    signalEntry.yield()
+                    for await _ in release { break }
+                    installed = manager
+                }
+                saves += 1
+            },
+            autoConnectConfig: { .defaults }
+        )
         let connect = Task { try await profile.start() }
         for await _ in entered { break }
         #expect(profile.requiresActiveProfile)
@@ -171,6 +175,229 @@ import Testing
         #expect(saves == 2)
         #expect(installed?.isOnDemandEnabled == true)
         #expect(installed?.onDemandRules?.first is NEOnDemandRuleConnect)
+    }
+
+    @Test func applyAutoConnectSkipsSaveWhenDisabledAndAlreadyOff() async throws {
+        let existing = NETunnelProviderManager()
+        existing.isEnabled = true
+        existing.isOnDemandEnabled = false
+        var saves = 0
+        let profile = ExtensionProfile(loadManagers: { [existing] }, persist: { _ in saves += 1 })
+
+        try await profile.applyAutoConnect(.defaults)
+        try await profile.applyAutoConnect(
+            AutoConnectConfig(
+                enabled: false,
+                ssidRules: [SSIDRule(ssid: "Home", action: .connect)],
+                cellular: .connect,
+                fallback: .disconnect
+            )
+        )
+        #expect(saves == 0)
+        #expect(!existing.isOnDemandEnabled)
+    }
+
+    @Test func applyAutoConnectSkipsSaveWhenEnabledAndRulesAlreadyMatch() async throws {
+        let config = AutoConnectConfig(
+            enabled: true,
+            ssidRules: [
+                SSIDRule(ssid: "Home", action: .connect),
+                SSIDRule(ssid: "Office", action: .disconnect),
+            ],
+            cellular: .connect,
+            fallback: .ignore
+        )
+        let existing = NETunnelProviderManager()
+        existing.isEnabled = true
+        existing.isOnDemandEnabled = true
+        let home = NEOnDemandRuleConnect()
+        home.interfaceTypeMatch = .wiFi
+        home.ssidMatch = ["Home"]
+        let office = NEOnDemandRuleDisconnect()
+        office.interfaceTypeMatch = .wiFi
+        office.ssidMatch = ["Office"]
+        var rules: [NEOnDemandRule] = [home, office]
+        #if os(iOS)
+        let cellular = NEOnDemandRuleConnect()
+        cellular.interfaceTypeMatch = .cellular
+        rules.append(cellular)
+        #endif
+        let fallback = NEOnDemandRuleIgnore()
+        fallback.interfaceTypeMatch = .any
+        rules.append(fallback)
+        existing.onDemandRules = rules
+
+        var saves = 0
+        let profile = ExtensionProfile(loadManagers: { [existing] }, persist: { _ in saves += 1 })
+        try await profile.applyAutoConnect(config)
+        #expect(saves == 0)
+    }
+
+    @Test func applyAutoConnectSavesWhenEnabledOrRulesChange() async throws {
+        let existing = NETunnelProviderManager()
+        existing.isEnabled = true
+        var saves = 0
+        let profile = ExtensionProfile(loadManagers: { [existing] }, persist: { _ in saves += 1 })
+
+        var config = AutoConnectConfig(
+            enabled: true,
+            ssidRules: [SSIDRule(ssid: "Home", action: .connect)],
+            cellular: .ignore,
+            fallback: .ignore
+        )
+        try await profile.applyAutoConnect(config)
+        #expect(saves == 1)
+
+        // Identical config is a no-op.
+        try await profile.applyAutoConnect(config)
+        #expect(saves == 1)
+
+        // Re-enabling a manager disabled in System Settings still saves.
+        existing.isEnabled = false
+        try await profile.applyAutoConnect(config)
+        #expect(saves == 2)
+        #expect(existing.isEnabled)
+
+        // SSID name change saves.
+        config.ssidRules = [SSIDRule(ssid: "Cafe", action: .connect)]
+        try await profile.applyAutoConnect(config)
+        #expect(saves == 3)
+
+        // SSID action change saves.
+        config.ssidRules = [SSIDRule(ssid: "Cafe", action: .disconnect)]
+        try await profile.applyAutoConnect(config)
+        #expect(saves == 4)
+
+        // Adding and reordering SSID rules saves.
+        config.ssidRules.append(SSIDRule(ssid: "Office", action: .ignore))
+        try await profile.applyAutoConnect(config)
+        #expect(saves == 5)
+
+        config.ssidRules.reverse()
+        try await profile.applyAutoConnect(config)
+        #expect(saves == 6)
+
+        // Fallback change saves.
+        config.fallback = .connect
+        try await profile.applyAutoConnect(config)
+        #expect(saves == 7)
+
+        #if os(iOS)
+        // Cellular change saves on iOS.
+        config.cellular = .connect
+        try await profile.applyAutoConnect(config)
+        #expect(saves == 8)
+        #endif
+
+        let expectedSavesBeforeToggle = saves
+
+        // Unrelated rule action (e.g. evaluateConnection) triggers a save even with matching rule count.
+        let evaluate = NEOnDemandRuleEvaluateConnection()
+        evaluate.interfaceTypeMatch = .any
+        var rules = existing.onDemandRules ?? []
+        rules[rules.count - 1] = evaluate
+        existing.onDemandRules = rules
+        try await profile.applyAutoConnect(config)
+        #expect(saves == expectedSavesBeforeToggle + 1)
+
+        // Disabling on-demand saves once, then stays a no-op.
+        config.enabled = false
+        try await profile.applyAutoConnect(config)
+        #expect(saves == expectedSavesBeforeToggle + 2)
+        #expect(!existing.isOnDemandEnabled)
+
+        try await profile.applyAutoConnect(config)
+        #expect(saves == expectedSavesBeforeToggle + 2)
+
+        // Re-enabling saves again.
+        config.enabled = true
+        try await profile.applyAutoConnect(config)
+        #expect(saves == expectedSavesBeforeToggle + 3)
+        #expect(existing.isOnDemandEnabled)
+    }
+
+    @Test(arguments: [false, true])
+    func concurrentFirstStartAndApplyAutoConnectWithSameConfigPersistsOnce(enabled: Bool) async throws {
+        let config = AutoConnectConfig(
+            enabled: enabled,
+            ssidRules: [SSIDRule(ssid: "Home", action: .connect)],
+            cellular: .connect,
+            fallback: .disconnect
+        )
+        var installed: NETunnelProviderManager?
+        var saves = 0
+        let (entered, signalEntry) = AsyncStream<Void>.makeStream()
+        let (release, signalRelease) = AsyncStream<Void>.makeStream()
+        let profile = ExtensionProfile(
+            loadManagers: { installed.map { [$0] } ?? [] },
+            persist: { manager in
+                if installed == nil {
+                    signalEntry.yield()
+                    for await _ in release { break }
+                    installed = manager
+                }
+                saves += 1
+            },
+            autoConnectConfig: { config },
+            transitionTimeout: .milliseconds(50)
+        )
+        let connect = Task { try await profile.start() }
+        for await _ in entered { break }
+        let sync = Task { try await profile.applyAutoConnect(config) }
+        await Task.yield()
+        signalRelease.finish()
+        // The unregistered test manager can reject the tunnel start.
+        _ = await connect.result
+        try await sync.value
+        #expect(saves == 1)
+        #expect(installed?.isEnabled == true)
+        #expect(installed?.isOnDemandEnabled == enabled)
+    }
+
+    @Test func coordinatorAppliesRevertedToggleAfterInFlightSave() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let store = HostSettingsStore(path: file.path, pruneSavedLogs: { _ in })
+        let existing = NETunnelProviderManager()
+        existing.isEnabled = true
+
+        var saves = 0
+        let (entered, signalEntry) = AsyncStream<Void>.makeStream()
+        let (release, signalRelease) = AsyncStream<Void>.makeStream()
+        let profile = ExtensionProfile(
+            loadManagers: { [existing] },
+            persist: { _ in
+                saves += 1
+                if saves == 1 {
+                    signalEntry.yield()
+                    for await _ in release { break }
+                }
+            }
+        )
+        let coordinator = AutoConnectCoordinator(profile: profile, store: store)
+        await coordinator.applyFromStore()
+        #expect(saves == 0)
+
+        // Unrelated host settings edits must not trigger preference writes.
+        store.logRetention = .last10
+        await coordinator.applyFromStore()
+        #expect(saves == 0)
+
+        // Flipping enabled true -> false while the first apply is still in flight
+        // must not be skipped as matching the prior lastAppliedConfig.
+        store.autoConnect.enabled = true
+        let enableTask = Task { await coordinator.applyFromStore() }
+        for await _ in entered { break }
+
+        store.autoConnect.enabled = false
+        let disableTask = Task { await coordinator.applyFromStore() }
+        await Task.yield()
+
+        signalRelease.finish()
+        await enableTask.value
+        await disableTask.value
+        #expect(saves == 2)
+        #expect(!existing.isOnDemandEnabled)
     }
 }
 
@@ -378,10 +605,137 @@ import Testing
             saves += 1
             if manager === old { throw NEVPNError(.configurationStale) }
         })
-        try await profile.applyAutoConnect(.defaults)
+        var config = AutoConnectConfig.defaults
+        config.enabled = true
+        try await profile.applyAutoConnect(config)
         #expect(loads == 2)
         #expect(saves == 2)
         #expect(profile.manager === replacement)
+    }
+
+    @Test func configurationChangeDuringFirstConnectDoesNotFlickerBackToDisconnected() async throws {
+        let first = Installed()
+        first.isEnabled = true
+        first.connected.systemStatus = .disconnected
+        let reloaded = Installed()
+        reloaded.isEnabled = true
+        reloaded.connected.systemStatus = .disconnected
+
+        let installed = ManagerList([first])
+        let (started, signalStarted) = AsyncStream<Void>.makeStream()
+        first.connected.onStart = { connection in
+            connection.publishStatus(.connecting)
+            signalStarted.yield()
+        }
+
+        let profile = ExtensionProfile(
+            loadManagers: { installed.managers },
+            persist: { _ in },
+            transitionTimeout: .seconds(2)
+        )
+        try await profile.load()
+
+        let connect = Task {
+            defer { signalStarted.finish() }
+            try await profile.start()
+        }
+        for await _ in started { break }
+
+        let connectingDeadline = ContinuousClock.now + .seconds(1)
+        while profile.status != .connecting, ContinuousClock.now < connectingDeadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(profile.status == .connecting)
+
+        // Simulate .NEVPNConfigurationChange returning a newly loaded manager whose
+        // connection still transiently reports .disconnected before IPC syncs.
+        installed.managers = [reloaded]
+        NotificationCenter.default.post(name: .NEVPNConfigurationChange, object: first)
+        let reloadDeadline = ContinuousClock.now + .seconds(1)
+        while profile.manager !== reloaded, ContinuousClock.now < reloadDeadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(profile.manager === reloaded)
+        #expect(profile.status == .connecting)
+
+        reloaded.connected.publishStatus(.connected)
+        try await connect.value
+        #expect(profile.status == .connected)
+    }
+
+    @Test func timedOutStartReconcilesStatusBackToDisconnectedAfterSuppressedReload() async throws {
+        let first = Installed()
+        first.isEnabled = true
+        first.connected.systemStatus = .disconnected
+        let reloaded = Installed()
+        reloaded.isEnabled = true
+        reloaded.connected.systemStatus = .disconnected
+
+        let installed = ManagerList([first])
+        let (started, signalStarted) = AsyncStream<Void>.makeStream()
+        first.connected.onStart = { connection in
+            connection.publishStatus(.connecting)
+            signalStarted.yield()
+        }
+
+        let profile = ExtensionProfile(
+            loadManagers: { installed.managers },
+            persist: { _ in },
+            transitionTimeout: .milliseconds(300)
+        )
+        try await profile.load()
+
+        let connect = Task {
+            defer { signalStarted.finish() }
+            try await profile.start()
+        }
+        for await _ in started { break }
+
+        let connectingDeadline = ContinuousClock.now + .seconds(1)
+        while profile.status != .connecting, ContinuousClock.now < connectingDeadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(profile.status == .connecting)
+
+        installed.managers = [reloaded]
+        try await profile.load()
+        #expect(profile.manager === reloaded)
+        #expect(profile.status == .connecting)
+
+        await #expect(throws: ExtensionProfileError.transitionTimedOut) { try await connect.value }
+        #expect(profile.status == .disconnected)
+    }
+
+    @Test func foregroundStartUsesForegroundTransitionTimeout() async throws {
+        let manager = Installed()
+        manager.isEnabled = true
+        manager.connected.systemStatus = .disconnected
+        let (started, signalStarted) = AsyncStream<Void>.makeStream()
+        manager.connected.onStart = { _ in signalStarted.yield() }
+
+        let profile = ExtensionProfile(
+            loadManagers: { [manager] },
+            persist: { _ in },
+            hasActiveProfile: { true },
+            transitionTimeout: .milliseconds(20),
+            foregroundTransitionTimeout: .seconds(2)
+        )
+
+        await #expect(throws: ExtensionProfileError.transitionTimedOut) {
+            try await profile.setControlEnabled(true)
+        }
+
+        let connect = Task {
+            defer { signalStarted.finish() }
+            try await profile.start()
+        }
+        var iterator = started.makeAsyncIterator()
+        _ = await iterator.next()
+        _ = await iterator.next()
+        try await Task.sleep(for: .milliseconds(60))
+        manager.connected.publishStatus(.connected)
+        try await connect.value
+        #expect(profile.isConnected)
     }
 
     @Test func deletingAnInstalledManagerClearsStatusEvenIfReinstallFails() async throws {

@@ -18,6 +18,10 @@ public final class AutoConnectCoordinator {
     /// settings also change for unrelated fields (log retention, web
     /// editor), and those must not rewrite NEVPN preferences.
     private var lastAppliedConfig: AutoConnectConfig?
+    /// Tracks the latest in-flight apply so a quick toggle back to
+    /// `lastAppliedConfig` while an earlier change is still saving is not
+    /// dropped as a duplicate.
+    private var pendingApply: (id: UUID, config: AutoConnectConfig)?
 
     public init(profile: ExtensionProfile, store: HostSettingsStore) {
         self.profile = profile
@@ -36,7 +40,15 @@ public final class AutoConnectCoordinator {
 
     public func applyFromStore() async {
         let config = store.autoConnect
-        guard config != lastAppliedConfig else { return }
+        let effective = pendingApply?.config ?? lastAppliedConfig
+        guard config != effective else { return }
+        let requestID = UUID()
+        pendingApply = (requestID, config)
+        defer {
+            if pendingApply?.id == requestID {
+                pendingApply = nil
+            }
+        }
         do {
             try await profile.applyAutoConnect(config)
             lastAppliedConfig = config

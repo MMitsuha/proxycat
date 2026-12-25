@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import sys
@@ -24,6 +25,13 @@ from .config import (
 )
 
 _USER_AGENT = "proxycat-build/1.0"
+_BUNDLE_SHA256_MARKER = ".proxycat-bundle-sha256"
+_INSTALLED_SHA256_MARKER = ".proxycat-installed-sha256"
+_FINGERPRINT_IGNORED = frozenset({
+    _BUNDLE_SHA256_MARKER,
+    _INSTALLED_SHA256_MARKER,
+    ".gitkeep",
+})
 
 
 def geo_plan(base: str | None = None) -> list[tuple[str, str, str]]:
@@ -147,6 +155,34 @@ class _PanelEntry(HTMLParser):
             raise BuildError(f"external UI is missing a required asset: {ref}")
 
 
+def _fingerprint_directory(directory: Path) -> bytes:
+    """Compute the 32-byte manifest digest matching Swift's BundledAssets.fingerprint."""
+    manifest = bytearray()
+    for entry in sorted(directory.iterdir(), key=lambda child: child.name):
+        name = entry.name
+        if name in _FINGERPRINT_IGNORED:
+            continue
+        if entry.is_symlink():
+            raise BuildError(f"unsupported symlink in external UI: {entry}")
+        manifest.extend(hashlib.sha256(name.encode("utf-8")).digest())
+        if entry.is_dir():
+            manifest.append(1)
+            manifest.extend(_fingerprint_directory(entry))
+        elif entry.is_file():
+            manifest.append(0)
+            digest = hashlib.sha256()
+            with entry.open("rb") as handle:
+                while True:
+                    chunk = handle.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    digest.update(chunk)
+            manifest.extend(digest.digest())
+        else:
+            raise BuildError(f"unsupported file type in external UI: {entry}")
+    return hashlib.sha256(manifest).digest()
+
+
 def _sync_directory(destination: Path, source: Path) -> None:
     # Stage on the destination volume. Never clean the live UI before copying.
     try:
@@ -162,6 +198,7 @@ def _sync_directory(destination: Path, source: Path) -> None:
             entry.close()
             if (destination / ".gitkeep").exists():
                 (staged / ".gitkeep").touch()
+            (staged / _BUNDLE_SHA256_MARKER).write_bytes(_fingerprint_directory(staged))
             previous = Path(tmp) / "previous"
             if destination.exists():
                 destination.rename(previous)

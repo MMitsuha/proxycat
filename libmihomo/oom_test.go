@@ -207,6 +207,41 @@ func TestNextOOMInterval(t *testing.T) {
 	}
 }
 
+func TestNextOOMIntervalAfterReset(t *testing.T) {
+	if got := nextOOMIntervalAfter(oomSlowPoll, oomPressureNormal, true); got != oomFastPoll {
+		t.Fatalf("reset normal interval = %v, want %v", got, oomFastPoll)
+	}
+	if got := nextOOMIntervalAfter(oomSlowPoll, oomPressureNormal, false); got != oomSlowPoll {
+		t.Fatalf("non-reset normal interval = %v, want %v", got, oomSlowPoll)
+	}
+	if got := nextOOMIntervalAfter(oomSlowPoll, oomPressureWarning, true); got != oomWarnPoll {
+		t.Fatalf("reset warning interval = %v, want %v", got, oomWarnPoll)
+	}
+	if got := nextOOMIntervalAfter(oomSlowPoll, oomPressureCritical, true); got != oomFastPoll {
+		t.Fatalf("reset critical interval = %v, want %v", got, oomFastPoll)
+	}
+}
+
+func TestResetOOMPollWakesWatchdogAndConsumesFlag(t *testing.T) {
+	w := newOOMWatchdog(newOOMPolicy(1<<40, "darwin"))
+	if !killer.CompareAndSwap(nil, w) {
+		t.Fatal("watchdog already running")
+	}
+	defer killer.Store(nil)
+
+	go w.run()
+	defer w.stop()
+
+	resetOOMPoll()
+	deadline := time.Now().Add(time.Second)
+	for w.resetPoll.Load() && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if w.resetPoll.Load() {
+		t.Fatal("watchdog run loop did not consume resetPoll flag after resetOOMPoll")
+	}
+}
+
 type monitoredTestConnection struct {
 	statistic.Tracker
 	info    statistic.TrackerInfo

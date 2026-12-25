@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	C "github.com/metacubex/mihomo/constant"
 	P "github.com/metacubex/mihomo/constant/provider"
@@ -58,6 +59,17 @@ rules: ['RULE-SET,sites,Choice', 'MATCH,DIRECT']
 			}
 		}
 	}
+	waitRuleProvider := func() {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			if rp := tunnel.RuleProviders()["sites"]; rp != nil && rp.Count() > 0 {
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		t.Fatalf("timed out waiting for deferred rule provider sites to load")
+	}
 	second := filepath.Join(filepath.Dir(first), "second.yaml")
 	writeTunnelTestFile(t, profileIndexPath.Load(), `[{"id":"p","fileName":"profile.yaml"},{"id":"q","fileName":"second.yaml"}]`)
 	writeTunnelTestFile(t, first, profile("a"))
@@ -66,6 +78,7 @@ rules: ['RULE-SET,sites,Choice', 'MATCH,DIRECT']
 		t.Fatal(err)
 	}
 	defer Stop()
+	waitRuleProvider()
 	check("a")
 	reload := func(id string) {
 		t.Helper()
@@ -75,11 +88,14 @@ rules: ['RULE-SET,sites,Choice', 'MATCH,DIRECT']
 		}
 	}
 	reload("q")
+	waitRuleProvider()
 	check("b")
 	// Editing the URL in place must also retire the previous source's cache.
 	writeTunnelTestFile(t, second, profile("c"))
 	reload("q")
+	waitRuleProvider()
 	check("c")
+	// Switching back to the already-cached profile must load synchronously with no new download.
 	reload("p")
 	check("a")
 	if n := downloads.Load(); n != 6 {

@@ -93,6 +93,39 @@ class AssetPlanTests(unittest.TestCase):
             self.assertTrue((destination / ".gitkeep").exists())
             self.assertEqual((destination / "index.html").read_text(), "new")
             self.assertTrue((destination / "static").is_dir())
+            marker = destination / assets._BUNDLE_SHA256_MARKER
+            self.assertTrue(marker.is_file())
+            self.assertEqual(len(marker.read_bytes()), 32)
+            self.assertEqual(marker.read_bytes(), assets._fingerprint_directory(destination))
+
+    def test_fingerprint_directory_matches_swift_manifest_vector(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "index.html").write_bytes(b"hello")
+            (root / "nested").mkdir()
+            (root / "nested" / "app.js").write_bytes(b"world")
+            expected = "1ffe432ef51426be2e0ca0857d41a46fdece0433b748746c6f9ba9318fc2a67a"
+
+            self.assertEqual(assets._fingerprint_directory(root).hex(), expected)
+
+            # Ignored marker files must not alter the manifest digest.
+            (root / ".gitkeep").write_bytes(b"")
+            (root / assets._INSTALLED_SHA256_MARKER).write_bytes(b"ignored-installed")
+            (root / assets._BUNDLE_SHA256_MARKER).write_bytes(b"ignored-bundle")
+            self.assertEqual(assets._fingerprint_directory(root).hex(), expected)
+
+            # Modifying nested content changes the digest.
+            (root / "nested" / "app.js").write_bytes(b"world!")
+            self.assertNotEqual(assets._fingerprint_directory(root).hex(), expected)
+
+    def test_fingerprint_directory_rejects_symlinks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "index.html"
+            target.write_bytes(b"hello")
+            (root / "link.html").symlink_to(target)
+            with self.assertRaises(BuildError):
+                assets._fingerprint_directory(root)
 
     def test_geo_plan_maps_asn_database(self) -> None:
         plan = assets.geo_plan("https://example.com/geo/")

@@ -61,6 +61,8 @@ type oomWatchdog struct {
 	done   chan struct{}
 	wake   chan struct{}
 
+	resetPoll atomic.Bool
+
 	policyMu sync.RWMutex
 	policy   oomPolicy
 
@@ -110,6 +112,24 @@ func NotifyMemoryPressure() {
 		case watchdog.wake <- struct{}{}:
 		default:
 		}
+	}
+}
+
+// resetOOMPoll resets the watchdog polling interval back to oomFastPoll and
+// triggers an immediate evaluation. Call when Start or Reload completes so
+// backoff accumulated during startup does not leave the watchdog blind as
+// traffic begins flowing.
+func resetOOMPoll() {
+	if watchdog := killer.Load(); watchdog != nil {
+		watchdog.resetPollInterval()
+	}
+}
+
+func (w *oomWatchdog) resetPollInterval() {
+	w.resetPoll.Store(true)
+	select {
+	case w.wake <- struct{}{}:
+	default:
 	}
 }
 
@@ -204,10 +224,18 @@ func (w *oomWatchdog) run() {
 		case <-timer.C:
 		case <-w.wake:
 		}
+		reset := w.resetPoll.Swap(false)
 		pressure := w.evaluate(w.currentPolicy(), smemory.Total())
-		interval = nextOOMInterval(interval, pressure)
+		interval = nextOOMIntervalAfter(interval, pressure, reset)
 		timer.Reset(interval)
 	}
+}
+
+func nextOOMIntervalAfter(current time.Duration, pressure oomPressure, reset bool) time.Duration {
+	if reset && pressure == oomPressureNormal {
+		return oomFastPoll
+	}
+	return nextOOMInterval(current, pressure)
 }
 
 func (w *oomWatchdog) evaluate(policy oomPolicy, usage uint64) oomPressure {

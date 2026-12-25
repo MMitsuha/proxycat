@@ -15,8 +15,12 @@ struct DashboardLatencyView: View {
     @State private var history: [WebsiteLatency.Site: [WebsiteLatency.Sample]] = [:]
     @State private var isMeasuring = false
     @State private var refreshRequest = 0
+    @State private var lastObservedConnected: Bool?
+    @State private var lastRefreshRequest = 0
+    @State private var pendingPostConnectDelay = false
 
     private static let historyLimit = 12
+    private static let postConnectProbeDelay: Duration = .milliseconds(800)
     private static let siteColumns = Array(
         repeating: GridItem(.flexible(), spacing: 12, alignment: .topLeading),
         count: 2
@@ -86,7 +90,30 @@ struct DashboardLatencyView: View {
     private func measureWhileVisible() async {
         guard !Task.isCancelled else { return }
         isMeasuring = false
+
+        let isManualRefresh = refreshRequest != lastRefreshRequest
+        lastRefreshRequest = refreshRequest
+
+        if let previous = lastObservedConnected, !previous && isConnected {
+            pendingPostConnectDelay = true
+        } else if !isConnected {
+            pendingPostConnectDelay = false
+        }
+        lastObservedConnected = isConnected
+
         guard canMeasure else { return }
+
+        let shouldDelay = pendingPostConnectDelay && !isManualRefresh
+        pendingPostConnectDelay = false
+        if shouldDelay {
+            // Give the newly activated utun interface a moment to settle
+            // before launching four concurrent HTTPS latency probes.
+            do {
+                try await Task.sleep(for: Self.postConnectProbeDelay)
+            } catch {
+                return
+            }
+        }
 
         while !Task.isCancelled {
             isMeasuring = true

@@ -25,6 +25,7 @@ func TestScriptJobsFollowCoreLifecycle(t *testing.T) {
 	}
 	SetHomeDir(dir)
 	SetProfilesDir(dir)
+	SetMemoryLimit(256 << 20)
 	SetProfileIndexPath(filepath.Join(dir, "index.json"))
 	SetRuntimeSettingsPath(filepath.Join(dir, "settings.json"))
 	write := func(path, data string) {

@@ -152,6 +152,40 @@ func TestValidateTunDNSSettings(t *testing.T) {
 	}
 }
 
+func TestApplyControllerPolicyClearsExternalUIAutoDownload(t *testing.T) {
+	dir := t.TempDir()
+	prevHome := homeDir.Load()
+	SetHomeDir(dir)
+	t.Cleanup(func() { SetHomeDir(prevHome) })
+
+	const sampleYAML = `
+external-ui: custom-ui
+external-ui-name: metacubexd
+external-ui-url: https://example.invalid/ui.zip
+rules: ['MATCH,DIRECT']
+`
+	for _, disabled := range []bool{false, true} {
+		settings := defaultSettings()
+		settings.DisableExternalController = disabled
+		cfg, err := prepareConfig([]byte(sampleYAML), settings)
+		if err != nil {
+			t.Fatalf("disabled=%t: prepareConfig: %v", disabled, err)
+		}
+		if cfg.Controller.ExternalUIName != "" {
+			t.Errorf("disabled=%t: ExternalUIName = %q, want empty", disabled, cfg.Controller.ExternalUIName)
+		}
+		if cfg.Controller.ExternalUIURL != "" {
+			t.Errorf("disabled=%t: ExternalUIURL = %q, want empty", disabled, cfg.Controller.ExternalUIURL)
+		}
+		if disabled && cfg.Controller.ExternalUI != "" {
+			t.Errorf("disabled=true: ExternalUI = %q, want empty", cfg.Controller.ExternalUI)
+		}
+		if !disabled && cfg.Controller.ExternalUI != "ui" {
+			t.Errorf("disabled=false: ExternalUI = %q, want ui", cfg.Controller.ExternalUI)
+		}
+	}
+}
+
 func TestStartFailsWhenTunCannotInitialize(t *testing.T) {
 	if tunnelTestSession(t) == "" {
 		return

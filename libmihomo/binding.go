@@ -306,6 +306,7 @@ func Start() error {
 	}
 	startGeneration++
 	started.Store(true)
+	resetOOMPoll()
 	NotifyModuleEvent("start")
 	return nil
 }
@@ -331,6 +332,7 @@ func Reload() error {
 	if err := applyActiveConfig(); err != nil {
 		return err
 	}
+	resetOOMPoll()
 	NotifyModuleEvent("profile-reloaded")
 	return nil
 }
@@ -520,6 +522,10 @@ func applyIOSDefaults(cfg *config.Config) {
 // create a cross-site read primitive.
 func applyControllerPolicy(cfg *config.Config, disabled bool) {
 	cfg.Controller.ExternalControllerUnix = controllerSocketPath.Load()
+	// ProxyCat bundles and manages ui/ on disk via Swift BundledAssets;
+	// mihomo must never synchronously download an external UI archive.
+	cfg.Controller.ExternalUIName = ""
+	cfg.Controller.ExternalUIURL = ""
 
 	if disabled {
 		cfg.Controller.ExternalController = ""

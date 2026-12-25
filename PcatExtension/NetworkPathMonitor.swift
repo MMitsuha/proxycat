@@ -70,9 +70,24 @@ final class NetworkPathMonitor {
             }
             uplink = path.status == .satisfied ? (active?.name ?? "") : ""
             #endif
-            interfaces = Array(Set(path.availableInterfaces.map {
-                "\($0.name):\(describe($0.type))"
-            })).sorted()
+            // Exclude virtual utun interfaces so our own tunnel appearing or
+            // settling right after startTunnel does not look like a route switch.
+            interfaces = Array(Set(
+                path.availableInterfaces
+                    .filter { !($0.type == .other && $0.name.hasPrefix("utun")) }
+                    .map { "\($0.name):\(describe($0.type))" }
+            )).sorted()
+        }
+
+        func hasSamePrimaryTransport(as other: PathSignature) -> Bool {
+            let sameFlags = usesWiFi == other.usesWiFi
+                && usesCellular == other.usesCellular
+                && usesWired == other.usesWired
+            #if os(macOS)
+            return sameFlags && uplink == other.uplink
+            #else
+            return sameFlags
+            #endif
         }
     }
 
@@ -82,6 +97,10 @@ final class NetworkPathMonitor {
     /// → "Wi-Fi satisfied" all within a second); collapse them so mihomo
     /// only refreshes once per real-world transition.
     private static let pathChangeDebounce: DispatchTimeInterval = .milliseconds(500)
+    /// Short post-start grace window during which non-transport path
+    /// settling (e.g. auxiliary interfaces or flags stabilizing right after
+    /// utun comes up) refreshes mihomo without tearing down active tunnels.
+    private static let startupSettleWindow: DispatchTimeInterval = .milliseconds(1500)
     private static let wakeConnectionCloseMinimumInterval: TimeInterval = 30
 
     private let logger: ProxyCatLogger
@@ -92,6 +111,7 @@ final class NetworkPathMonitor {
     private var generation = 0
     private var baseline: Baseline = .awaiting
     private var currentSignature: PathSignature?
+    private var startupSettleDeadline: DispatchTime?
     private var pendingWorkItem: DispatchWorkItem?
     private var pendingClosesConnections = false
     private var pendingReason: String?
@@ -116,6 +136,7 @@ final class NetworkPathMonitor {
         guard monitor == nil else { return }
         let capturedGeneration: Int = queue.sync {
             resetState()
+            startupSettleDeadline = .now() + Self.startupSettleWindow
             return generation
         }
 
@@ -171,6 +192,7 @@ final class NetworkPathMonitor {
         pendingReason = nil
         baseline = .awaiting
         currentSignature = nil
+        startupSettleDeadline = nil
     }
 
     /// Routes each NWPathMonitor callback to either a debounced refresh
@@ -213,6 +235,10 @@ final class NetworkPathMonitor {
                 return
             }
             currentSignature = signature
+            if isWithinStartupSettleWindow(), previous.hasSamePrimaryTransport(as: signature) {
+                schedulePathRefresh(closeConnections: false, reason: "startup path settle")
+                return
+            }
             schedulePathRefresh(closeConnections: true, reason: "path changed")
         case .awaiting:
             currentSignature = signature
@@ -257,6 +283,11 @@ final class NetworkPathMonitor {
         } else {
             logger.info("refreshed mihomo path reason=\(reason)")
         }
+    }
+
+    private func isWithinStartupSettleWindow(now: DispatchTime = .now()) -> Bool {
+        guard let deadline = startupSettleDeadline else { return false }
+        return now < deadline
     }
 
     private func shouldCloseConnectionsForWake(now: Date = Date()) -> Bool {

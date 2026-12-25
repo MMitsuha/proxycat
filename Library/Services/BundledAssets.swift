@@ -1,6 +1,7 @@
 import CryptoKit
 import Darwin
 import Foundation
+import os
 
 /// A geo database or external-UI bundle that ships embedded inside
 /// the Library framework and gets installed into the App Group
@@ -18,11 +19,35 @@ public struct BundledAsset: Sendable, Hashable, Identifiable {
     public let kind: Kind
     public let displayName: String
     public let bundleURL: URL
-    public let bundledSize: Int64
+    private let knownBundledSize: Int64?
     public let isDirectory: Bool
 
+    public var bundledSize: Int64 {
+        knownBundledSize ?? BundledAssets.cachedDirectorySize(for: bundleURL)
+    }
+
     public var destinationURL: URL {
-        FilePath.workingDirectory.appendingPathComponent(id, isDirectory: isDirectory)
+        destinationURL(in: FilePath.workingDirectory)
+    }
+
+    func destinationURL(in workingDirectory: URL) -> URL {
+        workingDirectory.appendingPathComponent(id, isDirectory: isDirectory)
+    }
+
+    init(
+        id: String,
+        kind: Kind,
+        displayName: String,
+        bundleURL: URL,
+        bundledSize: Int64?,
+        isDirectory: Bool
+    ) {
+        self.id = id
+        self.kind = kind
+        self.displayName = displayName
+        self.bundleURL = bundleURL
+        self.knownBundledSize = bundledSize
+        self.isDirectory = isDirectory
     }
 }
 
@@ -102,23 +127,43 @@ public enum BundledAssets {
     /// Copy missing or out-of-date bundled assets into the working
     /// directory. Idempotent and safe to call from both the host app
     /// and the Network Extension; returns the IDs that were actually
-    /// (re)written this call.
+    /// (re)written this call. Pass `includeExternalUI: false` when the
+    /// external controller is disabled to avoid checking or copying UI
+    /// files on tunnel startup.
     @discardableResult
-    public static func installIfNeeded() -> [String] {
-        guard !all.isEmpty else { return [] }
-        let fm = FileManager.default
+    public static func installIfNeeded(includeExternalUI: Bool = true) -> [String] {
+        installIfNeeded(
+            assets: all,
+            workingDirectory: FilePath.workingDirectory,
+            includeExternalUI: includeExternalUI,
+            fm: .default
+        )
+    }
+
+    @discardableResult
+    static func installIfNeeded(
+        assets: [BundledAsset],
+        workingDirectory: URL,
+        includeExternalUI: Bool = true,
+        fm: FileManager = .default
+    ) -> [String] {
+        let targets = assets.filter { includeExternalUI || $0.kind != .externalUI }
+        guard !targets.isEmpty else { return [] }
         var installed: [String] = []
-        for asset in all {
-            let dest = asset.destinationURL
+        for asset in targets {
+            let dest = asset.destinationURL(in: workingDirectory)
+            if isAssetUpToDate(asset, at: dest) { continue }
             do {
-                try fm.createDirectory(
-                    at: dest.deletingLastPathComponent(),
-                    withIntermediateDirectories: true
-                )
-                let didInstall = if asset.isDirectory {
-                    try installDirectory(asset, at: dest, fm: fm)
-                } else {
-                    try installFile(asset, at: dest, fm: fm)
+                let didInstall = try withInstallLock(in: workingDirectory, fm: fm) {
+                    try fm.createDirectory(
+                        at: dest.deletingLastPathComponent(),
+                        withIntermediateDirectories: true
+                    )
+                    if asset.isDirectory {
+                        return try installDirectory(asset, at: dest, fm: fm)
+                    } else {
+                        return try installFile(asset, at: dest, fm: fm)
+                    }
                 }
                 if didInstall {
                     installed.append(asset.id)
@@ -133,14 +178,56 @@ public enum BundledAssets {
         return installed
     }
 
+    private static let installLockFileName = ".bundled-assets.lock"
+
+    /// Serializes missing/out-of-date asset installs across the host app
+    /// and Network Extension so both do not concurrently copy tens of
+    /// megabytes of geo databases on first launch. Falls back cleanly if
+    /// locking is unavailable; atomic rename keeps concurrent installs safe.
+    private static func withInstallLock<T>(
+        in directory: URL,
+        fm: FileManager,
+        body: () throws -> T
+    ) rethrows -> T {
+        try? fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        let lockPath = directory.appendingPathComponent(installLockFileName).path
+        var fd: Int32 = -1
+        while true {
+            fd = Darwin.open(lockPath, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_EXLOCK, 0o600)
+            if fd >= 0 || errno != EINTR { break }
+        }
+        guard fd >= 0 else {
+            return try body()
+        }
+        defer { Darwin.close(fd) }
+        return try body()
+    }
+
+    private static func isAssetUpToDate(_ asset: BundledAsset, at dest: URL) -> Bool {
+        if asset.isDirectory {
+            guard let bundled = readPrecomputedFingerprint(in: asset.bundleURL),
+                  let recorded = try? Data(contentsOf: dest.appendingPathComponent(uiMarker))
+            else { return false }
+            return recorded == bundled
+        }
+        return isFileUpToDate(asset, at: dest)
+    }
+
+    private static func isFileUpToDate(_ asset: BundledAsset, at dest: URL) -> Bool {
+        guard let values = try? dest.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
+              values.isRegularFile == true,
+              let fileSize = values.fileSize,
+              Int64(fileSize) == asset.bundledSize
+        else { return false }
+        return true
+    }
+
     /// Copy through a sibling temp path, then `rename(2)` into place.
     /// Rename is atomic and replaces an existing regular file, so the
     /// host app and Network Extension can install concurrently without
     /// ever exposing a half-copied asset (or corrupting one another).
     private static func installFile(_ asset: BundledAsset, at dest: URL, fm: FileManager) throws -> Bool {
-        if let values = try? dest.resourceValues(forKeys: [.fileSizeKey]),
-           Int64(values.fileSize ?? 0) == asset.bundledSize
-        {
+        if isFileUpToDate(asset, at: dest) {
             return false
         }
         let temp = temporaryInstallURL(for: dest)
@@ -158,15 +245,30 @@ public enum BundledAssets {
 
     static let legacyUIBackup = ".ui-before-upgrade"
     private static let uiMarker = ".proxycat-installed-sha256"
+    static let bundleUIMarker = ".proxycat-bundle-sha256"
+
+    static func readPrecomputedFingerprint(in directory: URL) -> Data? {
+        guard let data = try? Data(contentsOf: directory.appendingPathComponent(bundleUIMarker)),
+              data.count == SHA256.Digest.byteCount
+        else { return nil }
+        return data
+    }
+
+    static func bundledFingerprint(for directory: URL, fm: FileManager) throws -> Data {
+        if let precomputed = readPrecomputedFingerprint(in: directory) {
+            return precomputed
+        }
+        return try fingerprint(directory, fm: fm)
+    }
 
     /// A content fingerprint also catches same-size changes to scripts or styles.
-    private static func fingerprint(_ directory: URL, fm: FileManager) throws -> Data {
+    static func fingerprint(_ directory: URL, fm: FileManager) throws -> Data {
         let keys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey]
         let entries = try fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys))
         var manifest = Data()
         for entry in entries.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
             let name = entry.lastPathComponent
-            if name == uiMarker || name == ".gitkeep" { continue }
+            if name == uiMarker || name == bundleUIMarker || name == ".gitkeep" { continue }
             let values = try entry.resourceValues(forKeys: keys)
             guard values.isSymbolicLink != true else { throw CocoaError(.fileReadUnknown) }
             manifest.append(contentsOf: SHA256.hash(data: Data(name.utf8)))
@@ -189,7 +291,7 @@ public enum BundledAssets {
         guard (try index.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) > 0 else {
             throw CocoaError(.fileReadCorruptFile)
         }
-        let bundled = try fingerprint(asset.bundleURL, fm: fm)
+        let bundled = try bundledFingerprint(for: asset.bundleURL, fm: fm)
         let exists = fm.fileExists(atPath: dest.path)
         var legacy = false
         if exists {
@@ -211,6 +313,7 @@ public enum BundledAssets {
         let temp = temporaryInstallURL(for: dest)
         defer { try? fm.removeItem(at: temp) }
         try fm.copyItem(at: asset.bundleURL, to: temp)
+        try? fm.removeItem(at: temp.appendingPathComponent(bundleUIMarker))
         try bundled.write(to: temp.appendingPathComponent(uiMarker), options: .atomic)
         if legacy {
             let backup = dest.deletingLastPathComponent().appendingPathComponent(legacyUIBackup)
@@ -270,12 +373,28 @@ public enum BundledAssets {
                 kind: .externalUI,
                 displayName: "External UI",
                 bundleURL: uiDir,
-                bundledSize: directorySize(uiDir),
+                bundledSize: nil,
                 isDirectory: true
             ))
         }
 
         return assets
+    }
+
+    private static let directorySizeCache = OSAllocatedUnfairLock(initialState: [URL: Int64]())
+
+    static func cachedDirectorySize(for url: URL) -> Int64 {
+        if let cached = directorySizeCache.withLock({ $0[url] }) {
+            return cached
+        }
+        let size = directorySize(url)
+        return directorySizeCache.withLock { cache in
+            if let existing = cache[url] {
+                return existing
+            }
+            cache[url] = size
+            return size
+        }
     }
 
     private static func hasVisibleContents(_ url: URL) -> Bool {

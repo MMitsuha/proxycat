@@ -50,6 +50,215 @@ import Testing
         #expect(try Data(contentsOf: index) == Data("new".utf8))
         #expect(try Data(contentsOf: root.appendingPathComponent(".ui-before-upgrade/index.html")) == legacy)
     }
+
+    @Test func usesPrecomputedBundleFingerprintAndProtectsCustomizations() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: root) }
+        let source = root.appendingPathComponent("source")
+        let dest = root.appendingPathComponent("ui")
+        try fm.createDirectory(at: source.appendingPathComponent("static"), withIntermediateDirectories: true)
+        let asset = BundledAsset(
+            id: "ui",
+            kind: .externalUI,
+            displayName: "UI",
+            bundleURL: source,
+            bundledSize: nil,
+            isDirectory: true
+        )
+        let index = source.appendingPathComponent("index.html")
+        let script = source.appendingPathComponent("app.js")
+        let css = source.appendingPathComponent("static/style.css")
+        let bundleMarker = source.appendingPathComponent(BundledAssets.bundleUIMarker)
+        let installedMarker = dest.appendingPathComponent(".proxycat-installed-sha256")
+        let liveScript = dest.appendingPathComponent("app.js")
+
+        try Data("index".utf8).write(to: index)
+        try Data("v1".utf8).write(to: script)
+        try Data("body{}".utf8).write(to: css)
+        let v1Hash = try BundledAssets.fingerprint(source, fm: fm)
+        try v1Hash.write(to: bundleMarker)
+
+        #expect(try BundledAssets.installDirectory(asset, at: dest, fm: fm))
+        #expect(try Data(contentsOf: installedMarker) == v1Hash)
+        #expect(!fm.fileExists(atPath: dest.appendingPathComponent(BundledAssets.bundleUIMarker).path))
+        #expect(try !BundledAssets.installDirectory(asset, at: dest, fm: fm))
+
+        // Verify the precomputed marker is trusted directly on match without
+        // recomputing the full bundle fingerprint.
+        let syntheticDigest = Data(repeating: 0xAB, count: 32)
+        try syntheticDigest.write(to: bundleMarker)
+        try syntheticDigest.write(to: installedMarker)
+        #expect(try !BundledAssets.installDirectory(asset, at: dest, fm: fm))
+
+        // Restore v1 installed marker and upgrade to v2 with a fresh bundle marker.
+        try v1Hash.write(to: installedMarker)
+        try Data("v2".utf8).write(to: script)
+        let v2Hash = try BundledAssets.fingerprint(source, fm: fm)
+        try v2Hash.write(to: bundleMarker)
+        #expect(try BundledAssets.installDirectory(asset, at: dest, fm: fm))
+        #expect(try Data(contentsOf: liveScript) == Data("v2".utf8))
+        #expect(try Data(contentsOf: installedMarker) == v2Hash)
+
+        // User customizations must still block subsequent upgrades.
+        try Data("custom".utf8).write(to: liveScript)
+        try Data("v3".utf8).write(to: script)
+        try BundledAssets.fingerprint(source, fm: fm).write(to: bundleMarker)
+        #expect(try !BundledAssets.installDirectory(asset, at: dest, fm: fm))
+        #expect(try Data(contentsOf: liveScript) == Data("custom".utf8))
+    }
+
+    @Test func fallsBackWhenPrecomputedBundleMarkerIsInvalid() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: root) }
+        let source = root.appendingPathComponent("source")
+        let dest = root.appendingPathComponent("ui")
+        try fm.createDirectory(at: source, withIntermediateDirectories: true)
+        try Data("index".utf8).write(to: source.appendingPathComponent("index.html"))
+        try Data("short".utf8).write(to: source.appendingPathComponent(BundledAssets.bundleUIMarker))
+
+        #expect(BundledAssets.readPrecomputedFingerprint(in: source) == nil)
+        let asset = BundledAsset(
+            id: "ui",
+            kind: .externalUI,
+            displayName: "UI",
+            bundleURL: source,
+            bundledSize: nil,
+            isDirectory: true
+        )
+        #expect(try BundledAssets.installDirectory(asset, at: dest, fm: fm))
+        #expect(try !BundledAssets.installDirectory(asset, at: dest, fm: fm))
+    }
+
+    @Test func fingerprintMatchesBuildScriptVector() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: root) }
+        try fm.createDirectory(at: root.appendingPathComponent("nested"), withIntermediateDirectories: true)
+        try Data("hello".utf8).write(to: root.appendingPathComponent("index.html"))
+        try Data("world".utf8).write(to: root.appendingPathComponent("nested/app.js"))
+        try Data().write(to: root.appendingPathComponent(".gitkeep"))
+        try Data("ignored-installed".utf8).write(to: root.appendingPathComponent(".proxycat-installed-sha256"))
+        try Data("ignored-bundle".utf8).write(to: root.appendingPathComponent(BundledAssets.bundleUIMarker))
+
+        let digest = try BundledAssets.fingerprint(root, fm: fm)
+        let hex = digest.map { String(format: "%02x", $0) }.joined()
+        #expect(hex == "1ffe432ef51426be2e0ca0857d41a46fdece0433b748746c6f9ba9318fc2a67a")
+    }
+
+    @Test func skipsExternalUIWhenDisabledAndComputesDirectorySizeLazily() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: root) }
+        let bundle = root.appendingPathComponent("bundle")
+        let uiSource = bundle.appendingPathComponent("ui")
+        let working = root.appendingPathComponent("working")
+        try fm.createDirectory(at: uiSource.appendingPathComponent("nested"), withIntermediateDirectories: true)
+        let geoSource = bundle.appendingPathComponent("geoip.dat")
+        let geoBytes = Data("geo-database-bytes".utf8)
+        try geoBytes.write(to: geoSource)
+        try Data("0123456789".utf8).write(to: uiSource.appendingPathComponent("index.html"))
+        try Data(repeating: 0x41, count: 25).write(to: uiSource.appendingPathComponent("nested/app.js"))
+        try Data().write(to: uiSource.appendingPathComponent(".gitkeep"))
+        try BundledAssets.fingerprint(uiSource, fm: fm)
+            .write(to: uiSource.appendingPathComponent(BundledAssets.bundleUIMarker))
+
+        let geoAsset = BundledAsset(
+            id: "geoip.dat",
+            kind: .geo,
+            displayName: "geoip.dat",
+            bundleURL: geoSource,
+            bundledSize: Int64(geoBytes.count),
+            isDirectory: false
+        )
+        let uiAsset = BundledAsset(
+            id: "ui",
+            kind: .externalUI,
+            displayName: "External UI",
+            bundleURL: uiSource,
+            bundledSize: nil,
+            isDirectory: true
+        )
+        let assets = [geoAsset, uiAsset]
+
+        let first = BundledAssets.installIfNeeded(
+            assets: assets,
+            workingDirectory: working,
+            includeExternalUI: false,
+            fm: fm
+        )
+        #expect(first == ["geoip.dat"])
+        #expect(try Data(contentsOf: working.appendingPathComponent("geoip.dat")) == geoBytes)
+        #expect(!fm.fileExists(atPath: working.appendingPathComponent("ui").path))
+
+        let second = BundledAssets.installIfNeeded(
+            assets: assets,
+            workingDirectory: working,
+            includeExternalUI: false,
+            fm: fm
+        )
+        #expect(second.isEmpty)
+
+        let withUI = BundledAssets.installIfNeeded(
+            assets: assets,
+            workingDirectory: working,
+            includeExternalUI: true,
+            fm: fm
+        )
+        #expect(withUI == ["ui"])
+        #expect(fm.fileExists(atPath: working.appendingPathComponent("ui/index.html").path))
+
+        let steadyState = BundledAssets.installIfNeeded(
+            assets: assets,
+            workingDirectory: working,
+            includeExternalUI: true,
+            fm: fm
+        )
+        #expect(steadyState.isEmpty)
+        #expect(uiAsset.bundledSize == 35)
+    }
+
+    @Test func serializesConcurrentAssetInstalls() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: root) }
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        let geoSource = root.appendingPathComponent("geoip.dat")
+        let working = root.appendingPathComponent("working")
+        let payload = Data(repeating: 0x5A, count: 256 * 1024)
+        try payload.write(to: geoSource)
+
+        let geoAsset = BundledAsset(
+            id: "geoip.dat",
+            kind: .geo,
+            displayName: "geoip.dat",
+            bundleURL: geoSource,
+            bundledSize: Int64(payload.count),
+            isDirectory: false
+        )
+
+        let results = await withTaskGroup(of: [String].self) { group in
+            for _ in 0..<4 {
+                group.addTask {
+                    BundledAssets.installIfNeeded(
+                        assets: [geoAsset],
+                        workingDirectory: working,
+                        includeExternalUI: false
+                    )
+                }
+            }
+            var collected: [[String]] = []
+            for await installed in group {
+                collected.append(installed)
+            }
+            return collected
+        }
+
+        let totalInstalled = results.flatMap { $0 }
+        #expect(totalInstalled == ["geoip.dat"])
+        #expect(try Data(contentsOf: working.appendingPathComponent("geoip.dat")) == payload)
+    }
 }
 
 @Suite struct FilePathMarkerTests {
