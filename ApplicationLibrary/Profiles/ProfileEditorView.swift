@@ -16,6 +16,7 @@ public struct ProfileEditorView: View {
     @Environment(\.dismiss) private var dismiss
 
     private let mode: Mode
+    private let initialLine: Int?
 
     @State private var name: String
     @State private var originalName: String
@@ -29,7 +30,16 @@ public struct ProfileEditorView: View {
     @State private var isLoading: Bool
 
     public init(mode: Mode) {
+        self.init(mode: mode, draft: nil)
+    }
+
+    init(draft: RuleLocationDraft) {
+        self.init(mode: .edit(draft.profile), draft: draft)
+    }
+
+    private init(mode: Mode, draft: RuleLocationDraft?) {
         self.mode = mode
+        initialLine = draft?.rule.line
         switch mode {
         case .create:
             let initialName = String(localized: "New Profile")
@@ -42,9 +52,9 @@ public struct ProfileEditorView: View {
         case let .edit(profile):
             _name = State(initialValue: profile.name)
             _originalName = State(initialValue: profile.name)
-            _yaml = State(initialValue: "")
-            _originalYAML = State(initialValue: nil)
-            _isLoading = State(initialValue: true)
+            _yaml = State(initialValue: draft?.yaml ?? "")
+            _originalYAML = State(initialValue: draft?.yaml)
+            _isLoading = State(initialValue: draft == nil)
         }
     }
 
@@ -103,7 +113,7 @@ public struct ProfileEditorView: View {
             Divider()
 
             ZStack(alignment: .topLeading) {
-                YAMLCodeEditor(text: $yaml, isEditable: !isLoading && !isWorking)
+                YAMLCodeEditor(text: $yaml, isEditable: !isLoading && !isWorking, initialLine: initialLine)
                     .onChange(of: yaml) { _, _ in
                         invalidateValidation()
                     }
@@ -212,7 +222,7 @@ public struct ProfileEditorView: View {
     private var lineCount: Int {
         guard !yaml.isEmpty else { return 0 }
         return yaml.reduce(1) { count, character in
-            character == "\n" ? count + 1 : count
+            character.isNewline ? count + 1 : count
         }
     }
 

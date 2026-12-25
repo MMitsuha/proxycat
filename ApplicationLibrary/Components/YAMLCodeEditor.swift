@@ -1,3 +1,4 @@
+import Library
 import SwiftUI
 #if os(macOS)
 import AppKit
@@ -5,6 +6,7 @@ import AppKit
 struct YAMLCodeEditor: NSViewRepresentable {
     @Binding var text: String
     var isEditable: Bool
+    var initialLine: Int? = nil
 
     func makeNSView(context: Context) -> NSScrollView {
         let scrollView = NSTextView.scrollableTextView()
@@ -22,6 +24,14 @@ struct YAMLCodeEditor: NSViewRepresentable {
         textView.textContainer?.lineFragmentPadding = 0
         textView.string = text
         textView.isEditable = isEditable
+        if let initialLine, let range = YAMLLine.range(initialLine, in: text) {
+            DispatchQueue.main.async { [weak textView] in
+                guard let textView, NSMaxRange(range) <= textView.string.utf16.count else { return }
+                textView.setSelectedRange(range)
+                textView.scrollRangeToVisible(range)
+                textView.showFindIndicator(for: range)
+            }
+        }
         return scrollView
     }
 
@@ -66,9 +76,10 @@ import UIKit
 struct YAMLCodeEditor: UIViewRepresentable {
     @Binding var text: String
     var isEditable: Bool
+    var initialLine: Int? = nil
 
     func makeUIView(context: Context) -> UITextView {
-        let textView = UITextView()
+        let textView = YAMLTextView()
         textView.delegate = context.coordinator
         textView.font = UIFont.monospacedSystemFont(
             ofSize: UIFont.preferredFont(forTextStyle: .caption1).pointSize,
@@ -89,6 +100,9 @@ struct YAMLCodeEditor: UIViewRepresentable {
         textView.alwaysBounceVertical = true
         textView.text = text
         textView.isEditable = isEditable
+        if let initialLine {
+            textView.pendingSelection = YAMLLine.range(initialLine, in: text)
+        }
         return textView
     }
 
@@ -119,8 +133,34 @@ struct YAMLCodeEditor: UIViewRepresentable {
         }
 
         func textViewDidChange(_ textView: UITextView) {
+            (textView as? YAMLTextView)?.clearHighlight()
             text = textView.text
         }
+    }
+}
+
+// Wait for the sheet to have a viewport, then reveal the match once.
+// A selection alone is invisible while the software keyboard is hidden.
+private final class YAMLTextView: UITextView {
+    var pendingSelection: NSRange?
+    private var highlighting = false
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard window != nil, !bounds.isEmpty, let range = pendingSelection else { return }
+        pendingSelection = nil
+        guard NSMaxRange(range) <= textStorage.length else { return }
+        highlighting = true
+        textStorage.addAttribute(.backgroundColor, value: UIColor.systemYellow.withAlphaComponent(0.32), range: range)
+        selectedRange = range
+        scrollRangeToVisible(range)
+    }
+
+    func clearHighlight() {
+        guard highlighting else { return }
+        highlighting = false
+        textStorage.removeAttribute(.backgroundColor, range: NSRange(location: 0, length: textStorage.length))
+        typingAttributes.removeValue(forKey: .backgroundColor)
     }
 }
 #endif

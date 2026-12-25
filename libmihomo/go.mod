@@ -5,9 +5,11 @@ go 1.26.0
 require (
 	github.com/dlclark/regexp2 v1.12.0
 	github.com/go-quickjs/go-quickjs v0.48.0
+	github.com/klauspost/compress v1.21.0
 	github.com/metacubex/bbolt v0.0.0-20260706163408-d4ec34ad7c48
 	github.com/metacubex/mihomo v0.0.0
 	github.com/metacubex/sing v0.5.11
+	github.com/oschwald/maxminddb-golang v1.13.1
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/mobile v0.0.0-20261210021432-8278c22f72ca
 	golang.org/x/net v0.65.0
@@ -51,7 +53,6 @@ require (
 	github.com/itchyny/gojq v0.12.21 // indirect
 	github.com/itchyny/timefmt-go v0.1.9 // indirect
 	github.com/jsimonetti/rtnetlink v1.4.2 // indirect
-	github.com/klauspost/compress v1.21.0 // indirect
 	github.com/klauspost/cpuid/v2 v2.4.2 // indirect
 	github.com/klauspost/reedsolomon v1.15.0 // indirect
 	github.com/mdlayher/netlink v1.11.2 // indirect
@@ -108,7 +109,6 @@ require (
 	github.com/mroth/weightedrand/v2 v2.1.0 // indirect
 	github.com/oasisprotocol/deoxysii v0.0.0-20220228165953-2091330c22b7 // indirect
 	github.com/openacid/low v0.1.21 // indirect
-	github.com/oschwald/maxminddb-golang v1.13.1 // indirect
 	github.com/pierrec/lz4/v4 v4.2.0 // indirect
 	github.com/pires/go-proxyproto v0.15.0 // indirect
 	github.com/rasky/go-lzo v0.0.0-20261012164727-ad21c35a1111 // indirect

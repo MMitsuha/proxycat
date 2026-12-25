@@ -761,6 +761,35 @@
         }
       }
     },
+    "A single test may query DNS for this host. Saved batches and automatic comparisons stay offline." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "قد يجري الاختبار الفردي استعلام DNS لهذا المضيف. تعمل الاختبارات المجمّعة والمقارنات التلقائية دون اتصال."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "単体テストではこのホストの DNS を照会する場合があります。一括テストと自動比較はオフラインで実行します。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "При одиночной проверке возможен DNS-запрос для этого хоста. Пакетные тесты и автоматические сравнения выполняются локально."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "单次测试可能对该主机发起 DNS 查询。批量测试和自动对比始终离线运行。"
+          }
+        }
+      }
+    },
     "A subscription expired on %@." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1598,6 +1627,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "改写后"
+          }
+        }
+      }
+    },
+    "After change" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بعد التغيير"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "変更後"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "После изменения"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "变更后"
           }
         }
       }
@@ -2876,6 +2934,35 @@
         }
       }
     },
+    "Before change" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "قبل التغيير"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "変更前"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "До изменения"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "变更前"
+          }
+        }
+      }
+    },
     "Binary actions are unavailable in text previews." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3486,6 +3573,35 @@
         }
       }
     },
+    "Change Policy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تغيير السياسة"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ポリシーを変更"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Изменить политику"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "修改策略"
+          }
+        }
+      }
+    },
     "Changed" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3540,6 +3656,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "发生变化的代理组数"
+          }
+        }
+      }
+    },
+    "Changed results" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "النتائج المتغيّرة"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結果が変わったテスト数"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Изменилось результатов"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "结果变化数"
           }
         }
       }
@@ -3714,6 +3859,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请检查 HTTP 状态码，并换一个网站测试以缩小排查范围。"
+          }
+        }
+      }
+    },
+    "Check the IP addresses, ports, UID, DSCP and inbound type in Connection Details." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تحقق من عناوين IP والمنافذ وUID وDSCP ونوع الاتصال الوارد في تفاصيل الاتصال."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接続情報の IP アドレス、ポート、UID、DSCP、インバウンドの種類を確認してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Проверьте IP-адреса, порты, UID, DSCP и тип входящего соединения в параметрах."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请检查模拟连接信息中的 IP 地址、端口、UID、DSCP 和入站类型。"
           }
         }
       }
@@ -4329,6 +4503,35 @@
         }
       }
     },
+    "Clear Comparisons" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مسح المقارنات"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "比較履歴を消去"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Очистить сравнения"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清空对比记录"
+          }
+        }
+      }
+    },
     "Clear failed" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4910,6 +5113,64 @@
         }
       }
     },
+    "Comparison unavailable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المقارنة غير متاحة"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "比較結果を取得できません"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сравнение недоступно"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对比记录不可用"
+          }
+        }
+      }
+    },
+    "Condition not met" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لم يتحقق الشرط"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "条件が不成立"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Условие не выполнено"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "组合条件不成立"
+          }
+        }
+      }
+    },
     "Config Doctor" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5284,6 +5545,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "连接详情"
+          }
+        }
+      }
+    },
+    "Connection Details" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تفاصيل الاتصال المحاكى"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接続情報の指定"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Параметры соединения"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模拟连接信息"
+          }
+        }
+      }
+    },
+    "Connection details did not match" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تفاصيل الاتصال غير مطابقة"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接続情報が不一致"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Параметры соединения не совпали"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接信息不匹配"
           }
         }
       }
@@ -6918,6 +7237,35 @@
         }
       }
     },
+    "Destination IP" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عنوان IP للوجهة"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "宛先 IP"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "IP назначения"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目标 IP"
+          }
+        }
+      }
+    },
     "Diagnostics" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7325,6 +7673,35 @@
         }
       }
     },
+    "DNS returned no usable address. Showing the offline result." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لم يُرجع DNS عنوانًا صالحًا. تُعرض النتيجة دون اتصال."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "利用可能な DNS 応答がないため、オフラインの結果を表示しています。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS не вернул подходящий адрес. Показан результат без DNS."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS 未返回可用地址，现显示离线推演结果。"
+          }
+        }
+      }
+    },
     "DNS Toolbox" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7408,6 +7785,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "域名不能为空。"
+          }
+        }
+      }
+    },
+    "Domain did not match" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "النطاق غير مطابق"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ドメインが不一致"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Домен не совпал"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "域名不匹配"
           }
         }
       }
@@ -7877,6 +8283,35 @@
         }
       }
     },
+    "DSCP" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DSCP"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DSCP"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DSCP"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DSCP"
+          }
+        }
+      }
+    },
     "Duplicate name" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8280,6 +8715,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正文为空"
+          }
+        }
+      }
+    },
+    "Empty fields stay unknown. A destination IP lets you test a domain against IP rules without DNS." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تُعدّ الحقول الفارغة مجهولة. أدخل عنوان IP للوجهة لاختبار النطاق مقابل قواعد IP دون DNS."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "空欄は不明として扱います。宛先 IP を指定すると、DNS を使わずにドメインを IP ルールと照合できます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пустые поля считаются неизвестными. Укажите IP назначения, чтобы проверить домен по IP-правилам без DNS."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "留空的字段视为未知。填写目标 IP 后，无需 DNS 查询即可测试域名是否命中 IP 规则。"
           }
         }
       }
@@ -8889,6 +9353,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请输入有效的 JSON。"
+          }
+        }
+      }
+    },
+    "Entered sub-rule" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "دخول قاعدة فرعية"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サブルールに移動"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Переход к подправилу"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "进入子规则"
           }
         }
       }
@@ -9967,35 +10460,7 @@
         }
       }
     },
-    "GEO and ASN data are not checked offline." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لا يتم التحقق من بيانات GEO وASN دون اتصال."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "オフラインでは GEO と ASN のデータを照合しません。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "При автономной проверке данные GEO и ASN не используются."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "离线测试不检查 GEO 和 ASN 数据。"
-          }
-        }
-      }
-    },
+
     "Go" : {
       "comment" : "Row label in Advanced Settings → Runtime, paired with the Go toolchain version used to build mihomo.",
       "extractionState" : "manual",
@@ -11158,6 +11623,180 @@
         }
       }
     },
+    "Inbound" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الاتصال الوارد"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "インバウンド"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Входящее соединение"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "入站"
+          }
+        }
+      }
+    },
+    "Inbound IP" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عنوان IP الوارد"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "インバウンド IP"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Входящий IP"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "入站 IP"
+          }
+        }
+      }
+    },
+    "Inbound name" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اسم الاتصال الوارد"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "インバウンド名"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Имя входящего соединения"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "入站名称"
+          }
+        }
+      }
+    },
+    "Inbound port" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المنفذ الوارد"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "インバウンドポート"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Входящий порт"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "入站端口"
+          }
+        }
+      }
+    },
+    "Inbound type" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "نوع الاتصال الوارد"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "インバウンドの種類"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Тип входящего соединения"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "入站类型"
+          }
+        }
+      }
+    },
+    "Inbound user" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المستخدم الوارد"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "インバウンドユーザー"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Входящий пользователь"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "入站用户"
+          }
+        }
+      }
+    },
     "Include Domains in CSV" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11763,6 +12402,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此配置未启用 IP 映射。"
+          }
+        }
+      }
+    },
+    "IP or network did not match" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عنوان IP أو الشبكة غير مطابق"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "IP またはネットワークが不一致"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "IP или подсеть не совпали"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "IP 或网段不匹配"
           }
         }
       }
@@ -13364,6 +14032,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "命中规则"
+          }
+        }
+      }
+    },
+    "Matching rule changed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تغيّرت القاعدة المطابقة"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一致したルールに変更あり"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Совпавшее правило изменилось"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "匹配规则有变化"
           }
         }
       }
@@ -15196,6 +15893,35 @@
         }
       }
     },
+    "No comparisons yet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا توجد مقارنات بعد"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "比較結果はまだありません"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сравнений пока нет"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无对比记录"
+          }
+        }
+      }
+    },
     "No daily totals yet." : {
       "comment" : "Statistics: empty list when no daily entries have been recorded.",
       "extractionState" : "manual",
@@ -15280,6 +16006,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "当前配置和模块中没有已启用的脚本任务。"
+          }
+        }
+      }
+    },
+    "No expectation" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا توجد نتيجة متوقعة"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "期待値なし"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Без ожиданий"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未设预期"
           }
         }
       }
@@ -15657,6 +16412,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "没有匹配的节点"
+          }
+        }
+      }
+    },
+    "No matching rule" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا توجد قاعدة مطابقة"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一致するルールなし"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нет совпавших правил"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无匹配规则"
           }
         }
       }
@@ -16270,6 +17054,35 @@
         }
       }
     },
+    "Not in rule set" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا تطابق في مجموعة القواعد"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ルールセットに該当なし"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нет совпадений в наборе"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未命中规则集"
+          }
+        }
+      }
+    },
     "Not Trusted" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16353,6 +17166,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "默认关闭。域名仅在本机保留最多 30 天。关闭后会删除已记录的域名流量。"
+          }
+        }
+      }
+    },
+    "Offline comparison failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "فشلت المقارنة دون اتصال"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オフライン比較に失敗しました"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось сравнить офлайн"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "离线对比失败"
+          }
+        }
+      }
+    },
+    "Offline Preview" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "معاينة دون اتصال"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オフラインプレビュー"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Локальный предпросмотр"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "离线对比预览"
           }
         }
       }
@@ -16676,35 +17547,7 @@
         }
       }
     },
-    "Only the host, protocol, port and expected policy are saved on this device." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لا يُحفظ على هذا الجهاز سوى المضيف والبروتوكول والمنفذ والسياسة المتوقعة."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このデバイスに保存するのは、ホスト、プロトコル、ポート、期待するポリシーのみです。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "На устройстве сохраняются только хост, протокол, порт и ожидаемая политика."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此设备上只保存主机、协议、端口和预期策略。"
-          }
-        }
-      }
-    },
+
     "Only use the web editor on a trusted local network. It uses unencrypted HTTP; keep the access token private." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -17197,6 +18040,35 @@
         }
       }
     },
+    "Pass through to next rule" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الانتقال إلى القاعدة التالية"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "次のルールへ"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Переход к следующему правилу"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "继续检查下一条规则"
+          }
+        }
+      }
+    },
     "Passed" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -17546,6 +18418,35 @@
         }
       }
     },
+    "Policies by DNS answer" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "السياسات حسب إجابة DNS"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DNS 応答別のポリシー"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Политики для адресов DNS"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "各解析地址对应的策略"
+          }
+        }
+      }
+    },
     "Policy" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -17600,6 +18501,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "端口"
+          }
+        }
+      }
+    },
+    "Port did not match" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المنفذ غير مطابق"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ポートが不一致"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Порт не совпал"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "端口不匹配"
           }
         }
       }
@@ -17749,6 +18679,35 @@
         }
       }
     },
+    "Previous profile unavailable. Only current results are shown." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ملف التعريف السابق غير متاح. تظهر النتائج الحالية فقط."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以前のプロファイルを取得できないため、現在の結果のみ表示します。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Предыдущий профиль недоступен. Показаны только текущие результаты."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取原配置，仅显示当前结果。"
+          }
+        }
+      }
+    },
     "Privacy" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -17807,6 +18766,64 @@
         }
       }
     },
+    "Process name" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اسم العملية"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロセス名"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Имя процесса"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "进程名称"
+          }
+        }
+      }
+    },
+    "Process or UID did not match" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "العملية أو UID غير مطابق"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロセスまたは UID が不一致"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Процесс или UID не совпал"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "进程或 UID 不匹配"
+          }
+        }
+      }
+    },
     "Process Path" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -17836,6 +18853,7 @@
         }
       }
     },
+
     "Profile" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -18068,6 +19086,35 @@
         }
       }
     },
+    "Profile save" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حفظ ملف التعريف"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロファイル保存"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сохранение профиля"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配置保存"
+          }
+        }
+      }
+    },
     "Profile selected for the next VPN connection." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -18239,6 +19286,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "协议"
+          }
+        }
+      }
+    },
+    "Protocol did not match" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "البروتوكول غير مطابق"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロトコルが不一致"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Протокол не совпал"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "协议不匹配"
           }
         }
       }
@@ -19441,6 +20517,35 @@
         }
       }
     },
+    "Rematch name" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اسم إعادة المطابقة"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再照合名"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Имя повторного сопоставления"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新匹配名称"
+          }
+        }
+      }
+    },
     "Remove" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -19818,6 +20923,35 @@
         }
       }
     },
+    "Required GEO or ASN data is unavailable." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بيانات GEO أو ASN المطلوبة غير متاحة."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "必要な GEO または ASN データを利用できません。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нет необходимых данных GEO или ASN."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所需的 GEO 或 ASN 数据不可用。"
+          }
+        }
+      }
+    },
     "Reset" : {
       "comment" : "Confirmation button on the Reset Statistics dialog.",
       "extractionState" : "manual",
@@ -20020,6 +21154,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "查询该域名"
+          }
+        }
+      }
+    },
+    "Resolve IP when needed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حلّ عنوان IP عند الحاجة"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "必要に応じて IP を解決"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Разрешать IP при необходимости"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按需解析 IP 地址"
           }
         }
       }
@@ -20311,6 +21474,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "从 iCloud 恢复？"
+          }
+        }
+      }
+    },
+    "Result changed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تغيّرت النتيجة"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結果に変更あり"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Результат изменился"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "结果有变化"
           }
         }
       }
@@ -20722,6 +21914,35 @@
         }
       }
     },
+    "Rule Comparisons" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مقارنة القواعد"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ルールの比較"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сравнение правил"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "规则对比"
+          }
+        }
+      }
+    },
     "Rule covered by an earlier rule" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -20805,6 +22026,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "规则匹配测试"
+          }
+        }
+      }
+    },
+    "Rule Trace" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تتبّع القواعد"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ルールの判定履歴"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ход проверки правил"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "匹配轨迹"
           }
         }
       }
@@ -21243,6 +22493,35 @@
         }
       }
     },
+    "Save the same endpoint and simulation fields again to update the expected policy. A profile save or subscription update reruns these tests offline." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "احفظ الوجهة وحقول المحاكاة نفسها مجددًا لتحديث السياسة المتوقعة. يُعاد تشغيل الاختبارات دون اتصال عند حفظ ملف التعريف أو تحديث الاشتراك."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同じ宛先と接続情報で再保存すると、期待するポリシーが更新されます。プロファイルの保存や購読の更新時にオフラインで再テストします。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Повторное сохранение цели с теми же параметрами обновит ожидаемую политику. При сохранении профиля или обновлении подписки тесты выполняются заново локально."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再次保存相同目标和模拟信息可更新预期策略。保存配置或更新订阅时，会离线重新运行这些用例。"
+          }
+        }
+      }
+    },
     "Save validates with mihomo before writing." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -21355,6 +22634,93 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已保存的用例"
+          }
+        }
+      }
+    },
+    "Saved tests have changed since this run." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تغيّرت الاختبارات المحفوظة منذ هذا التشغيل."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "実行後に保存済みテストが変更されました。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "После запуска список сохранённых тестов изменился."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此后已修改保存的测试。"
+          }
+        }
+      }
+    },
+    "Saved tests include the host, port, protocol, expected policy and simulation fields. URL paths and DNS answers are discarded." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تُحفظ على الجهاز بيانات المضيف والمنفذ والبروتوكول والسياسة المتوقعة وحقول المحاكاة، من دون مسارات الروابط أو إجابات DNS."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホスト、ポート、プロトコル、期待するポリシー、入力した接続情報を端末に保存します。URL のパスや DNS の応答は保存しません。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На устройстве сохраняются хост, порт, протокол, ожидаемая политика и заданные параметры соединения. Пути URL и ответы DNS не сохраняются."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存用例时会在本机保留主机、端口、协议、预期策略和手动填写的模拟信息。不会保存网址路径或 DNS 应答。"
+          }
+        }
+      }
+    },
+    "Saving a profile or updating a subscription runs all saved tests offline. Only the latest comparison for each of 16 recent profiles is kept on this device." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عند حفظ ملف تعريف أو تحديث اشتراك، تُشغّل جميع الاختبارات المحفوظة دون اتصال. يحتفظ هذا الجهاز بآخر مقارنة فقط لكل ملف من أحدث 16 ملف تعريف."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロファイルの保存時とサブスクリプションの更新時に、保存済みの全テストをオフラインで実行します。このデバイスには直近16件のプロファイルごとに最新の比較結果のみが保存されます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "При сохранении профиля или обновлении подписки все сохранённые тесты запускаются офлайн. На устройстве хранится только последнее сравнение для каждого из 16 недавних профилей."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存配置或更新订阅后，会离线运行全部已保存的测试。此设备仅保留最近 16 个配置各自最新的对比结果。"
           }
         }
       }
@@ -22663,6 +24029,35 @@
         }
       }
     },
+    "Showing up to 50 tests, with changed results first." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يُعرض ما يصل إلى 50 اختبارًا، وتظهر النتائج المتغيّرة أولًا."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結果が変わったものから最大50件のテストを表示します。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показано до 50 тестов. Сначала идут изменившиеся результаты."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最多显示 50 项测试，结果有变化的优先。"
+          }
+        }
+      }
+    },
     "Shown" : {
       "comment" : "Accessibility value of an enabled log-level filter chip.",
       "extractionState" : "manual",
@@ -22805,6 +24200,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "SNI"
+          }
+        }
+      }
+    },
+    "Sniffed hostname" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اسم المضيف المكتشف"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "検出したホスト名"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Обнаруженное имя хоста"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "嗅探域名"
           }
         }
       }
@@ -22980,6 +24404,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "源码与缓存资源"
+          }
+        }
+      }
+    },
+    "Source IP" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عنوان IP للمصدر"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "送信元 IP"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "IP источника"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "源 IP"
+          }
+        }
+      }
+    },
+    "Source port" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "منفذ المصدر"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "送信元ポート"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Порт источника"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "源端口"
           }
         }
       }
@@ -23329,6 +24811,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "订阅详情"
+          }
+        }
+      }
+    },
+    "Subscription update" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تحديث الاشتراك"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サブスクリプション更新"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Обновление подписки"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "订阅更新"
           }
         }
       }
@@ -24057,31 +25568,32 @@
         }
       }
     },
-    "Tests compare the exact policy name in the rule. Save the same host, protocol and port again to update the expectation." : {
+
+    "Tests run" : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يقارن الاختبار اسم السياسة في القاعدة حرفيًا. لتحديث السياسة المتوقعة، احفظ المضيف والبروتوكول والمنفذ نفسها مجددًا."
+            "value" : "الاختبارات المنفّذة"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ルール内のポリシー名が完全に一致するかを確認します。同じホスト、プロトコル、ポートで再度保存すると、期待するポリシーを更新できます。"
+            "value" : "実行したテスト数"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Проверяется точное совпадение имени политики в правиле. Чтобы изменить ожидаемую политику, снова сохраните тот же хост, протокол и порт."
+            "value" : "Выполнено тестов"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "测试会精确比对规则中的策略名称。使用相同的主机、协议和端口再次保存即可更新预期策略。"
+            "value" : "测试总数"
           }
         }
       }
@@ -24115,35 +25627,7 @@
         }
       }
     },
-    "Tests the saved profile and enabled module rules offline. Leave the port blank to use the URL port or 443 for a domain or IP address." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يختبر ملف الإعداد المحفوظ وقواعد الوحدات المفعّلة دون اتصال. اترك المنفذ فارغًا لاستخدام منفذ الرابط أو 443 للنطاق أو عنوان IP."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "保存済みのプロファイルと有効なモジュールのルールをオフラインでテストします。ポートを空欄にすると URL のポートを使い、ドメインや IP アドレスのみの場合は 443 を使います。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Локальная проверка сохранённого профиля и правил включённых модулей. Оставьте порт пустым, чтобы использовать порт URL или 443 для домена либо IP-адреса."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "离线测试已保存的配置和已启用的模块规则。端口留空时使用 URL 的端口，单独输入域名或 IP 地址时默认使用 443。"
-          }
-        }
-      }
-    },
+
     "The app and tunnel keep the latest 500 observed events on this device. Network and proxy names are omitted." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -24372,6 +25856,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法读取本机配置列表。"
+          }
+        }
+      }
+    },
+    "The local rule set is missing or unreadable." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مجموعة القواعد المحلية مفقودة أو غير قابلة للقراءة."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ローカルルールセットが見つからないか読み取れません。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Локальный набор правил отсутствует или не читается."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本地规则集缺失或无法读取。"
           }
         }
       }
@@ -24783,35 +26296,7 @@
         }
       }
     },
-    "The rule set is unavailable offline." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "مجموعة القواعد غير متاحة دون اتصال."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "オフラインではこのルールセットを参照できません。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Набор правил недоступен при автономной проверке."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "离线测试无法读取此规则集。"
-          }
-        }
-      }
-    },
+
     "The script exceeded the 250 ms time limit." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -24982,6 +26467,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "令牌已隐藏。复制链接会连同令牌一起打开编辑器；也可以复制令牌后在网页中粘贴。"
+          }
+        }
+      }
+    },
+    "The trace uses the first address. Different policies across answers make the verdict inconclusive." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يعرض التتبّع العنوان الأول. إذا اختلفت السياسات بين العناوين فالنتيجة غير حاسمة."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最初のアドレスの経路を表示します。アドレスごとにポリシーが異なる場合、結果は判定不能です。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показан ход проверки первого адреса. Если для адресов действуют разные политики, результат неоднозначен."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "匹配轨迹展示首个地址的结果。若不同地址命中的策略不一致，判定为无法确定。"
           }
         }
       }
@@ -25537,6 +27051,35 @@
         }
       }
     },
+    "This rule cannot be changed safely. Edit it in YAML." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يمكن تغيير هذه القاعدة بأمان. عدّلها في YAML."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このルールは安全に変更できません。YAML で編集してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Безопасно изменить это правило не удалось. Отредактируйте его в YAML."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法安全修改此规则，请在 YAML 中编辑。"
+          }
+        }
+      }
+    },
     "This rule could not be evaluated offline." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -25624,6 +27167,35 @@
         }
       }
     },
+    "This rule needs a destination address. Enter one or enable DNS." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تتطلب القاعدة عنوان IP للوجهة. أدخله أو فعّل DNS."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "宛先 IP を入力するか、DNS を有効にしてください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Правилу требуется IP назначения. Введите его или включите DNS."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该规则需要目标 IP，请手动填写或开启按需解析。"
+          }
+        }
+      }
+    },
     "This rule needs a destination IP and forbids DNS lookup." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -25653,60 +27225,33 @@
         }
       }
     },
-    "This rule needs a DNS lookup. Offline tests skip DNS." : {
+
+
+    "This rule needs more connection details." : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "تحتاج هذه القاعدة إلى استعلام DNS. لا تُجرى استعلامات DNS في الاختبارات دون اتصال."
+            "value" : "تحتاج القاعدة إلى مزيد من تفاصيل الاتصال."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このルールには DNS 検索が必要です。オフラインテストでは DNS 検索を行いません。"
+            "value" : "このルールには追加の接続情報が必要です。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Правилу нужен DNS-запрос. При автономной проверке DNS-запросы не выполняются."
+            "value" : "Правилу нужны дополнительные параметры соединения."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此规则需要 DNS 解析。离线测试不会发起 DNS 查询。"
-          }
-        }
-      }
-    },
-    "This rule needs connection details that the test cannot supply." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تحتاج هذه القاعدة إلى تفاصيل اتصال لا يمكن للاختبار توفيرها."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このルールには、テストでは取得できない接続情報が必要です。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Для этого правила нужны сведения о соединении, недоступные при проверке."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此规则需要测试无法提供的连接信息。"
+            "value" : "该规则需要更多模拟连接信息。"
           }
         }
       }
@@ -26631,6 +28176,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "类型"
+          }
+        }
+      }
+    },
+    "UID" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "UID"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "UID"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "UID"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "UID"
           }
         }
       }
@@ -27850,6 +29424,35 @@
         }
       }
     },
+    "Uses saved rules, enabled modules, local GEO data and cached rule sets. The port defaults to the URL port or 443." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يستخدم القواعد المحفوظة والوحدات المفعلة وبيانات GEO المحلية ومجموعات القواعد المخزنة. المنفذ الافتراضي هو منفذ الرابط أو 443."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存済みルール、有効なモジュール、ローカル GEO データ、キャッシュ済みルールセットを使用します。既定のポートは URL のポートまたは 443 です。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Используются сохранённые правила, включённые модули, локальные данные GEO и кеш наборов правил. По умолчанию берётся порт URL или 443."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "离线使用已保存的规则、已启用的模块、本地 GEO 数据和缓存的规则集。默认使用网址中的端口或 443。"
+          }
+        }
+      }
+    },
     "UUID" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -28600,6 +30203,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "YAML"
+          }
+        }
+      }
+    },
+    "YAML is empty." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "محتوى YAML فارغ."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YAML が空です。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YAML пуст."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YAML 内容为空。"
+          }
+        }
+      }
+    },
+    "YAML · Line %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YAML · السطر %lld"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YAML · %lld 行目"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YAML · Строка %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YAML · 第 %lld 行"
           }
         }
       }

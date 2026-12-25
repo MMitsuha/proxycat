@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/netip"
 	"net/url"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +27,8 @@ type ruleTestInput struct {
 }
 
 type ruleTestLocation struct {
+	Line     int    `json:"line"`
+	Scope    string `json:"scope,omitempty"`
 	Position int    `json:"position"` // One-based within the profile or the combined module rules.
 	Module   bool   `json:"module"`
 	Text     string `json:"text"`
@@ -36,29 +39,56 @@ type ruleTestIssue struct {
 	Rule   ruleTestLocation `json:"rule"`
 }
 
-type ruleTestResult struct {
-	Error  string            `json:"error,omitempty"`
-	Host   string            `json:"host"`
-	Port   uint16            `json:"port"`
-	Mode   string            `json:"mode"`
-	Policy string            `json:"policy"`
-	Group  bool              `json:"group"`
-	Match  *ruleTestLocation `json:"match,omitempty"`
-	Issues []ruleTestIssue   `json:"issues"`
+type ruleTestStep struct {
+	Rule   ruleTestLocation `json:"rule"`
+	Reason string           `json:"reason"`
 }
 
-// RunRuleTests evaluates a batch against a private profile snapshot. Never call
-// ParseRawConfig or tunnel.Match here: they can initialize providers, download
-// GEO data, touch rule counters or change a group's selection.
+type ruleTestResult struct {
+	Trace   []ruleTestStep    `json:"trace,omitempty"`
+	Address string            `json:"address,omitempty"`
+	Error   string            `json:"error,omitempty"`
+	Host    string            `json:"host"`
+	Port    uint16            `json:"port"`
+	Mode    string            `json:"mode"`
+	Policy  string            `json:"policy"`
+	Group   bool              `json:"group"`
+	Match   *ruleTestLocation `json:"match,omitempty"`
+	Issues  []ruleTestIssue   `json:"issues"`
+}
+
+type simulationCase struct {
+	ruleTestInput
+	Metadata map[string]string `json:"metadata"`
+}
+
+type simulationBatch struct {
+	Cases       []simulationCase `json:"cases"`
+	ProfileID   string           `json:"profileID"`
+	Trace       bool             `json:"trace"`
+	ResolvedIPs []string         `json:"resolvedIPs"`
+}
+
+// RunRuleTests only reads local snapshots; DNS is opt-in and belongs to the
+// host. Keep the original array format for callers that do not need options.
 func RunRuleTests(profile string, modulesJSON, casesJSON []byte) ([]byte, error) {
-	var inputs []ruleTestInput
-	if err := json.Unmarshal(casesJSON, &inputs); err != nil || len(inputs) == 0 {
+	var batch simulationBatch
+	var input any = &batch
+	if bytes.HasPrefix(bytes.TrimSpace(casesJSON), []byte("[")) {
+		input = &batch.Cases
+	}
+	if json.Unmarshal(casesJSON, input) != nil || len(batch.Cases) == 0 || len(batch.ResolvedIPs) > 0 && len(batch.ResolvedIPs) != len(batch.Cases) {
 		return nil, errors.New("invalid rule test cases")
 	}
+	inputs := batch.Cases
+	startMu.Lock()
 	raw, err := decodeMobileProfile([]byte(profile))
+	startMu.Unlock()
 	if err != nil {
 		return nil, err
 	}
+	data := newRuleTestData(raw.RawConfig, batch.ProfileID)
+	defer data.close()
 	profileCount := len(raw.Rule)
 	if len(modulesJSON) > 0 {
 		if _, err := decodeModuleCatalog(bytes.NewReader(modulesJSON), raw.RawConfig); err != nil {
@@ -96,6 +126,8 @@ func RunRuleTests(profile string, modulesJSON, casesJSON []byte) ([]byte, error)
 	results := make([]ruleTestResult, len(inputs))
 	metadata := make([]C.Metadata, len(inputs))
 	var pending []int
+	resolved := make([]netip.Addr, len(inputs))
+	lines := ruleTestLines(profile)
 	for i, input := range inputs {
 		r := &results[i]
 		r.Mode, r.Issues = raw.Mode.String(), []ruleTestIssue{}
@@ -103,13 +135,25 @@ func RunRuleTests(profile string, modulesJSON, casesJSON []byte) ([]byte, error)
 		if r.Error != "" {
 			continue
 		}
+		if !input.applyMetadata(&metadata[i]) {
+			r.Error = "metadata"
+			continue
+		}
+		if len(batch.ResolvedIPs) > 0 && batch.ResolvedIPs[i] != "" {
+			ip, err := netip.ParseAddr(batch.ResolvedIPs[i])
+			if err != nil || ip.Zone() != "" {
+				r.Error = "metadata"
+				continue
+			}
+			resolved[i] = ip.Unmap()
+		}
 		r.Port = metadata[i].DstPort
 		if r.Mode != "rule" {
 			r.Policy = strings.ToUpper(r.Mode)
 			r.Group = groups[r.Policy]
 			continue
 		}
-		if metadata[i].Host != "" {
+		if metadata[i].Host != "" && !metadata[i].DstIP.IsValid() {
 			if host := hosts.Search(metadata[i].Host); host != nil {
 				metadata[i].DstIP = host.Data()
 			}
@@ -117,39 +161,93 @@ func RunRuleTests(profile string, modulesJSON, casesJSON []byte) ([]byte, error)
 		r.Policy = "DIRECT" // mihomo's fallback when no rule matches.
 		pending = append(pending, i)
 	}
-	for index, line := range raw.Rule {
-		if len(pending) == 0 {
-			break
-		}
-		kind, payload, target, params := common.ParseRulePayload(line, true)
-		if target == "" {
-			return nil, errors.New("missing rule target")
-		}
-		if target == "PASS" && kind != "SUB-RULE" {
-			continue
-		}
-		location := ruleTestLocation{Position: index + 1, Module: index < moduleCount, Text: line}
-		if !location.Module {
-			location.Position -= moduleCount
-		}
-		check := newRuleTestCheck(kind, payload, params, 0)
-		remaining := pending[:0]
-		for _, i := range pending {
-			ok, reason := check(&metadata[i])
-			r := &results[i]
-			if ok {
-				r.Policy, r.Group, r.Match = target, groups[target], &location
-				if rematch[target] {
-					r.addIssue("context", location)
+	// Compile each top-level rule once, then discard it after the last
+	// pending test. Long profiles do not require a retained compiled copy.
+	visiting := make(map[string]bool)
+	var walk func([]string, string, []int, int) ([]int, error)
+	walk = func(entries []string, scope string, active []int, depth int) ([]int, error) {
+		visiting[scope] = true
+		defer delete(visiting, scope)
+		for index, line := range entries {
+			if len(active) == 0 {
+				break
+			}
+			kind, payload, target, params := common.ParseRulePayload(line, true)
+			if target == "" {
+				return nil, errors.New("missing rule target")
+			}
+			location := ruleTestLocation{Position: index + 1, Text: line, Scope: scope}
+			if scope == "" {
+				location.Module = index < moduleCount
+				if !location.Module {
+					location.Position -= moduleCount
 				}
-				continue
 			}
-			if reason != "" {
-				r.addIssue(reason, location)
+			if !location.Module && location.Position <= len(lines[scope]) {
+				location.Line = lines[scope][location.Position-1]
 			}
-			remaining = append(remaining, i)
+			var check ruleTestCheck
+			if kind == "SUB-RULE" {
+				if _, exists := raw.SubRules[target]; !exists || visiting[target] || depth >= 16 || len(payload) < 3 || payload[0] != '(' || payload[len(payload)-1] != ')' {
+					check = unknownRuleTest("unsupported")
+				} else {
+					k, p, _, args := common.ParseRulePayload(payload[1:len(payload)-1], false)
+					check = newRuleTestCheck(k, p, args, 0, data)
+				}
+			} else {
+				check = newRuleTestCheck(kind, payload, params, 0, data)
+			}
+			next := active[:0]
+			var nested []int
+			for _, i := range active {
+				m, r := &metadata[i], &results[i]
+				ok, reason := check(m)
+				if reason == "dns" && !m.DstIP.IsValid() && resolved[i].IsValid() {
+					m.DstIP = resolved[i]
+					ok, reason = check(m)
+				}
+				switch {
+				case kind != "SUB-RULE" && (target == "PASS" || target == "PASS-RULE") && (ok || reason != ""):
+					reason = "pass"
+				case reason != "":
+					r.addIssue(reason, location)
+				case !ok:
+					reason = mismatchReason(kind)
+				case kind == "SUB-RULE":
+					reason = "enter"
+					nested = append(nested, i)
+				default:
+					reason = "match"
+					r.Policy, r.Group, r.Match = target, groups[target], &location
+					if rematch[target] {
+						r.addIssue("context", location)
+					}
+				}
+				if batch.Trace && i == 0 {
+					r.Trace = append(r.Trace, ruleTestStep{location, reason})
+				}
+				if reason != "match" && reason != "enter" {
+					next = append(next, i)
+				}
+			}
+			if len(nested) > 0 {
+				rest, err := walk(raw.SubRules[target], target, nested, depth+1)
+				if err != nil {
+					return nil, err
+				}
+				next = append(next, rest...)
+			}
+			active = next
 		}
-		pending = remaining
+		return active, nil
+	}
+	if _, err = walk(raw.Rule, "", pending, 0); err != nil {
+		return nil, err
+	}
+	for i, m := range metadata {
+		if m.DstIP.IsValid() {
+			results[i].Address = m.DstIP.String()
+		}
 	}
 	return json.Marshal(results)
 }
@@ -168,8 +266,9 @@ func (in ruleTestInput) parse(m *C.Metadata) (string, string) {
 	switch in.Network {
 	case "TCP":
 		m.NetWork = C.TCP
-	case "UDP":
+	case "UDP", "QUIC":
 		m.NetWork = C.UDP
+		m.QUIC = in.Network == "QUIC"
 	default:
 		return "", "network"
 	}
@@ -240,7 +339,7 @@ func unknownRuleTest(reason string) ruleTestCheck {
 	return func(*C.Metadata) (bool, string) { return false, reason }
 }
 
-func newRuleTestCheck(kind, payload string, params []string, depth int) ruleTestCheck {
+func newRuleTestCheck(kind, payload string, params []string, depth int, data *ruleTestData) ruleTestCheck {
 	// Allowlist stateless core matchers, including inside logical expressions.
 	switch kind {
 	case "AND", "OR", "NOT":
@@ -257,14 +356,14 @@ func newRuleTestCheck(kind, payload string, params []string, depth int) ruleTest
 				return unknownRuleTest("unsupported")
 			}
 			k, p, _, args := common.ParseRulePayload(part[1:len(part)-1], false)
-			children = append(children, newRuleTestCheck(k, p, args, depth+1))
+			children = append(children, newRuleTestCheck(k, p, args, depth+1, data))
 		}
 		return func(m *C.Metadata) (bool, string) {
 			var unresolved string
 			for _, check := range children {
 				ok, reason := check(m)
 				if reason != "" {
-					if unresolved == "" {
+					if unresolved == "" || reason == "dns" {
 						unresolved = reason
 					}
 				} else if kind == "NOT" {
@@ -275,7 +374,7 @@ func newRuleTestCheck(kind, payload string, params []string, depth int) ruleTest
 			}
 			return unresolved == "" && kind == "AND", unresolved
 		}
-	case "DOMAIN-REGEX":
+	case "DOMAIN-REGEX", "PROCESS-NAME-REGEX", "PROCESS-PATH-REGEX":
 		// Same engine and flags as mihomo, with a timeout for offline batches.
 		expr, err := regexp2.Compile(payload, regexp2.IgnoreCase)
 		if err != nil || payload == "" {
@@ -283,66 +382,154 @@ func newRuleTestCheck(kind, payload string, params []string, depth int) ruleTest
 		}
 		expr.MatchTimeout = 250 * time.Millisecond
 		return func(m *C.Metadata) (bool, string) {
-			ok, err := expr.MatchString(strings.ToLower(m.RuleHost()))
+			value := strings.ToLower(m.RuleHost())
+			if kind != "DOMAIN-REGEX" {
+				value = m.Process
+				if kind == "PROCESS-PATH-REGEX" {
+					value = m.ProcessPath
+				}
+				if value == "" {
+					return false, "process"
+				}
+			}
+			ok, err := expr.MatchString(value)
 			if err != nil {
 				return false, "unsupported"
 			}
 			return ok, ""
 		}
-	case "IP-CIDR", "IP-CIDR6", "IP-SUFFIX", "GEOIP", "IP-ASN":
-		src, noResolve := common.ParseParams(params)
-		if src {
-			return unknownRuleTest("context")
-		}
-		if kind == "IP-ASN" || kind == "GEOIP" && !strings.EqualFold(payload, "lan") {
-			return unknownRuleTest("geo")
-		}
-		rule, err := rules.ParseRule(kind, payload, "", params, nil)
-		if err != nil {
+	case "GEOIP", "SRC-GEOIP", "IP-ASN", "SRC-IP-ASN", "GEOSITE", "RULE-SET":
+		return data.check(kind, payload, params)
+	case "SUB-RULE":
+		return unknownRuleTest("unsupported")
+	case "UID":
+		// The core's UID constructor is OS-gated. Simulate the supplied UID
+		// without querying the current process or installing a platform rule.
+		allowed, err := utils.NewUnsignedRanges[uint32](payload)
+		if err != nil || len(allowed) == 0 {
 			return unknownRuleTest("unsupported")
 		}
 		return func(m *C.Metadata) (bool, string) {
-			if !m.DstIP.IsValid() {
-				if noResolve {
-					return false, "address"
-				}
-				return false, "dns"
+			if m.Uid == 0 {
+				return false, "process"
 			}
-			ok, _ := rule.Match(m, C.RuleMatchHelper{})
-			return ok, ""
+			return allowed.Check(m.Uid), ""
 		}
-	case "GEOSITE":
-		return func(m *C.Metadata) (bool, string) {
-			if m.RuleHost() == "" {
-				return false, ""
-			}
-			return false, "geo"
-		}
-	case "RULE-SET":
-		return unknownRuleTest("provider")
-	case "UID", "PROCESS-NAME", "PROCESS-PATH", "PROCESS-NAME-REGEX", "PROCESS-PATH-REGEX", "PROCESS-NAME-WILDCARD", "PROCESS-PATH-WILDCARD":
-		return unknownRuleTest("process")
-	case "NETWORK":
-		if strings.EqualFold(payload, "QUIC") {
-			return func(m *C.Metadata) (bool, string) {
-				if m.NetWork == C.UDP {
-					return false, "context"
-				}
-				return false, ""
-			}
-		}
-	case "DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD", "DOMAIN-WILDCARD", "DST-PORT", "MATCH":
-	case "SRC-IP-CIDR", "SRC-IP-SUFFIX", "SRC-GEOIP", "SRC-IP-ASN", "SRC-PORT", "IN-PORT", "IN-NAME", "IN-USER", "IN-TYPE", "REMATCH-NAME", "DSCP":
-		return unknownRuleTest("context")
-	default:
-		return unknownRuleTest("unsupported")
 	}
 	rule, err := rules.ParseRule(kind, payload, "", params, nil)
 	if err != nil {
 		return unknownRuleTest("unsupported")
 	}
+	src, noResolve := common.ParseParams(params)
 	return func(m *C.Metadata) (bool, string) {
+		switch kind {
+		case "IP-CIDR", "IP-CIDR6", "IP-SUFFIX", "SRC-IP-CIDR", "SRC-IP-SUFFIX":
+			if src || strings.HasPrefix(kind, "SRC-") {
+				if !m.SrcIP.IsValid() {
+					return false, "context"
+				}
+			} else if !m.DstIP.IsValid() {
+				if noResolve {
+					return false, "address"
+				}
+				return false, "dns"
+			}
+		case "PROCESS-NAME", "PROCESS-NAME-WILDCARD":
+			if m.Process == "" {
+				return false, "process"
+			}
+		case "PROCESS-PATH", "PROCESS-PATH-WILDCARD":
+			if m.ProcessPath == "" {
+				return false, "process"
+			}
+		case "SRC-PORT", "IN-PORT", "IN-TYPE", "IN-NAME", "IN-USER", "REMATCH-NAME", "DSCP":
+			if kind == "SRC-PORT" && m.SrcPort == 0 || kind == "IN-PORT" && m.InPort == 0 ||
+				kind == "IN-TYPE" && m.Type < 0 || kind == "IN-NAME" && m.InName == "" ||
+				kind == "IN-USER" && m.InUser == "" || kind == "REMATCH-NAME" && m.RematchName == "" ||
+				kind == "DSCP" && m.DSCP > 63 {
+				return false, "context"
+			}
+		}
 		ok, _ := rule.Match(m, C.RuleMatchHelper{})
 		return ok, ""
+	}
+}
+
+func (in simulationCase) applyMetadata(m *C.Metadata) bool {
+	v := func(key string) string { return strings.TrimSpace(in.Metadata[key]) }
+	m.Type = -1
+	m.DSCP = 255
+	for key, addr := range map[string]*netip.Addr{"sourceIP": &m.SrcIP, "destinationIP": &m.DstIP, "inboundIP": &m.InIP} {
+		if value := v(key); value != "" {
+			ip, err := netip.ParseAddr(value)
+			if err != nil || ip.Zone() != "" || addr.IsValid() && ip.Unmap() != *addr {
+				return false
+			}
+			*addr = ip.Unmap()
+		}
+	}
+	for key, port := range map[string]*uint16{"sourcePort": &m.SrcPort, "inboundPort": &m.InPort} {
+		if value := v(key); value != "" {
+			number, err := strconv.ParseUint(value, 10, 16)
+			if err != nil || number == 0 {
+				return false
+			}
+			*port = uint16(number)
+		}
+	}
+	if value := v("inboundType"); value != "" {
+		t, err := C.ParseType(strings.ToUpper(value))
+		if err != nil {
+			return false
+		}
+		m.Type = *t
+	}
+	if value := v("uid"); value != "" {
+		number, err := strconv.ParseUint(value, 10, 32)
+		if err != nil || number == 0 {
+			return false
+		}
+		m.Uid = uint32(number)
+	}
+	if value := v("dscp"); value != "" {
+		number, err := strconv.ParseUint(value, 10, 6)
+		if err != nil {
+			return false
+		}
+		m.DSCP = uint8(number)
+	}
+	m.InName, m.InUser, m.RematchName = v("inboundName"), v("inboundUser"), v("rematchName")
+	m.Process, m.ProcessPath = v("process"), v("processPath")
+	if m.Process == "" && m.ProcessPath != "" {
+		m.Process = path.Base(strings.ReplaceAll(m.ProcessPath, "\\", "/"))
+	}
+	if host := v("sniffHost"); host != "" {
+		var sniff C.Metadata
+		if _, reason := (ruleTestInput{Destination: host, Network: "TCP"}).parse(&sniff); reason != "" || sniff.Host == "" || strings.ContainsAny(host, ":/?#@") {
+			return false
+		}
+		m.SniffHost = sniff.Host
+	}
+	return true
+}
+
+func mismatchReason(kind string) string {
+	switch {
+	case strings.HasPrefix(kind, "DOMAIN"), kind == "GEOSITE":
+		return "domainMismatch"
+	case strings.HasSuffix(kind, "PORT"):
+		return "portMismatch"
+	case kind == "NETWORK":
+		return "networkMismatch"
+	case kind == "RULE-SET":
+		return "outsideSet"
+	case strings.HasPrefix(kind, "PROCESS-"), kind == "UID":
+		return "processMismatch"
+	case strings.Contains(kind, "IP"):
+		return "ipMismatch"
+	case kind == "AND", kind == "NOT", kind == "OR", kind == "SUB-RULE":
+		return "logicMismatch"
+	default:
+		return "contextMismatch"
 	}
 }

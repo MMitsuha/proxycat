@@ -10,7 +10,8 @@ import Observation
 @MainActor @Observable
 public final class ProfileStore {
     public static let shared = ProfileStore(
-        requiresProfile: { ExtensionProfile.shared.requiresActiveProfile }, subscriptionAlerts: SubscriptionAlerts()
+        requiresProfile: { ExtensionProfile.shared.requiresActiveProfile }, subscriptionAlerts: SubscriptionAlerts(),
+        comparisons: .shared
     )
 
     /// Posted whenever the active profile selection changes, or the
@@ -37,6 +38,7 @@ public final class ProfileStore {
     @ObservationIgnored private let runtime: RuntimeSettings
     @ObservationIgnored private let requiresProfile: @MainActor () -> Bool
     @ObservationIgnored private let subscriptionAlerts: SubscriptionAlerts?
+    @ObservationIgnored private let comparisons: RuleComparisonStore?
     private var directory: URL { root.appendingPathComponent("Profiles", isDirectory: true) }
     private var indexURL: URL { directory.appendingPathComponent(AppConfiguration.profileIndexFileName) }
     @ObservationIgnored private let logger = ProxyCatLogger(
@@ -50,7 +52,9 @@ public final class ProfileStore {
     @ObservationIgnored private var isSeeding = false
 
     init(root: URL = FilePath.sharedDirectory, runtime: RuntimeSettings = .shared,
-         requiresProfile: @escaping @MainActor () -> Bool = { false }, subscriptionAlerts: SubscriptionAlerts? = nil) {
+         requiresProfile: @escaping @MainActor () -> Bool = { false }, subscriptionAlerts: SubscriptionAlerts? = nil,
+         comparisons: RuleComparisonStore? = nil) {
+        self.comparisons = comparisons
         self.root = root
         self.runtime = runtime
         self.requiresProfile = requiresProfile
@@ -85,6 +89,7 @@ public final class ProfileStore {
             activeProfileID = repairedID
             catalogLoaded = true
             subscriptionAlerts?.reconcile(profiles)
+            comparisons?.reconcile(profiles)
         } catch {
             logger.error("Could not repair active profile: \(error.localizedDescription)")
             activeProfileID = runtime.activeProfileID
@@ -198,16 +203,20 @@ public final class ProfileStore {
         var item = StagedItem()
         let staging = item.url
         defer { item.cleanUp() }
-        let changed = try await Task.detached(priority: .userInitiated) {
-            if let expectedYAML, try !Data(contentsOf: destination).elementsEqual(expectedYAML.utf8) {
-                throw ProfileError.contentChanged
+        let capturePrevious = comparisons?.hasCases == true
+        let (changed, previous) = try await Task.detached(priority: .userInitiated) { () throws -> (Bool, String?) in
+            let existing: Data?
+            if let expectedYAML {
+                existing = try Data(contentsOf: destination)
+                guard existing?.elementsEqual(expectedYAML.utf8) == true else { throw ProfileError.contentChanged }
+            } else {
+                existing = capturePrevious || subscriptionUsage != nil ? try? Data(contentsOf: destination) : nil
             }
-            if subscriptionUsage != nil, let existing = try? Data(contentsOf: destination),
-               existing.elementsEqual(yaml.content.utf8) {
-                return false
+            if subscriptionUsage != nil, existing?.elementsEqual(yaml.content.utf8) == true {
+                return (false, yaml.content)
             }
             try Data(yaml.content.utf8).write(to: staging, options: .atomic)
-            return true
+            return (true, existing.flatMap { String(data: $0, encoding: .utf8) })
         }.value
         try Task.checkCancellation()
         let index = try currentIndex(for: profile, generation: generation)
@@ -229,6 +238,8 @@ public final class ProfileStore {
             try JSONFileStore.save(updated, to: indexURL.path)
         }
         if subscriptionUsage != nil { didRefresh(before, updated[index]) }
+        comparisons?.schedule(profile: updated[index], subscription: subscriptionUsage != nil,
+                              before: previous, after: yaml.content)
         publish(updated, active: activeProfileID, reloadActive: changed && profile.id == activeProfileID)
     }
 
@@ -484,6 +495,7 @@ public final class ProfileStore {
         try writeIndex(remaining, active: selection)
         failedSubscriptionUpdates.remove(current.id)
         subscriptionAlerts?.remove(current.id)
+        comparisons?.remove(current.id)
         try? FileManager.default.removeItem(at: directory.appendingPathComponent(current.fileName))
         publish(remaining, active: selection)
     }
@@ -599,6 +611,7 @@ public final class ProfileStore {
         catalogLoaded = true
         failedSubscriptionUpdates.removeAll()
         subscriptionAlerts?.reconcile(restored)
+        comparisons?.clear()
         publish(restored, active: selection, reloadActive: true)
     }
 

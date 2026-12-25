@@ -81,3 +81,62 @@ struct RuleTesterTests {
         #expect(RuleTestCaseStore(defaults: defaults).cases.isEmpty)
     }
 }
+
+extension RuleTesterTests {
+    @Test func simulationFieldsAndLegacyCases() throws {
+        let json = #"{"destination":"example.org","network":"TCP","port":"443","expectedPolicy":"DIRECT"}"#
+        var input = try JSONDecoder().decode(RuleTestCase.self, from: Data(json.utf8))
+        let previous = input.id
+        input[.sourceIP] = "192.0.2.19"
+        input[.processPath] = "/tmp/Browser"
+        input[.inboundType] = "TUN"
+        #expect(input.id != previous && !input.id.contains("Browser"))
+        let output = try RuleTester.evaluate([input], yaml: """
+        rules:
+          - IN-TYPE,SOCKS,DIRECT
+          - AND,((PROCESS-NAME,Browser),(SRC-IP-CIDR,192.0.2.0/24)),REJECT
+          - MATCH,DIRECT
+        """, trace: true)
+        let result = try #require(output.first)
+        #expect(result.match?.line == 3)
+        #expect(result.policy == "REJECT")
+        #expect(result.trace?.map(\.reason) == ["contextMismatch", "match"])
+        #expect(try JSONDecoder().decode(RuleTestCase.self, from: JSONEncoder().encode(input)) == input)
+    }
+
+    @Test func resolvedAddressesAreRetestedIndividually() async throws {
+        let cases = [RuleTestCase(destination: "https://other.example/path?key=test")]
+        let evaluated = try await RuleTester.simulate(cases, yaml: yaml, modules: Data(), profileID: UUID(),
+                                                       trace: true, resolveDNS: true) { name in
+            #expect(name == "other.example")
+            return ["192.0.2.8", "2001:db8::1"]
+        }
+        let result = try #require(evaluated.first)
+        #expect(result.answers.map(\.policy) == ["REJECT", "DIRECT"])
+        #expect(result.address == "192.0.2.8")
+        #expect(!result.isConclusive)
+        #expect(result.trace?.count == 2)
+        let failed = try await RuleTester.simulate(cases, yaml: yaml, modules: Data(), profileID: UUID(),
+                                                  trace: true, resolveDNS: true) { _ in throw URLError(.cannotFindHost) }
+        #expect(failed.first?.lookupFailed == true && failed.first?.isConclusive == false)
+    }
+
+    @Test func explicitDNSIsNeverUsedByOfflineOrNoResolveTests() async throws {
+        for (source, enabled) in [(yaml, false), ("rules: ['IP-CIDR,192.0.2.0/24,REJECT,no-resolve','MATCH,DIRECT']", true)] {
+            _ = try await RuleTester.simulate([.init(destination: "other.example")], yaml: source, modules: Data(),
+                                              profileID: UUID(), trace: true, resolveDNS: enabled) { _ in
+                Issue.record("Unexpected DNS request")
+                return []
+            }
+        }
+    }
+
+    @Test func comparisonUsesActualBeforeAndAfterRules() async throws {
+        let id = UUID()
+        let results = try await RuleTester.compareInputs([.init(destination: "other.example")],
+                                                          before: "rules: ['MATCH,REJECT']",
+                                                          after: "rules: ['MATCH,DIRECT']", profileID: id)
+        #expect(results.before.first?.policy == "REJECT")
+        #expect(results.after.first?.policy == "DIRECT")
+    }
+}

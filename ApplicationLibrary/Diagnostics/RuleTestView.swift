@@ -11,6 +11,7 @@ public struct RuleTestView: View {
     @State private var batch: [String: RuleTestResult] = [:]
     @State private var action: Action?
     @State private var error: String?
+    @State private var resolveDNS = false
     @FocusState private var editing: Bool
 
     private enum Action { case single, batch }
@@ -18,11 +19,20 @@ public struct RuleTestView: View {
     public init() {}
 
     public var body: some View {
+        ScrollViewReader { scroll in
+            form
+                .onChange(of: result != nil) { _, visible in
+                    if visible { scroll.scrollTo("ruleTest.result", anchor: .center) }
+                }
+        }
+    }
+
+    private var form: some View {
         Form {
             inputSection
             if let result {
                 Section {
-                    RuleTestDetails(result: result)
+                    RuleTestDetails(result: result, test: draft)
                     if result.error == nil {
                         let isSaved = saved.contains(draft, result: result)
                         Button {
@@ -41,8 +51,15 @@ public struct RuleTestView: View {
                     RuleTestVerdict(result: result, expected: draft.expectedPolicy)
                 } footer: {
                     if result.error == nil {
-                        Text("Only the host, protocol, port and expected policy are saved on this device.")
+                        Text("Saved tests include the host, port, protocol, expected policy and simulation fields. URL paths and DNS answers are discarded.")
                     }
+                }
+                .id("ruleTest.result")
+            }
+            Section {
+                ProxyCatNavigationRow(title: "Rule Comparisons", systemImage: "arrow.left.arrow.right",
+                                      tint: .teal, accessibilityID: "ruleTest.comparisons") {
+                    RuleComparisonView()
                 }
             }
             if !saved.cases.isEmpty {
@@ -52,9 +69,19 @@ public struct RuleTestView: View {
         .proxyCatForm()
         .navigationTitle("Rule Test")
         .proxyCatInlineTitle()
+        #if os(iOS)
+        .scrollDismissesKeyboard(.interactively)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { editing = false }
+            }
+        }
+        #endif
         .disabled(action != nil)
         .errorAlert($error)
         .onChange(of: draft.id) { result = nil }
+        .onChange(of: resolveDNS) { result = nil }
         .onChange(of: saved.cases) { batch = [:] }
         .onChange(of: profiles.active) { clearResults() }
         .onChange(of: environment.configurationRevision) { clearResults() }
@@ -71,6 +98,17 @@ public struct RuleTestView: View {
         }
     }
 
+    private var canRun: Bool {
+        profiles.active != nil && action == nil && !draft.destination.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func submit() {
+        editing = false
+        guard canRun else { return }
+        result = nil
+        action = .single
+    }
+
     private var inputSection: some View {
         Section {
             if let profile = profiles.active {
@@ -82,6 +120,7 @@ public struct RuleTestView: View {
                 .proxyCatUncapitalizedInput()
                 .autocorrectionDisabled()
                 .focused($editing)
+                .onSubmit(submit)
                 .accessibilityIdentifier("ruleTest.destination")
                 #if os(iOS)
                 .keyboardType(.URL)
@@ -106,21 +145,36 @@ public struct RuleTestView: View {
                 .proxyCatUncapitalizedInput()
                 .autocorrectionDisabled()
                 .focused($editing)
+                .onSubmit(submit)
                 .accessibilityIdentifier("ruleTest.expected")
-            Button {
-                editing = false
-                result = nil
-                action = .single
+            NavigationLink {
+                RuleMetadataView(test: $draft)
             } label: {
+                LabeledContent("Connection Details") {
+                    if draft.hasMetadata {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint)
+                    } else {
+                        Text("Optional")
+                    }
+                }
+            }
+            .accessibilityIdentifier("ruleTest.metadata")
+            Toggle("Resolve IP when needed", isOn: $resolveDNS)
+                .accessibilityIdentifier("ruleTest.dns")
+            Button(action: submit) {
                 HStack {
                     Label("Run Test", systemImage: "play.fill")
                     if action == .single { ProgressView().controlSize(.small) }
                 }
             }
-            .disabled(profiles.active == nil || draft.destination.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .disabled(!canRun)
             .accessibilityIdentifier("ruleTest.run")
         } footer: {
-            Text("Tests the saved profile and enabled module rules offline. Leave the port blank to use the URL port or 443 for a domain or IP address.")
+            if resolveDNS {
+                Text("A single test may query DNS for this host. Saved batches and automatic comparisons stay offline.")
+            } else {
+                Text("Uses saved rules, enabled modules, local GEO data and cached rule sets. The port defaults to the URL port or 443.")
+            }
         }
     }
 
@@ -141,10 +195,11 @@ public struct RuleTestView: View {
             ForEach(saved.cases) { test in
                 DisclosureGroup {
                     if let result = batch[test.id] {
-                        RuleTestDetails(result: result)
+                        RuleTestDetails(result: result, test: test)
                     }
                     Button("Load Test") {
                         draft = test
+                        resolveDNS = false
                         result = nil
                     }
                     Button("Delete", role: .destructive) { saved.remove(test) }
@@ -154,6 +209,14 @@ public struct RuleTestView: View {
                         Text(verbatim: "\(test.network.rawValue) · \(test.port)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                        if test.hasMetadata {
+                            let fields = [test[.sourceIP], test[.process], test[.inboundType], test[.destinationIP]]
+                                .filter { !$0.isEmpty }
+                            if !fields.isEmpty {
+                                Text(verbatim: fields.joined(separator: " · "))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
                         if !test.expectedPolicy.isEmpty {
                             LabeledContent("Expected policy", value: test.expectedPolicy)
                                 .font(.caption)
@@ -173,7 +236,7 @@ public struct RuleTestView: View {
         } header: {
             Text("Saved Tests")
         } footer: {
-            Text("Tests compare the exact policy name in the rule. Save the same host, protocol and port again to update the expectation.")
+            Text("Save the same endpoint and simulation fields again to update the expected policy. A profile save or subscription update reruns these tests offline.")
         }
     }
 
@@ -190,7 +253,8 @@ public struct RuleTestView: View {
         let controller = client.isConnected && environment.appliedProfileID == profile.id
             ? MihomoController(transport: client) : nil
         do {
-            let output = try await RuleTester.run(tests, profile: profile, controller: controller)
+            let output = try await RuleTester.run(tests, profile: profile, controller: controller,
+                                                  trace: request == .single, resolveDNS: request == .single && resolveDNS)
             guard !Task.isCancelled, profile == profiles.active, request == action else { return }
             switch request {
             case .single:
@@ -223,28 +287,62 @@ private struct RuleTestVerdict: View {
 }
 
 private struct RuleTestDetails: View {
+    @Environment(ProfileStore.self) private var profiles
     let result: RuleTestResult
+    let test: RuleTestCase
 
     var body: some View {
         if let error = result.error {
-            if error == "port" {
+            if error == "metadata" {
+                Text("Check the IP addresses, ports, UID, DSCP and inbound type in Connection Details.")
+                    .foregroundStyle(.red)
+            } else if error == "port" {
                 Text("Enter a port from 1 to 65535.").foregroundStyle(.red)
             } else {
                 Text("Enter a valid URL, domain or IP address without credentials.").foregroundStyle(.red)
             }
         } else {
             LabeledContent("Destination", value: endpoint)
+            if let address = result.address, address != result.host {
+                LabeledContent("Destination IP", value: address)
+            }
+            if result.lookupFailed {
+                Text("DNS returned no usable address. Showing the offline result.").foregroundStyle(.orange)
+            } else if !result.answers.isEmpty {
+                DisclosureGroup("Policies by DNS answer") {
+                    ForEach(result.answers, id: \.address) { answer in
+                        LabeledContent(answer.address) {
+                            HStack(spacing: 6) {
+                                Text(verbatim: answer.policy)
+                                if !answer.conclusive {
+                                    Image(systemName: "questionmark.circle").foregroundStyle(.orange)
+                                }
+                            }
+                        }
+                    }
+                    Text("The trace uses the first address. Different policies across answers make the verdict inconclusive.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
             LabeledContent(result.isConclusive ? LocalizedStringKey("Policy") : "Possible policy", value: result.policy)
             if let rule = result.match {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(result.isConclusive ? LocalizedStringKey("First matching rule") : "Possible match")
                         .font(.subheadline.weight(.medium))
-                    location(rule)
+                    RuleSourceView(profile: profiles.active, rule: rule, test: test)
                 }
             } else if result.mode != "rule" {
                 Text("The profile uses direct or global mode and bypasses rules.")
             } else {
                 Text("If no rule matches, mihomo uses DIRECT.")
+            }
+            if result.mode == "rule", let profile = profiles.active {
+                NavigationLink {
+                    RuleTraceView(result: result, test: test, profile: profile)
+                } label: {
+                    Label("Rule Trace", systemImage: "list.number")
+                }
+                .accessibilityIdentifier("ruleTest.trace")
             }
             if result.group {
                 if result.selection.isEmpty {
@@ -259,9 +357,9 @@ private struct RuleTestDetails: View {
             }
             ForEach(result.issues, id: \.reason) { issue in
                 VStack(alignment: .leading, spacing: 6) {
-                    Label(reason(issue.reason), systemImage: "exclamationmark.triangle")
+                    Label(ruleStepReason(issue.reason), systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.orange)
-                    location(issue.rule)
+                    RuleSourceView(profile: profiles.active, rule: issue.rule, test: test)
                 }
             }
         }
@@ -270,31 +368,5 @@ private struct RuleTestDetails: View {
     private var endpoint: String {
         let host = result.host.contains(":") ? "[\(result.host)]" : result.host
         return "\(host):\(result.port)"
-    }
-
-    private func location(_ rule: RuleTestResult.Location) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 4) {
-                Text(rule.module ? LocalizedStringKey("Module rules") : "Profile rules")
-                Text(verbatim: "#\(rule.position)")
-            }
-            .font(.caption.weight(.medium))
-            .foregroundStyle(.secondary)
-            Text(verbatim: rule.text)
-                .font(.callout.monospaced())
-                .textSelection(.enabled)
-        }
-    }
-
-    private func reason(_ reason: String) -> LocalizedStringKey {
-        switch reason {
-        case "dns": "This rule needs a DNS lookup. Offline tests skip DNS."
-        case "address": "This rule needs a destination IP and forbids DNS lookup."
-        case "geo": "GEO and ASN data are not checked offline."
-        case "process": "The originating app or process is unknown."
-        case "provider": "The rule set is unavailable offline."
-        case "context": "This rule needs connection details that the test cannot supply."
-        default: "This rule could not be evaluated offline."
-        }
     }
 }
