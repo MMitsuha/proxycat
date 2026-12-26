@@ -189,7 +189,10 @@ final class MacEndToEndUITests: XCTestCase {
         wait(for: [doctorReady], timeout: 10)
         XCTAssertTrue(main.descendants(matching: .any)["profileDoctor.clear"].waitForExistence(timeout: 5))
 
-        main.staticTexts["tab.diagnostics"].click()
+        // Reselecting the active sidebar item preserves its navigation stack.
+        let back = main.toolbars.buttons["Back"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        back.click()
         let rulesButton = main.buttons["diagnostics.rules"]
         XCTAssertTrue(rulesButton.waitForExistence(timeout: 5))
         rulesButton.click()
@@ -277,10 +280,15 @@ final class MacEndToEndUITests: XCTestCase {
         replaceText(in: main.textFields["mitm.rule.author"], with: "Mac Suite")
         replaceText(in: main.descendants(matching: .any)["mitm.rule.description"], with: "Block mac endpoint")
         replaceText(in: main.descendants(matching: .any)["mitm.rule.url"], with: "^https://mac-e2e\\.example/demo")
-        let saveRule = main.sheets.buttons["Save"].firstMatch
-        let ruleValid = expectation(for: NSPredicate(format: "isEnabled == YES"), evaluatedWith: saveRule)
+        // The parent configuration and its rule editor both expose Save.
+        let saveButtons = main.sheets.buttons.matching(identifier: "Save")
+        let ruleValid = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            saveButtons.allElementsBoundByIndex.contains { $0.isHittable && $0.isEnabled }
+        }, object: nil)
         wait(for: [ruleValid], timeout: 5)
+        let saveRule = try XCTUnwrap(saveButtons.allElementsBoundByIndex.first { $0.isHittable && $0.isEnabled })
         saveRule.click()
+        XCTAssertTrue(main.textFields["mitm.rule.author"].waitForNonExistence(timeout: 5))
 
         let firstRule = main.buttons["mitm.rule.1"]
         XCTAssertTrue(firstRule.waitForExistence(timeout: 5))
