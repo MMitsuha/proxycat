@@ -452,11 +452,13 @@ final class EndToEndJourneyUITests: XCTestCase {
         app.buttons["New / Paste YAML"].tap()
         replaceText(in: app.textFields["profileEditor.name"], with: name)
         replaceText(in: app.textViews["profileEditor.yaml"], with: yaml)
-        app.navigationBars.buttons["Save"].tap()
+        app.navigationBars["New Profile"].dismissUsingButton("Save")
         let row = app.descendants(matching: .any).matching(
             NSPredicate(format: "identifier BEGINSWITH 'profile.row.' AND label CONTAINS %@", name)
         ).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 15))
+        // The list creates rows lazily when other profiles fill the screen.
+        scrollTo(row, in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 15), "Missing saved profile: \(name)")
         return row
     }
 

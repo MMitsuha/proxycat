@@ -14,9 +14,17 @@ extension XCUIApplication {
     }
 
     func deleteTestModule(_ row: XCUIElement, named name: String) {
-        row.swipeLeft()
-        buttons["Delete"].tap()
         let alert = alerts["Delete Module?"]
+        let delete = buttons["Delete"]
+        row.swipeLeft()
+        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        delete.tap()
+        // A tap during the swipe animation can close the row without opening the alert.
+        if !alert.waitForExistence(timeout: 3), !alerts.firstMatch.exists, !delete.exists {
+            row.swipeLeft()
+            XCTAssertTrue(delete.waitForExistence(timeout: 5))
+            delete.tap()
+        }
         guard alert.staticTexts[name].waitForExistence(timeout: 5) else {
             return XCTFail("Could not confirm deletion of the test module \(name)")
         }
