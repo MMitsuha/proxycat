@@ -280,13 +280,10 @@ final class MacEndToEndUITests: XCTestCase {
         replaceText(in: main.textFields["mitm.rule.author"], with: "Mac Suite")
         replaceText(in: main.descendants(matching: .any)["mitm.rule.description"], with: "Block mac endpoint")
         replaceText(in: main.descendants(matching: .any)["mitm.rule.url"], with: "^https://mac-e2e\\.example/demo")
-        // The parent configuration and its rule editor both expose Save.
-        let saveButtons = main.sheets.buttons.matching(identifier: "Save")
-        let ruleValid = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            saveButtons.allElementsBoundByIndex.contains { $0.isHittable && $0.isEnabled }
-        }, object: nil)
+        let saveRule = main.buttons["mitm.rule.save"]
+        XCTAssertTrue(saveRule.waitForExistence(timeout: 5))
+        let ruleValid = expectation(for: NSPredicate(format: "isEnabled == YES"), evaluatedWith: saveRule)
         wait(for: [ruleValid], timeout: 5)
-        let saveRule = try XCTUnwrap(saveButtons.allElementsBoundByIndex.first { $0.isHittable && $0.isEnabled })
         saveRule.click()
         XCTAssertTrue(main.textFields["mitm.rule.author"].waitForNonExistence(timeout: 5))
 
