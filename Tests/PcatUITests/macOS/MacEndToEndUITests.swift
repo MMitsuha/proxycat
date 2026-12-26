@@ -41,6 +41,10 @@ final class MacEndToEndUITests: XCTestCase {
         XCTAssertTrue(main.buttons["diagnostics.rules"].exists)
         XCTAssertTrue(main.buttons["diagnostics.modules"].exists)
 
+        // Keep Settings in front while toggling and observe the dashboard behind it.
+        main.staticTexts["tab.dashboard"].click()
+        XCTAssertTrue(main.descendants(matching: .any)["dashboard.status"].waitForExistence(timeout: 5))
+
         // Open Settings window, record initial toggles, and verify cross-view reactivity + persistence.
         let settings = openSettingsWindow(in: app)
         let disableWeb = toggleControl("settings.disableExternalController", in: settings)
@@ -50,7 +54,9 @@ final class MacEndToEndUITests: XCTestCase {
         let latencyRow = settings.buttons["settings.latency"]
         XCTAssertTrue(latencyRow.waitForExistence(timeout: 5))
         latencyRow.click()
-        let websiteLatency = toggleControl("settings.websiteLatencyTest", in: settings)
+        // The root window query depends on the Appearance button, which disappears on navigation.
+        let latencySettings = Self.latencySettingsWindow(in: app)
+        let websiteLatency = toggleControl("settings.websiteLatencyTest", in: latencySettings)
         XCTAssertTrue(websiteLatency.waitForExistence(timeout: 5))
         let originalWebsiteLatency = boolValue(websiteLatency)
 
@@ -66,7 +72,7 @@ final class MacEndToEndUITests: XCTestCase {
             let latButton = settingsWindow.buttons["settings.latency"]
             if latButton.waitForExistence(timeout: 5) {
                 latButton.click()
-                let siteToggle = Self.toggleControl("settings.websiteLatencyTest", in: settingsWindow)
+                let siteToggle = Self.toggleControl("settings.websiteLatencyTest", in: Self.latencySettingsWindow(in: app))
                 if siteToggle.waitForExistence(timeout: 5) {
                     Self.setToggle(siteToggle, to: originalWebsiteLatency)
                 }
@@ -74,7 +80,6 @@ final class MacEndToEndUITests: XCTestCase {
         }
 
         // Turning Website Latency Test off removes the card from Dashboard immediately.
-        main.staticTexts["tab.dashboard"].click()
         let latencyCard = main.descendants(matching: .any)["dashboard.latency"].firstMatch
         Self.setToggle(websiteLatency, to: false)
         XCTAssertTrue(latencyCard.waitForNonExistence(timeout: 5))
@@ -83,7 +88,7 @@ final class MacEndToEndUITests: XCTestCase {
         XCTAssertTrue(latencyCard.waitForExistence(timeout: 5))
 
         // Return to Settings root, toggle Disable Web Controller, and confirm persistence across relaunch.
-        let back = settings.toolbars.buttons.firstMatch
+        let back = latencySettings.toolbars.buttons["Back"].firstMatch
         XCTAssertTrue(back.waitForExistence(timeout: 5))
         back.click()
         XCTAssertTrue(disableWeb.waitForExistence(timeout: 5))
@@ -164,7 +169,7 @@ final class MacEndToEndUITests: XCTestCase {
         let editButton = main.buttons["profile.quick.edit"]
         XCTAssertTrue(editButton.waitForExistence(timeout: 5))
         editButton.click()
-        let yamlEditor = main.textViews["profileEditor.yaml"]
+        let yamlEditor = profileYAMLEditor(in: main)
         XCTAssertTrue(yamlEditor.waitForExistence(timeout: 10))
         let hasBoth = expectation(
             for: NSPredicate(format: "value CONTAINS %@ AND value CONTAINS %@", "alpha.example", "beta.example"),
@@ -356,6 +361,10 @@ final class MacEndToEndUITests: XCTestCase {
         return window
     }
 
+    private static func latencySettingsWindow(in app: XCUIApplication) -> XCUIElement {
+        app.windows.containing(.any, identifier: "settings.websiteLatencyTest").firstMatch
+    }
+
     private func toggleControl(_ id: String, in container: XCUIElement) -> XCUIElement {
         Self.toggleControl(id, in: container)
     }
@@ -419,7 +428,7 @@ final class MacEndToEndUITests: XCTestCase {
         window.menuButtons["profiles.add"].click()
         app.menuItems["New / Paste YAML"].firstMatch.click()
         replaceText(in: window.textFields["profileEditor.name"], with: name)
-        replaceText(in: window.textViews["profileEditor.yaml"], with: yaml)
+        replaceText(in: profileYAMLEditor(in: window), with: yaml)
         window.sheets.buttons["Save"].firstMatch.click()
         let row = window.descendants(matching: .any).matching(
             NSPredicate(format: "identifier BEGINSWITH 'profile.row.' AND label CONTAINS %@", name)
@@ -428,8 +437,18 @@ final class MacEndToEndUITests: XCTestCase {
         return row
     }
 
-    private func replaceText(in field: XCUIElement, with value: String) {
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
+    private func profileYAMLEditor(in window: XCUIElement) -> XCUIElement {
+        // SwiftUI identifies the enclosing NSScrollView. The sheet has one editable NSTextView.
+        window.sheets.containing(.textField, identifier: "profileEditor.name").textViews.element
+    }
+
+    private func replaceText(
+        in field: XCUIElement,
+        with value: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "Missing input: \(field)", file: file, line: line)
         field.click()
         field.typeKey("a", modifierFlags: .command)
         field.typeText(value)

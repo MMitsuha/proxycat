@@ -48,7 +48,7 @@ ProxyCat 的所有重要变更都记录在本文件。格式参考 [Keep a Chang
 
 ### 变更
 
-- 精简 Go 内核封装、Swift 共享库、界面层及构建脚本中的重复实现，并在停止内核时清理入站监听；新增覆盖内核、共享库、iOS/macOS 界面旅程与构建 CLI 的离线端到端集成测试。
+- 精简 Go 内核封装、Swift 共享库、界面层及构建脚本中的重复实现，并在停止内核时清理入站监听；新增覆盖内核、共享库、iOS/macOS 界面旅程与构建 CLI 的离线端到端集成测试。修正 macOS 设置持久化测试的窗口切换顺序和配置编辑器的文本框定位，CI 在界面测试失败时汇总出错位置并标明输入框对应的调用行。
 - 按 Xcode 的顺序整理本地化条目，清理重复的行号占位符，并移除两条在用代理组文案的过期标记，减少后续翻译维护时的无关差异。
 - 「代理」页手动测速最多同时测试 10 个节点，空出名额后立即补测。全部测速会交错测试不同代理组或提供者，合并同一节点上参数相同的测试，逐步显示延迟和进度，结束后只刷新一次列表。不同提供者的同名节点分别测速。
 - 合并状态与日志订阅的重连逻辑，减少连接统计、代理搜索、日志目录扫描和网页编辑时的重复工作。统一设置写入、模块解析、配置导入与合并、Swift 与内核之间的错误处理，以及构建和测试中的共用步骤。仪表盘和小组件共用流量统计规则。
@@ -60,7 +60,7 @@ ProxyCat 的所有重要变更都记录在本文件。格式参考 [Keep a Chang
 - 更新文档站的 iOS 局部路由、DNS 和日志保留设置说明，修正直连示例的规则优先级说明、播放器缺少状态时的处理与知乎示例的路径匹配。
 - `python3 build.py build macos --install` 会编译 Release 版并安装到 `/Applications/ProxyCat.app`。未指定签名团队或使用 `--adhoc` 时，预览版单独安装为 `ProxyCat Preview.app`，不会替换正式版。加上 `--run` 可打开已安装的应用。
 - 更新 mihomo 内核，支持 GOST Relay 的 WebSocket 传输和 Snell v6 可选的 `userkey`，修复部分 IPv6 隧道连接异常及 UDP 直连时源端口冲突导致的回环。
-- 更新 libmihomo 的 sing（`v0.5.11`）、sing-mux（`v0.3.14`）、tfo-go（`e3b22b78be54`）、YAML 解析库（`v3.0.6`）、gRPC（`v1.86.0`）、`golang.org/x/mobile` 及相关间接依赖，包括 `insomniacslk/dhcp`、WebSocket（`v1.8.17`）、AES-CCM、`golang.org/x/crypto`（`v0.62.0`）、`golang.org/x/exp`（`b60be12c2001`）、rtnetlink、DNS、XZ、Brotli、CBOR、Netlink、MaxMind DB、文件监控库、EasyTier（`12e4fd7d34a5`）、Reed-Solomon（`v1.15.0`）、Google RPC 协议定义、Mieru、QuickJS、gojq 和 PROXY 协议库（`v0.15.0`，保持 Go 1.26.0 最低版本要求）。LZ4 从已撤回的 `v4.1.27` 升级至 `v4.2.0`。`klauspost/compress` 升级至 `v1.21.0`，修复解码异常 Zstandard 数据时可能导致内核崩溃的问题（CVE-2026-116591）。 GitHub Pages 上传操作更新至 `v5.0.1`。
+- 更新 libmihomo 的 sing（`v0.5.11`）、sing-mux（`v0.3.14`）、tfo-go（`e3b22b78be54`）、YAML 解析库（`v3.0.6`）、gRPC（`v1.86.0`）、`golang.org/x/mobile` 及相关间接依赖，包括 `insomniacslk/dhcp`、WebSocket（`v1.8.17`）、AES-CCM、`golang.org/x/crypto`（`v0.62.0`）、`golang.org/x/exp`（`b60be12c2001`）、rtnetlink、DNS、XZ、Brotli、CBOR、Netlink、MaxMind DB、文件监控库、EasyTier（`f7186de73ef4`）、Reed-Solomon（`v1.15.0`）、Google RPC 协议定义、Mieru、QuickJS（`v0.49.3`）、gojq、AEGIS、peercred、MetaCubeX 的 TLS（`v0.1.10`）、JLS-TLS、SSH、CPU、HKDF、HPKE、ML-KEM 和 PROXY 协议库（`v0.15.0`，保持 Go 1.26.0 最低版本要求）。LZ4 从已撤回的 `v4.1.27` 升级至 `v4.2.0`。`klauspost/compress` 升级至 `v1.21.0`，修复解码异常 Zstandard 数据时可能导致内核崩溃的问题（CVE-2026-116591）。 GitHub Pages 上传操作更新至 `v5.0.1`。
 - 清理 libmihomo 不再使用的 `gopkg.in/yaml.v3` 直接依赖，避免每次构建时重复修改 Go 模块清单。
 - 修复合入 iOS 回环开关后 `PcatExtension` 编译失败的问题：快照读取方法改为 `nonisolated`，隧道扩展可在主 actor 之外读取该开关，iOS 构建恢复，开关行为不变。
 - 中文 JavaScript 指南提供四条正文改写规则、五个脚本任务和本地回显服务，可逐项复现输入与输出。

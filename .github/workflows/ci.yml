@@ -80,7 +80,14 @@ jobs:
       - name: Test Library on macOS
         run: python3 build.py test macos --derived-data build/ci-macos
       - name: Run UI tests on macOS
-        run: python3 build.py test macos --ui --derived-data build/ci-macos
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/macos-ui.log"
+          if ! python3 build.py test macos --ui --derived-data build/ci-macos 2>&1 | tee "$log"; then
+            echo "macOS UI test failures"
+            grep -E 'error: |Test Case .* failed' "$log" | tail -40 || true
+            exit 1
+          fi
 
   swift-ui-tests:
     name: UI tests (iOS Simulator)
