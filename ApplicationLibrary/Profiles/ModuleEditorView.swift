@@ -236,7 +236,7 @@ struct ModuleEditorView: View {
             Section("Warnings") {
                 ForEach(Array(draft.warnings.enumerated()), id: \.offset) { _, warning in
                     Label {
-                        Text(verbatim: warning).textSelection(.enabled)
+                        Text(verbatim: localizedModuleDiagnostic(warning)).textSelection(.enabled)
                     } icon: {
                         Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
                     }

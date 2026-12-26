@@ -278,10 +278,7 @@ final class EndToEndJourneyUITests: XCTestCase {
                     NSPredicate(format: "identifier BEGINSWITH 'modules.row.' AND label CONTAINS %@", moduleName)
                 ).firstMatch
                 if modRow.waitForExistence(timeout: 3) {
-                    modRow.swipeLeft()
-                    app.buttons["Delete"].tap()
-                    app.alerts.buttons["Delete"].tap()
-                    _ = modRow.waitForNonExistence(timeout: 5)
+                    app.deleteTestModule(modRow, named: moduleName)
                 }
                 app.navigationBars.buttons.firstMatch.tap()
             }
@@ -340,10 +337,7 @@ final class EndToEndJourneyUITests: XCTestCase {
 
         // Add, validate, inspect permissions, enable, and debug-test a Module.
         app.buttons["profiles.modules"].tap()
-        let addModule = app.buttons["modules.add"]
-        XCTAssertTrue(addModule.waitForExistence(timeout: 5))
-        addModule.tap()
-        app.buttons["Local Response"].firstMatch.tap()
+        app.chooseModuleAction("Local Response")
 
         replaceText(in: app.textFields["module.name"], with: moduleName)
         let validateButton = app.buttons["module.validate"]
@@ -400,7 +394,7 @@ final class EndToEndJourneyUITests: XCTestCase {
         XCTAssertTrue(app.buttons["mitm.ports"].label.contains("8443"))
         scrollTo(firstRule, in: app)
         XCTAssertTrue(firstRule.label.contains("Block demo endpoint"))
-        app.navigationBars["MITM Config"].buttons["Cancel"].tap()
+        app.navigationBars["MITM Config"].dismissUsingButton("Cancel")
 
         XCTAssertTrue(app.buttons["profiles.modules"].waitForExistence(timeout: 5))
         app.buttons["profiles.modules"].tap()

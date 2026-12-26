@@ -23,7 +23,7 @@ func routeChildren(value string) [][]string {
 			return nil
 		}
 		fields := splitModuleTokens(part[1:len(part)-1], ',', true)
-		if len(fields) < 2 || len(fields) > 3 {
+		if len(fields) < 2 || len(fields) > 4 {
 			return nil
 		}
 		fields[0] = strings.ToUpper(fields[0])
@@ -34,6 +34,8 @@ func routeChildren(value string) [][]string {
 }
 
 var routeKeyword = regexp.MustCompile(`^[a-z0-9_.-]{1,253}$`)
+var routeWildcardLabel = regexp.MustCompile(`^[a-z0-9*-]{1,63}$`)
+var extendedRouteFlag = regexp.MustCompile(`(?i),\s*extended-matching\s*(?:[,)]|$)`)
 var agentWildcards = strings.NewReplacer(`\*`, ".*", `\?`, ".")
 
 // A side condition such as DST-PORT may narrow an AND but cannot grant
@@ -46,6 +48,11 @@ func moduleSelector(kind, value string, noResolve bool, depth int, budget *int) 
 	*budget--
 	switch kind {
 	case "AND", "OR", "NOT":
+		// Testing just the routed host narrows a positive extended match,
+		// but would broaden a negated one. Skip that entire selector.
+		if kind == "NOT" && extendedRouteFlag.MatchString(value) {
+			return "", false
+		}
 		children := routeChildren(value)
 		if kind == "NOT" && len(children) != 1 || kind != "NOT" && len(children) < 2 {
 			return "", false
@@ -53,10 +60,20 @@ func moduleSelector(kind, value string, noResolve bool, depth int, budget *int) 
 		var items []string
 		bounded := kind == "OR"
 		for _, child := range children {
-			if len(child) == 3 && !strings.EqualFold(child[2], "no-resolve") {
-				return "", false
+			childNoResolve := noResolve
+			for _, flag := range child[2:] {
+				switch strings.ToLower(flag) {
+				case "no-resolve":
+					childNoResolve = true
+				case "extended-matching":
+					if !strings.HasPrefix(child[0], "DOMAIN") {
+						return "", false
+					}
+				default:
+					return "", false
+				}
 			}
-			selector, scope := moduleSelector(child[0], child[1], noResolve || len(child) == 3, depth+1, budget)
+			selector, scope := moduleSelector(child[0], child[1], childNoResolve, depth+1, budget)
 			if selector == "" {
 				return "", false
 			}
@@ -78,9 +95,11 @@ func moduleSelector(kind, value string, noResolve bool, depth int, budget *int) 
 		if exact, ok := moduleRouteName(name); ok {
 			return "DOMAIN," + exact, true
 		}
-		_, suffix, _ := strings.Cut(name, ".")
-		if _, ok := moduleRouteName(suffix); ok && modulePartialHost.MatchString(name) && !strings.Contains(name, "_") {
-			return "DOMAIN-WILDCARD," + name, true
+		first, suffix, hasDot := strings.Cut(name, ".")
+		if hasDot && len(name) <= 253 && routeWildcardLabel.MatchString(first) && strings.Contains(first, "*") && strings.Count(first, "*") <= 2 && !strings.Contains(first, "**") {
+			if _, ok := moduleRouteName(suffix); ok {
+				return "DOMAIN-WILDCARD," + name, true
+			}
 		}
 	case "DOMAIN-KEYWORD", "HOST-KEYWORD":
 		key := strings.ToLower(value)

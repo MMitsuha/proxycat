@@ -108,6 +108,19 @@ func waitForNotice(t *testing.T, ch <-chan scriptNotice, match func(scriptNotice
 	}
 }
 
+func e2eCommandJobs(t *testing.T, client *CommandClient) []scriptjob.Info {
+	t.Helper()
+	data, err := client.ListScriptJobs()
+	if err != nil {
+		t.Fatalf("ListScriptJobs: %v", err)
+	}
+	var jobs []scriptjob.Info
+	if err := json.Unmarshal(data, &jobs); err != nil {
+		t.Fatalf("decode script jobs: %v", err)
+	}
+	return jobs
+}
+
 func TestE2ECommandIPCFullLifecycle(t *testing.T) {
 	dir := runE2EChildProcess(t, "PROXYCAT_E2E_IPC_DIR")
 	if dir == "" {
@@ -344,14 +357,7 @@ trafficVerified:
 	}
 
 	// 6. Script jobs & notification tap over IPC.
-	jobsJSON, err := client.ListScriptJobs()
-	if err != nil {
-		t.Fatalf("ListScriptJobs: %v", err)
-	}
-	var jobs []scriptjob.Info
-	if err := json.Unmarshal(jobsJSON, &jobs); err != nil {
-		t.Fatalf("decode script jobs: %v", err)
-	}
+	jobs := e2eCommandJobs(t, client)
 	findJob := func(rawName string) scriptjob.Info {
 		t.Helper()
 		for _, j := range jobs {
@@ -475,6 +481,116 @@ trafficVerified:
 	if !hasDailyArchive {
 		t.Fatalf("expected daily traffic archive JSON in %s, got %v", trafficDir, trafficFiles)
 	}
+}
+
+func TestE2ECommandIPCStashPanelReload(t *testing.T) {
+	profile := tunnelTestSession(t)
+	if profile == "" {
+		return
+	}
+	path := filepath.Join(filepath.Dir(profile), "modules.json")
+	SetModuleFilePath(path)
+	const scriptURL = "https://assets.e2e.test/traffic.js"
+	const script = `$done({title: JSON.parse($argument).label, content: $trigger});`
+	module := moduleInput{
+		ID:      "ed645c60-4921-4011-8c08-442b7dc80135",
+		Enabled: true,
+		Source: `name: Traffic
+arguments: {unit: KiB}
+http:
+  force-http-engine: [reader.e2e.test]
+  url-rewrite: ['^http://reader\.e2e\.test/promo - reject']
+tiles:
+  - {name: incoming, title: Download, argument: '{"label":"Down ${args.unit}"}'}
+  - {name: outgoing, title: Upload, argument: '{"label":"Up ${args.unit}"}'}
+  - {name: note, title: Static}
+script-providers:
+  incoming: {url: https://assets.e2e.test/traffic.js}
+  outgoing: {url: https://assets.e2e.test/traffic.js}`,
+	}
+
+	// A catalog saved before tile support has no cached panel script.
+	writeE2EModuleCatalog(t, path, module)
+	if err := Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(Stop)
+	client := connectTestCommandClient(t, testSocketDir(t))
+	if jobs := e2eCommandJobs(t, client); len(jobs) != 0 {
+		t.Fatalf("uncached tiles registered jobs: %+v", jobs)
+	}
+	reload := func() {
+		t.Helper()
+		writeE2EModuleCatalog(t, path, module)
+		if err := client.Reload(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkPanels := func(jobs []scriptjob.Info, unit string) {
+		t.Helper()
+		if len(jobs) != 2 {
+			t.Fatalf("expected two panel jobs, got %+v", jobs)
+		}
+		for i, tc := range []struct{ name, label, trigger string }{
+			{"incoming", "Down", "button"},
+			{"outgoing", "Up", "auto-interval"},
+		} {
+			job := jobs[i]
+			if job.ModuleID != module.ID || job.Kind != "panel" || job.RawName != tc.name || job.ID == "" {
+				t.Fatalf("unexpected panel metadata: %+v", job)
+			}
+			reply, err := client.RunScriptJob(job.Name, job.ID, tc.trigger)
+			if err != nil || reply.Unavailable {
+				t.Fatalf("run %s: %+v, %v", job.Name, reply, err)
+			}
+			var panel struct{ Title, Content string }
+			if err := json.Unmarshal([]byte(reply.Output), &panel); err != nil || panel.Title != tc.label+" "+unit || panel.Content != tc.trigger {
+				t.Fatalf("unexpected output from %s: %q (%v)", job.Name, reply.Output, err)
+			}
+		}
+	}
+
+	module.Scripts = map[string]string{scriptURL: script}
+	reload()
+	original := e2eCommandJobs(t, client)
+	checkPanels(original, "KiB")
+
+	// A rejected refresh must leave the current jobs callable by their IDs.
+	module.Scripts[scriptURL] = "$done("
+	writeE2EModuleCatalog(t, path, module)
+	if err := client.Reload(); err == nil || !strings.Contains(err.Error(), "invalid JavaScript") {
+		t.Fatalf("expected panel script compilation error, got %v", err)
+	}
+	checkPanels(original, "KiB")
+
+	checkUnavailable := func() {
+		t.Helper()
+		for _, old := range original {
+			if reply, err := client.RunScriptJob(old.Name, old.ID, "button"); err != nil || !reply.Unavailable {
+				t.Fatalf("superseded job %s: %+v, %v", old.Name, reply, err)
+			}
+		}
+	}
+	module.Scripts[scriptURL] = script
+	module.Enabled = false
+	reload()
+	if jobs := e2eCommandJobs(t, client); len(jobs) != 0 {
+		t.Fatalf("disabled module retained jobs: %+v", jobs)
+	}
+	checkUnavailable()
+
+	// The names exist again, but stale UI actions must not run the new jobs.
+	module.Enabled = true
+	module.Values = map[string]string{"unit": "MiB"}
+	reload()
+	refreshed := e2eCommandJobs(t, client)
+	checkPanels(refreshed, "MiB")
+	for i, job := range refreshed {
+		if job.Name != original[i].Name || job.ID == original[i].ID {
+			t.Fatalf("reload should keep the name and replace the job ID: %+v -> %+v", original[i], job)
+		}
+	}
+	checkUnavailable()
 }
 
 func TestE2ECommandIPCReconnectAndZeroGoroutineLeak(t *testing.T) {

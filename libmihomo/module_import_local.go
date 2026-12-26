@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -118,13 +119,68 @@ func moduleHeaders(parts []string, headers map[string]string) bool {
 	return true
 }
 
+var mapLocalKeyPrefix = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]*\s*=`)
+
+// A space starts another option only before a key followed by "=".
+// Retain the existing comma-list handling for JSON, headers and text.
+func mapLocalOptions(rest string) map[string]string {
+	data := []byte(rest)
+	depth := 0
+	for i := 0; i < len(rest); i++ {
+		switch rest[i] {
+		case '\\':
+			i++
+		case '"', '\'', '`':
+			i = moduleQuoteEnd(rest, i)
+		case '{', '[', '(':
+			depth++
+		case '}', ']', ')':
+			if depth > 0 {
+				depth--
+			}
+		case ' ', '\t':
+			if depth == 0 && mapLocalKeyPrefix.MatchString(rest[i+1:]) {
+				data[i] = ','
+			}
+		}
+	}
+	return moduleOptions(string(data))
+}
+
+func localContentType(kind string) (string, bool) {
+	switch kind {
+	case "text", "text/plain":
+		return "text/plain", true
+	case "json", "application/json":
+		return "application/json", true
+	case "html", "xml", "css", "js", "jpg", "jpeg", "gif", "png", "webp", "svg", "mp4":
+		return mime.TypeByExtension("." + kind), true
+	case "tiny-gif":
+		return "image/gif", true
+	case "base64":
+		return "application/octet-stream", true
+	default:
+		return "", false
+	}
+}
+
+func localBody(kind string, data []byte, encoded bool) ([]byte, error) {
+	if kind == "tiny-gif" {
+		return base64.StdEncoding.DecodeString("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")
+	}
+	if kind == "base64" || encoded {
+		return base64.StdEncoding.DecodeString(string(data))
+	}
+	return data, nil
+}
+
 func (m *moduleImporter) mapLocal(line string) {
 	pattern, rest, ok := strings.Cut(strings.ReplaceAll(line, "\t", " "), " ")
 	if !ok {
 		m.warn("missing local response")
 		return
 	}
-	opts := moduleOptions(rest)
+	opts := mapLocalOptions(rest)
 	headers := map[string]string{}
 	raw := opts["header"]
 	if raw != "" && !strings.Contains(raw, ":") {
@@ -142,20 +198,8 @@ func (m *moduleImporter) mapLocal(line string) {
 	kind := strings.ToLower(opts["data-type"])
 	source := opts["data-path"]
 	body := []byte(opts["data"])
-	contentType := ""
-	switch kind {
-	case "text", "text/plain":
-		contentType = "text/plain"
-	case "json", "application/json":
-		contentType = "application/json"
-	case "html", "xml", "css", "js", "jpg", "jpeg", "gif", "png", "webp", "svg", "mp4":
-		contentType = mime.TypeByExtension("." + kind)
-	case "tiny-gif":
-		body, _ = base64.StdEncoding.DecodeString("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")
-		contentType = "image/gif"
-	case "base64":
-		contentType = "application/octet-stream"
-	case "", "file":
+	contentType, known := localContentType(kind)
+	if kind == "" || kind == "file" {
 		if source == "" {
 			source = opts["data"]
 		}
@@ -166,7 +210,7 @@ func (m *moduleImporter) mapLocal(line string) {
 		if parsed, err := url.Parse(source); err == nil {
 			contentType = mime.TypeByExtension(path.Ext(parsed.Path))
 		}
-	default:
+	} else if !known {
 		m.warn("unsupported local response type")
 		return
 	}
@@ -177,13 +221,10 @@ func (m *moduleImporter) mapLocal(line string) {
 			return
 		}
 	}
-	if kind == "base64" || isModuleBoolTrue(opts["mock-data-is-base64"]) {
-		data, err := base64.StdEncoding.DecodeString(string(body))
-		if err != nil {
-			m.warn("invalid Base64 response")
-			return
-		}
-		body = data
+	body, err := localBody(kind, body, isModuleBoolTrue(opts["mock-data-is-base64"]))
+	if err != nil {
+		m.warn("invalid Base64 response")
+		return
 	}
 	if headers["Content-Type"] == "" && contentType != "" {
 		headers["Content-Type"] = contentType

@@ -31,11 +31,10 @@ func (s *sharedScript) MarshalYAML() (any, error) {
 	return &s.node, nil
 }
 
-func (m *moduleImporter) scriptLine(line string) {
+func parseScriptLine(line string) (string, map[string]string, string) {
 	words := moduleTokens(line, ' ')
 	if len(words) == 0 {
-		m.warn("invalid script declaration")
-		return
+		return "", nil, "invalid script declaration"
 	}
 	kind := strings.ToLower(words[0])
 	if len(words) > 1 && strings.HasPrefix(words[1], "=") {
@@ -46,8 +45,7 @@ func (m *moduleImporter) scriptLine(line string) {
 	switch kind {
 	case "http-request", "http-response", "cron", "generic", "network-changed", "event":
 		if len(words) < 2 {
-			m.warn("incomplete script declaration")
-			return
+			return "", nil, "incomplete script declaration"
 		}
 		end := 2
 		if kind == "generic" || kind == "network-changed" {
@@ -75,7 +73,64 @@ func (m *moduleImporter) scriptLine(line string) {
 		name, rest, _ = strings.Cut(line, "=")
 		opts = scriptOptions(rest)
 	}
-	m.addScript(strings.TrimSpace(name), opts, "")
+	return strings.TrimSpace(name), opts, ""
+}
+
+func (m *moduleImporter) scriptLine(template string, versioned bool) {
+	// Split first: a comma, quote or bracket in a Loon parameter must
+	// never swallow the following enable= flag or change another option.
+	name, opts, warn := parseScriptLine(template)
+	if warn != "" {
+		m.warn(warn)
+		return
+	}
+	name = strings.TrimSpace(m.fill(name))
+	if strings.HasPrefix(name, "#") || strings.HasPrefix(name, ";") || strings.HasPrefix(name, "//") {
+		return
+	}
+	typed := false
+	for key, value := range opts {
+		list, bracketed := strings.CutPrefix(value, "[")
+		if m.out.Format == "Loon" && key == "argument" && bracketed && strings.HasPrefix(strings.TrimSpace(list), "{") {
+			data, valid := m.typedArgument(value)
+			if !valid || !m.addSize(len(data)) {
+				m.warn("invalid Loon script arguments")
+				return
+			}
+			opts[key], typed = data, true
+		} else {
+			opts[key] = m.fill(value)
+		}
+	}
+	if typed {
+		opts["__typed-argument"] = "true"
+	}
+	if versioned {
+		if !strings.EqualFold(opts["type"], "generic") {
+			m.warn("unsupported versioned script type")
+			return
+		}
+		m.addPanelScript(name, opts, "")
+		return
+	}
+	m.addScript(name, opts, "")
+}
+
+// Existing catalogs predate discovery of versioned Surge panels and Stash
+// tiles. Leave an uncached panel inactive until a refresh fetches the script.
+// All ordinary script dependencies remain mandatory.
+func (m *moduleImporter) addPanelScript(name string, opts map[string]string, payload string) {
+	if m.input.fromCatalog && payload == "" {
+		ref, ok := m.resolveHTTPSResource(opts["script-path"], false, "missing or malformed script URL", "script requires an HTTPS URL without credentials")
+		if !ok {
+			return
+		}
+		if _, cached := m.input.Scripts[ref.String()]; !cached {
+			m.warn("refresh this module to load its panel script")
+			return
+		}
+	}
+	m.addScript(name, opts, payload)
 }
 
 // Unquoted Surge cronexp values can include list commas. Keep those fields
@@ -140,7 +195,11 @@ func (m *moduleImporter) task(line string) {
 }
 
 func (m *moduleImporter) addScript(name string, opts map[string]string, source string) {
-	switch strings.ToLower(opts["enabled"]) {
+	enabled := opts["enabled"]
+	if enabled == "" {
+		enabled = opts["enable"]
+	}
+	switch strings.ToLower(enabled) {
 	case "false", "0", "no":
 		m.warn("disabled script")
 		return

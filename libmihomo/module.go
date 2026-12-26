@@ -21,6 +21,7 @@ import (
 const maxModuleCatalog = 8 << 20
 
 type moduleInput struct {
+	fromCatalog  bool                       // Cache-only load, without a resource discovery pass.
 	ID           string                     `json:"id"`
 	Enabled      bool                       `json:"enabled"`
 	Source       string                     `json:"source"`
@@ -209,6 +210,7 @@ func decodeModuleCatalog(source io.Reader, raw *config.RawConfig) ([]config.RawM
 		if err := record.resolveScripts(owners); err != nil {
 			return nil, fmt.Errorf("module %d: %w", i+1, err)
 		}
+		record.fromCatalog = true
 		result, scopes, err := compileModule(record)
 		if err != nil {
 			return nil, fmt.Errorf("module %d: %w", i+1, err)

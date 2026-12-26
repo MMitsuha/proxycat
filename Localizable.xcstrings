@@ -9966,6 +9966,35 @@
         }
       }
     },
+    "extended-matching uses the current host only" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يتحقق extended-matching من المضيف الحالي فقط."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "extended-matching では現在のホストのみを確認します。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "При extended-matching проверяется только текущий хост."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "extended-matching 只检查当前主机。"
+          }
+        }
+      }
+    },
     "Extension Bundle" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -12058,6 +12087,35 @@
         }
       }
     },
+    "invalid Loon script arguments" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "وسيطات نص Loon البرمجي غير صالحة."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loon スクリプトの引数が無効です。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Недопустимые аргументы скрипта Loon."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loon 脚本参数无效。"
+          }
+        }
+      }
+    },
     "Invalid module script metadata." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -12257,6 +12315,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "路由规则无效"
+          }
+        }
+      }
+    },
+    "invalid Stash tile" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إعدادات مربع Stash غير صالحة."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stash タイルの設定が無効です。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Недопустимая конфигурация плитки Stash."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stash 面板配置无效。"
           }
         }
       }
@@ -20197,6 +20284,35 @@
         }
       }
     },
+    "refresh this module to load its panel script" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حدّث الوحدة لتحميل نص اللوحة البرمجي."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モジュールを更新してパネルのスクリプトを読み込んでください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Обновите модуль для загрузки скрипта панели."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请刷新模块以加载面板脚本。"
+          }
+        }
+      }
+    },
     "Refresh Usage Only" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -21852,6 +21968,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "路由"
+          }
+        }
+      }
+    },
+    "routing policy REJECT-NO-DROP mapped to REJECT" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم تحويل سياسة التوجيه REJECT-NO-DROP إلى REJECT."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ルーティングポリシー REJECT-NO-DROP を REJECT に変換しました。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Политика маршрутизации REJECT-NO-DROP заменена на REJECT."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已将分流策略 REJECT-NO-DROP 转为 REJECT。"
           }
         }
       }
@@ -28441,6 +28586,35 @@
         }
       }
     },
+    "unsupported extended-matching selector" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا تدعم هذه القاعدة extended-matching."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このルールは extended-matching に対応していません。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Эта проверка не поддерживает extended-matching."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此规则不支持 extended-matching。"
+          }
+        }
+      }
+    },
     "Unsupported offline rule condition." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -28466,6 +28640,209 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "离线测试不支持此规则条件。"
+          }
+        }
+      }
+    },
+    "unsupported profile version requirement" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم تخطي شرط غير مدعوم لإصدار ملف التعريف."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未対応のプロファイルバージョン条件をスキップしました。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пропущено неподдерживаемое условие версии профиля."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已跳过不支持的配置版本条件。"
+          }
+        }
+      }
+    },
+    "unsupported QX redirect pattern or replacement" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "نمط إعادة التوجيه أو نص الاستبدال هذا في Quantumult X غير مدعوم."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この Quantumult X のリダイレクトパターンまたは置換内容には対応していません。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот шаблон или текст замены для перенаправления Quantumult X не поддерживается."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不支持此 Quantumult X 重定向模式或替换内容。"
+          }
+        }
+      }
+    },
+    "unsupported QX request/status line rewrite" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إعادة كتابة سطر الطلب أو الحالة بهذه الطريقة في Quantumult X غير مدعومة."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この Quantumult X のリクエスト行またはステータス行の書き換えには対応していません。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Такая перезапись строки запроса или статуса Quantumult X не поддерживается."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不支持此 Quantumult X 请求行或状态行改写。"
+          }
+        }
+      }
+    },
+    "unsupported Stash tiles" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تنسيق مربعات Stash هذا غير مدعوم."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この Stash タイルの形式には対応していません。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот формат плиток Stash не поддерживается."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不支持此 Stash 面板格式。"
+          }
+        }
+      }
+    },
+    "unsupported Surge requirement" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذّر تقييم شرط Surge، لذا تم تخطي هذا السطر."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Surge の条件を評価できないため、この行をスキップしました。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Условие Surge не удалось проверить. Строка пропущена."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法判断 Surge 条件，已跳过此行。"
+          }
+        }
+      }
+    },
+    "unsupported transparent URL prefix" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بادئة العنوان هذه غير مدعومة في إعادة الكتابة الشفافة."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "透過的な URL 書き換えでこの接頭辞は使用できません。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот префикс URL не поддерживается при прозрачной перезаписи."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不支持透明改址中的这个网址前缀。"
+          }
+        }
+      }
+    },
+    "unsupported versioned script type" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يدعم هذا النوع من النصوص البرمجية شروط الإصدار."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このスクリプトの種類はバージョン条件に対応していません。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скрипты этого типа не поддерживают условия версии."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此脚本类型不支持版本条件。"
           }
         }
       }

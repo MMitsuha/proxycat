@@ -58,8 +58,8 @@ func parseExternalModule(input moduleInput) (moduleOutput, error) {
 	}
 	m.inferPlainHTTP()
 	tls, plain := m.tls, m.http
-	// Negative-only all-port lists are bypass policies, never an instruction
-	// to intercept every other connection.
+	// Only explicit :* exclusions can become global bypasses. A default
+	// or fixed port exclusion stays local to the module's own rules.
 	if len(tls.Domain) == 0 && len(tls.Rules) == 0 && !m.pendingRules {
 		for _, s := range m.out.ExtraScopes {
 			if !s.Plain && s.Port == 0 && len(s.Exclude) > 0 && m.policyAllowed() {
@@ -110,8 +110,11 @@ func parseExternalModule(input moduleInput) (moduleOutput, error) {
 	return m.out, nil
 }
 
-var stashModuleKey = regexp.MustCompile("(?m)^(?:http|script-providers|cron|rules|hosts):[ \\t]*(?:$|[\\r\\n#{])")
-var qxRoute = regexp.MustCompile(`(?i)^(?:(?:host|domain)(?:-suffix|-keyword|-wildcard)?|ip-cidr6?|ip6-cidr|and|or|not)\s*,`)
+var stashModuleKey = regexp.MustCompile(`(?m)^(?:http|script-providers|cron|rules|hosts|tiles):[ \t]*(?:$|[\r\n#{\[])`)
+var qxRoute = regexp.MustCompile(`(?i)^(?:(?:host|domain)(?:-suffix|-keyword|-wildcard)?|ip-cidr6?|ip6-cidr|and|or|not|geoip|final|match|user-agent|ip-asn)\s*,`)
+var qxFilterPrefix = regexp.MustCompile(`(?i)^(?:host(?:-suffix|-keyword|-wildcard)?|ip6-cidr)\s*,`)
+var profileVersionRequired = regexp.MustCompile(`(?i)^#!profile-version-required\s+([0-9]+)\s+(.+)$`)
+var surgeRequirement = regexp.MustCompile(`^'[{]{3}([^{}']+)[}]{3}'\s*(==|!=)\s*'([^']*)'$`)
 
 // Some ICU-style resource lists escape underscores. Leave escaped backslashes
 // intact: the same spelling after a literal backslash has a different meaning.
@@ -193,6 +196,10 @@ func (m *moduleImporter) warn(reason string) {
 }
 
 func (m *moduleImporter) hosts(raw string, http bool) {
+	m.addHosts(raw, http, false)
+}
+
+func (m *moduleImporter) addHosts(raw string, http, forceExclude bool) {
 	m.declaredHosts = true
 	scope, standard := &m.tls, uint16(443)
 	if http {
@@ -204,6 +211,7 @@ func (m *moduleImporter) hosts(raw string, http bool) {
 			continue
 		}
 		host, exclude := strings.CutPrefix(host, "-")
+		exclude = exclude || forceExclude
 		host, port, ok := splitModuleHost(host, standard)
 		if !ok {
 			m.err = fmt.Errorf("line %d: invalid address or module port", m.line)
@@ -322,12 +330,13 @@ func (m *moduleImporter) fill(text string) string {
 
 func (m *moduleImporter) sections(text, path string) {
 	type entry struct {
-		number        int
-		section, text string
+		number                     int
+		section, text, requirement string
+		versioned                  bool
 	}
 	var entries []entry
 	m.out.Format = "Surge"
-	if strings.HasSuffix(path, ".plugin") {
+	if strings.HasSuffix(path, ".plugin") || strings.HasSuffix(path, ".lpx") {
 		m.out.Format = "Loon"
 	}
 	// Argument declarations may follow the rules referencing them.
@@ -338,10 +347,19 @@ func (m *moduleImporter) sections(text, path string) {
 		}
 		m.line = i + 1
 		line := strings.TrimSpace(raw)
-		if strings.HasPrefix(line, "#!") {
+		versioned := false
+		if match := profileVersionRequired.FindStringSubmatch(line); match != nil {
+			// Only the v10 panel script form is known to work here.
+			if section != "script" || match[1] != "10" {
+				m.warn("unsupported profile version requirement")
+				continue
+			}
+			line, versioned = strings.TrimSpace(match[2]), true
+		}
+		if !versioned && strings.HasPrefix(line, "#!") {
 			key, val, _ := strings.Cut(line[2:], "=")
-			val = strings.TrimSpace(val)
-			switch strings.ToLower(strings.TrimSpace(key)) {
+			key, val = strings.ToLower(strings.TrimSpace(key)), strings.TrimSpace(val)
+			switch key {
 			case "name":
 				m.out.Name = val
 			case "desc":
@@ -351,14 +369,18 @@ func (m *moduleImporter) sections(text, path string) {
 					name, def, _ := strings.Cut(pair, ":")
 					m.parameter(moduleParameter{Key: unquoteModule(name), Default: unquoteModule(def)})
 				}
+			case "input", "select", "switch":
+				m.legacyLoonParameter(key, val)
 			}
 			continue
 		}
-		line = withoutModuleComment(line)
+		content := withoutModuleComment(line)
+		comment := strings.TrimSpace(line[len(content):])
+		line = content
 		if line == "" {
 			continue
 		}
-		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
+		if !versioned && strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
 			section = strings.ToLower(strings.Join(strings.Fields(line[1:len(line)-1]), ""))
 			switch section {
 			case "argument", "rewrite":
@@ -369,43 +391,61 @@ func (m *moduleImporter) sections(text, path string) {
 			continue
 		}
 		if section == "argument" {
-			m.loonParameter(line)
+			name, rest, _ := strings.Cut(line, "=")
+			m.loonParameter(name, moduleTokens(rest, ','))
 			continue
+		}
+		e := entry{number: m.line, section: section, text: line, versioned: versioned}
+		if strings.HasPrefix(comment, "//!REQUIREMENT") || strings.HasPrefix(comment, "#!REQUIREMENT") {
+			e.requirement = comment
 		}
 		if section == "" || section == "rewrite_local" {
 			fields := strings.Fields(line)
 			if section == "" && isModuleTaskSnippet(fields) {
 				m.out.Format = "Quantumult X"
-				entries = append(entries, entry{m.line, "task_local", line})
+				e.section = "task_local"
+				entries = append(entries, e)
 				continue
 			}
 			if len(fields) > 1 && (strings.EqualFold(fields[1], "url") || strings.Contains(strings.ToLower(line), " url-and-header ")) {
 				m.out.Format = "Quantumult X"
+			} else if section == "" && qxFilterPrefix.MatchString(line) {
+				m.out.Format = "Quantumult X"
 			}
 		}
-		entries = append(entries, entry{m.line, section, line})
+		entries = append(entries, e)
 	}
 	for _, e := range entries {
 		if m.err != nil {
 			return
 		}
 		m.line = e.number
+		if e.requirement != "" && !m.meetsRequirement(e.requirement) {
+			continue
+		}
 		section := e.section
-		if (section == "rewrite" || section == "script" || section == "urlrewrite") && (loonIf.MatchString(e.text) || (section == "script" && loonThen.MatchString(e.text))) {
+		if !e.versioned && (section == "rewrite" || section == "script" || section == "urlrewrite") && (loonIf.MatchString(e.text) || (section == "script" && loonThen.MatchString(e.text))) {
 			m.out.Format = "Loon"
 			m.conditionalLine(e.text, section == "script")
 			continue
 		}
-		line := m.fill(e.text)
+		if section == "script" {
+			m.scriptLine(e.text, e.versioned)
+			continue
+		}
+		line := strings.TrimSpace(m.fill(e.text))
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") || strings.HasPrefix(line, "//") {
+			continue
+		}
 		key, value, hasValue := strings.Cut(line, "=")
 		key = strings.ToLower(strings.TrimSpace(key))
 		switch {
 		case hasValue && key == "hostname" && (section == "mitm" || section == "" || section == "rewrite_local"):
 			m.hosts(value, false)
+		case hasValue && key == "hostname-disabled" && section == "mitm":
+			m.addHosts(value, false, true)
 		case hasValue && key == "force-http-engine-hosts" && section == "general":
 			m.hosts(value, true)
-		case section == "script":
-			m.scriptLine(line)
 		case section == "panel":
 			m.panel(line)
 		case section == "rule" || section == "filter_local" || section == "" && qxRoute.MatchString(line):
@@ -424,11 +464,38 @@ func (m *moduleImporter) sections(text, path string) {
 	}
 }
 
+// Compare the declared parameter directly. Evaluating filled expressions
+// would let quotes in a value change the condition. Unknown guards skip
+// the entire entry, including resource discovery.
+func (m *moduleImporter) meetsRequirement(comment string) bool {
+	_, expression, _ := strings.Cut(comment, "!REQUIREMENT")
+	match := surgeRequirement.FindStringSubmatch(unquoteModule(expression))
+	if match != nil {
+		if value, found := m.values[strings.TrimSpace(match[1])]; found {
+			return (value == match[3]) == (match[2] == "==")
+		}
+	}
+	m.warn("unsupported Surge requirement")
+	return false
+}
+
 // Return len(s) for an unterminated quote. Only strict token lists reject it.
 func moduleQuoteEnd(s string, start int) int {
+	// Some Map Local bodies put unescaped JSON inside quotes. Respect the
+	// whole JSON value so its spaces, commas and comment markers stay data.
+	if s[start] == '"' && start+2 < len(s) && (s[start+1] == '{' || s[start+1] == '[') {
+		var raw json.RawMessage
+		if json.NewDecoder(strings.NewReader(s[start+1:])).Decode(&raw) == nil {
+			if end := start + 1 + len(raw); end < len(s) && s[end] == '"' {
+				return end
+			}
+		}
+	}
 	for i := start + 1; i < len(s); i++ {
 		if s[i] == '\\' {
-			i++
+			if s[start] != '`' || (i+1 < len(s) && s[i+1] == '`') {
+				i++
+			}
 		} else if s[i] == s[start] {
 			return i
 		}
@@ -443,7 +510,7 @@ func withoutModuleComment(line string) string {
 			i++
 			continue
 		}
-		if c == '\'' || c == '"' {
+		if c == '\'' || c == '"' || c == '`' {
 			i = moduleQuoteEnd(line, i)
 			continue
 		}
@@ -454,9 +521,19 @@ func withoutModuleComment(line string) string {
 	return line
 }
 
-func (m *moduleImporter) loonParameter(line string) {
-	name, rest, _ := strings.Cut(line, "=")
-	parts := moduleTokens(rest, ',')
+func (m *moduleImporter) legacyLoonParameter(kind, val string) {
+	m.out.Format = "Loon"
+	parts := moduleTokens(val, ',')
+	if len(parts) == 0 || kind == "select" && len(parts) < 2 {
+		m.warn("invalid argument")
+		return
+	}
+	name := unquoteModule(parts[0])
+	parts[0] = kind
+	m.loonParameter(name, parts)
+}
+
+func (m *moduleImporter) loonParameter(name string, parts []string) {
 	if len(parts) < 1 {
 		m.warn("invalid argument")
 		return
@@ -516,7 +593,7 @@ func splitModuleTokens(s string, separator byte, strict bool) []string {
 			i++
 			continue
 		}
-		if c == '\'' || c == '"' {
+		if c == '\'' || c == '"' || c == '`' {
 			i = moduleQuoteEnd(s, i)
 			if strict && i == len(s) {
 				return nil
@@ -556,7 +633,10 @@ func splitModuleTokens(s string, separator byte, strict bool) []string {
 
 func unquoteModule(value string) string {
 	v := strings.TrimSpace(value)
-	if len(v) >= 2 && (v[0] == '"' || v[0] == '\'') && v[len(v)-1] == v[0] {
+	if len(v) >= 2 && (v[0] == '"' || v[0] == '\'' || v[0] == '`') && v[len(v)-1] == v[0] {
+		if v[0] == '"' && (v[1] == '{' || v[1] == '[') && json.Valid([]byte(v[1:len(v)-1])) {
+			return v[1 : len(v)-1]
+		}
 		q := v[:1]
 		return strings.ReplaceAll(v[1:len(v)-1], "\\"+q, q)
 	}

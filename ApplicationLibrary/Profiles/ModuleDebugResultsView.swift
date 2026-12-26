@@ -1,6 +1,19 @@
 import Library
 import SwiftUI
 
+// Compiler warnings carry a source line. Translate the reason separately so
+// the same catalog entry works at every location, including cached warnings.
+func localizedModuleDiagnostic(_ message: String, bundle: Bundle = .main) -> String {
+    guard message.hasPrefix("Line "), let separator = message.range(of: ": "),
+          let line = Int(message.dropFirst(5).prefix(upTo: separator.lowerBound)) else {
+        return bundle.localizedString(forKey: message, value: message, table: nil)
+    }
+    let reason = String(message[separator.upperBound...])
+    let translated = bundle.localizedString(forKey: reason, value: reason, table: nil)
+    guard translated != reason else { return message }
+    return String(localized: "Line \(line)", bundle: bundle) + " · " + translated
+}
+
 struct ModuleDebugResultsView: View {
     let result: ModuleDebugResult
     @State private var formatJSON = true
@@ -62,7 +75,7 @@ struct ModuleDebugResultsView: View {
     private var summary: some View {
         Section {
             if !result.error.isEmpty {
-                ProxyCatInlineErrorBanner(message: localized(result.error)).textSelection(.enabled)
+                ProxyCatInlineErrorBanner(message: localizedModuleDiagnostic(result.error)).textSelection(.enabled)
             } else if result.localReply {
                 Label("Local Response", systemImage: "arrow.uturn.backward.circle.fill").foregroundStyle(.teal)
             } else if !result.inScope {
@@ -86,7 +99,7 @@ struct ModuleDebugResultsView: View {
             }
             LabeledContent("Duration") { duration(result.elapsedMS) }
             ForEach(Array(result.warnings.enumerated()), id: \.offset) { _, warning in
-                Label(localized(warning), systemImage: "exclamationmark.triangle")
+                Label(localizedModuleDiagnostic(warning), systemImage: "exclamationmark.triangle")
                     .font(.caption)
                     .foregroundStyle(.orange)
                     .textSelection(.enabled)
@@ -98,12 +111,6 @@ struct ModuleDebugResultsView: View {
         Text(verbatim: ms.formatted(.number.precision(.fractionLength(0...3))) + " ms")
             .font(.caption.monospacedDigit())
             .foregroundStyle(.secondary)
-    }
-
-    // The bridge returns fixed English diagnostic keys and, for compiler
-    // errors, free-form text including rule indices.
-    private func localized(_ message: String) -> String {
-        Bundle.main.localizedString(forKey: message, value: message, table: nil)
     }
 }
 

@@ -2,69 +2,96 @@ package libmihomo
 
 import (
 	"encoding/json"
+	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/metacubex/mihomo/rewrite"
+	"golang.org/x/net/http/httpguts"
 )
 
 var loonIf = regexp.MustCompile(`(?i)^(request|response)\s+if\s+`)
 var loonThen = regexp.MustCompile(`(?i)^(generic|network-changed|cron\s+"[^"]+")\s+then\s+`)
-var loonTerm = regexp.MustCompile(`^(\{(?:\s*\$\{[^{}]+\}\s*,?)+\}|\$\{[^{}]+\}|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|/(?:[^/\\]|\\.)+/[ims]*|[a-zA-Z0-9_.-]+|&&|\|\||==|~=|[=(),|])`)
+var loonTerm = regexp.MustCompile(`^(\{(?:\s*\$\{[^{}]+\}\s*,?)+\}|\$\{[^{}]+\}|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\x60(?:[^\x60\\]|\\.)*\x60|/(?:[^/\\]|\\.)+/[ims]*|[a-zA-Z0-9_.-]+|&&|\|\||==|!=|~=|[=(),|])`)
 var loonCaptureName = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]{0,63}$`)
 var loonReference = regexp.MustCompile(`\$\{([^{}]+)\}`)
 var loonHeader = regexp.MustCompile(`^(request|response)\.header\[['"]([A-Za-z0-9!#$%&*+.^_|~-]+)['"]\]$`)
 
+type loonToken struct {
+	text  string
+	param string
+}
+
 type loonReader struct {
-	words            []string
+	words            []loonToken
+	values, types    map[string]string
 	side             string
 	capture, pattern string
 	groupCount       int
 }
 
-func (p *loonReader) next() string {
+func (p *loonReader) nextToken() loonToken {
 	if len(p.words) == 0 {
-		return ""
+		return loonToken{}
 	}
 	v := p.words[0]
 	p.words = p.words[1:]
 	return v
 }
 
+func (p *loonReader) next() string {
+	return p.nextToken().text
+}
+
 func (p *loonReader) take(text string) bool {
-	if len(p.words) == 0 || p.words[0] != text {
+	if len(p.words) == 0 || p.words[0].text != text {
 		return false
 	}
-	p.next()
+	p.nextToken()
 	return true
 }
 
+const (
+	loonCmpInvalid = iota
+	loonCmpRuntime
+	loonCmpTrue
+	loonCmpFalse
+)
+
 // Normalize AND/OR into bounded alternatives. Never drop just one unsupported
 // condition: an incomplete guard could apply the rule to unrelated traffic.
-func (p *loonReader) expression(depth int) [][]rewrite.RawMatch {
+func (p *loonReader) expression(depth int) ([][]rewrite.RawMatch, bool) {
 	if depth > 16 {
-		return nil
+		return nil, false
 	}
+	// A false term has zero alternatives. A true term has one empty
+	// alternative, the identity for AND. Only the final expression must
+	// have a runtime predicate on every surviving branch.
 	var result [][]rewrite.RawMatch
 	for {
 		branch := [][]rewrite.RawMatch{{}}
 		for {
 			var right [][]rewrite.RawMatch
 			if p.take("(") {
-				right = p.expression(depth + 1)
-				if !p.take(")") {
-					return nil
+				var ok bool
+				right, ok = p.expression(depth + 1)
+				if !ok || !p.take(")") {
+					return nil, false
 				}
 			} else {
-				term, ok := p.comparison()
-				if !ok {
-					return nil
+				term, state := p.comparison()
+				switch state {
+				case loonCmpInvalid:
+					return nil, false
+				case loonCmpTrue:
+					right = [][]rewrite.RawMatch{{}}
+				case loonCmpRuntime:
+					right = [][]rewrite.RawMatch{{term}}
 				}
-				right = [][]rewrite.RawMatch{{term}}
 			}
-			if len(right) == 0 || len(branch)*len(right)+len(result) > 16 {
-				return nil
+			if len(branch)*len(right)+len(result) > 16 {
+				return nil, false
 			}
 			var product [][]rewrite.RawMatch
 			for _, a := range branch {
@@ -84,12 +111,12 @@ func (p *loonReader) expression(depth int) [][]rewrite.RawMatch {
 	}
 	count := 0
 	for _, group := range result {
+		if depth == 0 && len(group) == 0 {
+			return nil, false
+		}
 		count += len(group)
 	}
-	if count > 64 {
-		return nil
-	}
-	return result
+	return result, count <= 64
 }
 
 func loonPattern(token string) string {
@@ -107,22 +134,61 @@ func loonPattern(token string) string {
 	return unquoteModule(token)
 }
 
-func (p *loonReader) comparison() (rewrite.RawMatch, bool) {
+func (p *loonReader) comparison() (rewrite.RawMatch, int) {
 	var term rewrite.RawMatch
-	left, op, right := p.next(), p.next(), p.next()
+	leftTok, opTok, rightTok := p.nextToken(), p.nextToken(), p.nextToken()
+	left, op, right := leftTok.text, opTok.text, rightTok.text
+	if leftTok.param != "" && right != "" {
+		if op != "==" && op != "!=" {
+			return term, loonCmpInvalid
+		}
+		val := p.values[leftTok.param]
+		literal := unquoteModule(right)
+		if rightTok.param != "" {
+			literal = p.values[rightTok.param]
+		}
+		var eq bool
+		switch p.types[leftTok.param] {
+		case "boolean":
+			r := strings.ToLower(literal)
+			if r != "true" && r != "false" {
+				return term, loonCmpInvalid
+			}
+			eq = val == r
+		case "number":
+			lv, lerr := strconv.ParseFloat(val, 64)
+			rv, rerr := strconv.ParseFloat(literal, 64)
+			if lerr != nil || rerr != nil {
+				return term, loonCmpInvalid
+			}
+			eq = lv == rv
+		default:
+			if rightTok.param == "" && right[0] != '"' && right[0] != '\'' && right[0] != '`' {
+				return term, loonCmpInvalid
+			}
+			eq = val == literal
+		}
+		if op == "!=" {
+			eq = !eq
+		}
+		if eq {
+			return term, loonCmpTrue
+		}
+		return term, loonCmpFalse
+	}
 	if !strings.HasPrefix(left, "${") || right == "" {
-		return term, false
+		return term, loonCmpInvalid
 	}
 	term.Field = left[2 : len(left)-1]
 	if strings.HasPrefix(term.Field, "response.") && p.side != "response" {
-		return term, false
+		return term, loonCmpInvalid
 	}
 	switch term.Field {
 	case "url", "request.method", "response.status":
 	default:
 		parts := loonHeader.FindStringSubmatch(term.Field)
 		if parts == nil {
-			return term, false
+			return term, loonCmpInvalid
 		}
 		term.Field, term.Header = parts[1]+".header", parts[2]
 	}
@@ -130,49 +196,56 @@ func (p *loonReader) comparison() (rewrite.RawMatch, bool) {
 	case "==":
 		if right == "null" && term.Header != "" {
 			term.Missing = true
-			return term, true
+			return term, loonCmpRuntime
 		}
-		if right[0] != '"' && right[0] != '\'' {
+		if right[0] != '"' && right[0] != '\'' && right[0] != '`' {
 			status, err := strconv.Atoi(right)
 			if err != nil || status < 100 || status > 599 || term.Field != "response.status" {
-				return term, false
+				return term, loonCmpInvalid
 			}
 		}
 		term.Pattern = `\A` + regexp.QuoteMeta(unquoteModule(right)) + `\z`
 	case "~=":
-		if right[0] != '/' && right[0] != '"' && right[0] != '\'' {
-			return term, false
+		if right[0] != '/' && right[0] != '"' && right[0] != '\'' && right[0] != '`' {
+			return term, loonCmpInvalid
 		}
 		term.Pattern = loonPattern(right)
 	default:
-		return term, false
+		return term, loonCmpInvalid
 	}
 	if len(term.Pattern) == 0 || len(term.Pattern) > 4096 {
-		return term, false
+		return term, loonCmpInvalid
 	}
 	re, err := rewrite.CompileRulePattern(term.Pattern)
 	if err == nil && p.take("as") {
 		if op != "~=" || term.Field != "url" || p.capture != "" {
-			return term, false
+			return term, loonCmpInvalid
 		}
 		p.capture = p.next()
 		if !loonCaptureName.MatchString(p.capture) {
-			return term, false
+			return term, loonCmpInvalid
 		}
 		p.pattern = term.Pattern
 		p.groupCount = len(re.GetGroupNumbers())
 	}
-	return term, err == nil
+	if err != nil {
+		return term, loonCmpInvalid
+	}
+	return term, loonCmpRuntime
 }
 
 func (m *moduleImporter) typedArgument(text string) (string, bool) {
+	if len(text) < 2 || !((text[0] == '{' && text[len(text)-1] == '}') || (text[0] == '[' && text[len(text)-1] == ']')) {
+		return "", false
+	}
 	fields := map[string]any{}
 	for _, token := range strings.Split(text[1:len(text)-1], ",") {
 		ref := strings.TrimSpace(token)
-		if !strings.HasPrefix(ref, "${") || !strings.HasSuffix(ref, "}") {
+		ref = strings.TrimPrefix(ref, "$")
+		if !strings.HasPrefix(ref, "{") || !strings.HasSuffix(ref, "}") {
 			return "", false
 		}
-		key := ref[2 : len(ref)-1]
+		key := strings.TrimSpace(ref[1 : len(ref)-1])
 		value, found := m.values[key]
 		if _, seen := fields[key]; !found || seen || len(fields) >= 64 {
 			return "", false
@@ -232,26 +305,40 @@ func (p *loonReader) call() (string, []string, bool) {
 	}
 }
 
-func tokenizeLoonCondition(line string, values map[string]string) ([]string, bool) {
+func tokenizeLoonCondition(line string, values map[string]string) ([]loonToken, bool) {
 	if len(line) > 16<<10 {
 		return nil, false
 	}
-	var words []string
+	var words []loonToken
 	for line = strings.TrimSpace(line); line != ""; line = strings.TrimSpace(line) {
 		token := loonTerm.FindString(line)
 		if token == "" || len(words) >= 256 {
 			return nil, false
 		}
 		line = line[len(token):]
+		var param string
 		if strings.HasPrefix(token, "${") {
-			if value, found := values[token[2:len(token)-1]]; found {
+			key := token[2 : len(token)-1]
+			if value, found := values[key]; found {
 				data, _ := json.Marshal(value)
 				token = string(data)
+				param = key
 			}
 		}
-		words = append(words, token)
+		words = append(words, loonToken{text: token, param: param})
 	}
 	return words, true
+}
+
+func hasResponseCondition(groups [][]rewrite.RawMatch) bool {
+	for _, group := range groups {
+		for _, term := range group {
+			if strings.HasPrefix(term.Field, "response.") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (m *moduleImporter) conditionalLine(line string, script bool) {
@@ -275,11 +362,16 @@ func (m *moduleImporter) conditionalLine(line string, script bool) {
 	if !valid {
 		return
 	}
-	p := loonReader{side: strings.ToLower(prefix[1]), words: words}
+	p := loonReader{side: strings.ToLower(prefix[1]), words: words, values: m.values, types: m.types}
 	var groups [][]rewrite.RawMatch
 	if !app {
-		groups = p.expression(0)
-		if len(groups) == 0 || !p.take("then") || (p.capture != "" && (len(groups) > 1 || script)) {
+		var exprOK bool
+		groups, exprOK = p.expression(0)
+		if !exprOK || !p.take("then") || (p.capture != "" && (len(groups) > 1 || script)) {
+			return
+		}
+		if len(groups) == 0 {
+			ok = true
 			return
 		}
 	}
@@ -311,6 +403,17 @@ func (m *moduleImporter) conditionalLine(line string, script bool) {
 		}
 		if script {
 			if !m.conditionalScript(&p, app, prefix[1], pattern, name, args) {
+				return
+			}
+			break
+		}
+		if name == "response.body.mock" {
+			// Local responses are produced before the upstream request.
+			// Never discard a response guard or a preceding action.
+			if p.side != "response" || len(m.tls.Rules) != start || len(edits) != 0 || hasResponseCondition(groups) {
+				return
+			}
+			if !m.loonMock(&p, pattern, args) {
 				return
 			}
 			break
@@ -409,6 +512,53 @@ func (m *moduleImporter) conditionalScript(p *loonReader, app bool, rawPrefix, p
 	}
 	m.addScript(opts["tag"], opts, "")
 	return true
+}
+
+func (m *moduleImporter) loonMock(p *loonReader, pattern string, args []string) bool {
+	if len(args) < 2 || len(args) > 4 {
+		return false
+	}
+	kind := strings.ToLower(loonPattern(args[0]))
+	contentType, known := localContentType(kind)
+	if !known {
+		return false
+	}
+	var status, encoded string
+	if len(args) >= 3 {
+		status = loonPattern(args[2])
+	}
+	if len(args) == 4 {
+		encoded = strings.ToLower(loonPattern(args[3]))
+		if encoded != "true" && encoded != "false" && encoded != "1" && encoded != "0" {
+			return false
+		}
+	}
+	body, err := localBody(kind, []byte(loonPattern(args[1])), isModuleBoolTrue(encoded))
+	if err != nil {
+		return false
+	}
+	headers := map[string]string{}
+	if contentType != "" {
+		headers["Content-Type"] = contentType
+	}
+	for p.take("|") {
+		name, fields, ok := p.call()
+		if !ok || (name != "response.header.set" && name != "response.header.add") || len(fields) != 2 {
+			return false
+		}
+		key := http.CanonicalHeaderKey(strings.TrimSpace(loonPattern(fields[0])))
+		value := loonPattern(fields[1])
+		if !httpguts.ValidHeaderFieldName(key) || !httpguts.ValidHeaderFieldValue(value) {
+			return false
+		}
+		if _, exists := headers[key]; exists && name == "response.header.add" {
+			return false
+		}
+		headers[key] = value
+	}
+	before := len(m.tls.Rules)
+	m.localAnswer(pattern, body, status, headers)
+	return len(m.tls.Rules) > before
 }
 
 func (m *moduleImporter) conditionalRewrite(p *loonReader, pattern, name string, args []string, edits *[]string) bool {

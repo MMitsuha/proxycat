@@ -198,6 +198,174 @@ struct ModuleMitmWorkflowE2ETests {
         #expect(finalStore.modules[1].values["tag"] == "prod-v2")
     }
 
+    @Test func surgeAndLoonRoutingFollowsSavedPermissionsAndProfileGroups() async throws {
+        let root = try makeTempDirectory()
+        defer { try? fm.removeItem(at: root) }
+        let file = root.appendingPathComponent("modules.json")
+        let address = "https://modules.example.test/reader.lpx"
+        let store = ModuleStore(file: file) { url, _, _ in
+            #expect(url.absoluteString == address)
+            return Data("[Rule]\nDOMAIN-SUFFIX,reader.example.test".utf8)
+        }
+        var loon = MitmModule()
+        loon.url = address
+        loon.enabled = true
+        loon.allowPolicy = true
+        try store.save(try await store.download(loon))
+
+        var surge = MitmModule()
+        surge.enabled = true
+        surge.source = """
+        #!arguments=filter:YES
+        [Rule]
+        DOMAIN-WILDCARD,*edge*.reader.example.test,REJECT-NO-DROP,pre-matching,extended-matching //!REQUIREMENT "'{{{filter}}}' != 'NO'"
+        DOMAIN,static.example.test,REJECT
+        """
+        try store.save(surge)
+        let fallback = "rules: ['MATCH,DIRECT']"
+        let profile = "proxy-groups: [{name: PROXY, type: select, proxies: [DIRECT]}]\n" + fallback
+        func route(_ yaml: String) throws -> [String] {
+            // Feed the bytes published for the extension straight into the core.
+            let cases = ["cdn-edge-2.reader.example.test", "static.example.test", "other.example.test"]
+            let results = try RuleTester.evaluate(
+                cases.map { RuleTestCase(destination: $0) }, yaml: yaml, modules: Data(contentsOf: file)
+            )
+            #expect(results.allSatisfy { $0.isConclusive })
+            #expect(results.last?.match?.module == false)
+            return results.map(\.policy)
+        }
+        #expect(try route(fallback) == ["DIRECT", "DIRECT", "DIRECT"])
+        #expect(try route(profile) == ["PROXY", "DIRECT", "DIRECT"])
+
+        // Surge pre-matching outranks the earlier Loon module only with permission.
+        let reopened = ModuleStore(file: file)
+        var saved = try #require(reopened.modules.first { $0.id == surge.id })
+        saved.allowPolicy = true
+        try reopened.save(saved)
+        #expect(try route(profile) == ["REJECT", "REJECT", "DIRECT"])
+        saved = try #require(reopened.modules.first { $0.id == surge.id })
+        saved.values["filter"] = "NO"
+        try reopened.save(saved)
+        #expect(try route(profile) == ["PROXY", "REJECT", "DIRECT"])
+        #expect(try route(fallback) == ["DIRECT", "REJECT", "DIRECT"])
+        try reopened.setEnabled(false, id: surge.id)
+        #expect(try route(profile) == ["PROXY", "DIRECT", "DIRECT"])
+    }
+
+    @Test func loonScriptSwitchControlsCachedResourcesAndTypedReplayAfterRelaunch() async throws {
+        let root = try makeTempDirectory()
+        defer { try? fm.removeItem(at: root) }
+        let file = root.appendingPathComponent("modules.json")
+        let plugin = root.appendingPathComponent("reader.lpx")
+        let script = "https://assets.example.test/reader.js"
+        try """
+        [Argument]
+        active = switch,false
+        label = input,"untitled"
+        limit = input,3,type=number
+        compact = switch,false
+        [MITM]
+        hostname = reader.example.test
+        [Script]
+        http-response /books$ script-path=\(script),argument=[{label},{limit},{compact}],enable={active}
+        [Rewrite]
+        response if ${url} ~= /status$/ then response.body.mock("text", "ready", 201)
+        """.write(to: plugin, atomically: true, encoding: .utf8)
+        let store = ModuleStore(file: file) { url, _, _ in
+            #expect(url.absoluteString == script)
+            return Data("$done({body:JSON.stringify([$argument.label,$argument.limit,$argument.compact])})".utf8)
+        }
+        var draft = MitmModule()
+        draft.source = try MitmModule.readSource(from: plugin)
+        draft.enabled = true
+        // A comma or unmatched bracket in the label must not swallow the following enable option.
+        draft.values = ["label": "volumes, [A", "limit": "12", "compact": "true"]
+        try store.save(draft)
+        var edit = try #require(store.modules.first)
+        let before = try ModuleStore.inspect(edit)
+        #expect(edit.format == "Loon")
+        #expect(edit.scriptURLs.isEmpty)
+        let original = try Data(contentsOf: file)
+        edit.values["active"] = "true"
+        #expect(throws: ModuleStoreError.missingScripts) { try store.save(edit) }
+        #expect(try Data(contentsOf: file) == original)
+
+        let downloaded = try await store.download(edit)
+        let changes = ModuleAuthorizationChanges(from: before, to: try ModuleStore.inspect(downloaded))
+        #expect(changes.added.contains(.scriptRules))
+        #expect(changes.added.contains(.download("assets.example.test")))
+        try store.save(downloaded)
+        let offline = ModuleStore(file: file) { _, _, _ in throw URLError(.notConnectedToInternet) }
+        var saved = try #require(offline.modules.first)
+        #expect(saved.values == edit.values)
+        var sample = ModuleDebugSample()
+        sample.url = "https://reader.example.test/books"
+        sample.values = saved.values
+        let result = try sample.run(saved)
+        #expect(result.error.isEmpty)
+        #expect(result.after?.response.body == #"["volumes, [A",12,true]"#)
+
+        saved.values["active"] = "false"
+        try offline.save(saved)
+        let disabled = try #require(ModuleStore(file: file).modules.first)
+        #expect(disabled.enabled && disabled.scripts.isEmpty && disabled.scriptURLs.isEmpty)
+        sample.values = disabled.values
+        let unchanged = try sample.run(disabled)
+        #expect(unchanged.error.isEmpty && unchanged.inScope && unchanged.matches.isEmpty)
+        #expect(unchanged.after?.response.body == sample.responseBody)
+        sample.url = "https://reader.example.test/status"
+        let status = try sample.run(disabled)
+        #expect(status.localReply && status.after?.response.status == 201 && status.after?.response.body == "ready")
+    }
+
+    @Test func stashTilesShareOneDownloadAndRequireReviewForScheduleChanges() async throws {
+        let root = try makeTempDirectory()
+        defer { try? fm.removeItem(at: root) }
+        let file = root.appendingPathComponent("modules.json")
+        let source = """
+        name: Library
+        tiles:
+          - {name: books, title: Books, argument: books, interval: 600}
+          - {name: authors, title: Authors, argument: authors, interval: 900}
+        script-providers:
+          books: {url: ../shared.js}
+          authors: {url: ../shared.js}
+        """
+        let address = "https://modules.example.test/reader/status.stoverride"
+        let script = "https://modules.example.test/shared.js"
+        // One fetch on install and one on refresh, even though both tiles need the script.
+        try await confirmation(expectedCount: 2) { fetchedScript in
+            let store = ModuleStore(file: file) { url, _, automatic in
+                switch url.absoluteString {
+                case address:
+                    let update = source.replacingOccurrences(of: "interval: 600", with: "interval: 60")
+                    return Data((automatic ? update : source).utf8)
+                case script:
+                    fetchedScript()
+                    return Data("$done({title:$argument})".utf8)
+                default:
+                    throw URLError(.fileDoesNotExist)
+                }
+            }
+            var remote = MitmModule()
+            remote.url = address
+            remote.automaticallyUpdates = true
+            remote.enabled = true
+            try store.save(try await store.download(remote))
+            let installed = try Data(contentsOf: file)
+            await store.refreshDueRemoteModules(at: Date.now.addingTimeInterval(86_401))
+            let review = try #require(store.pendingReviews[remote.id])
+            #expect(review.scopeChanged && !review.resourcesChanged)
+            #expect(try Data(contentsOf: file) == installed)
+        }
+        let restored = try #require(ModuleStore(file: file).modules.first)
+        #expect(restored.format == "Stash")
+        #expect(restored.scriptURLs == [script] && restored.scripts.count == 1)
+        #expect(restored.panels.map(\.job) == ["books", "authors"])
+        #expect(restored.panels.map(\.interval) == [600, 900])
+        #expect(try ModuleStore.inspect(restored).details?.jobCount == 2)
+    }
+
     @Test func remoteModuleReviewGuardAndMitmCaptureStoreLifecycleE2E() async throws {
         let root = try makeTempDirectory()
         defer { try? fm.removeItem(at: root) }

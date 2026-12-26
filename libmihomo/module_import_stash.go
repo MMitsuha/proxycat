@@ -39,7 +39,7 @@ func (m *moduleImporter) stash(source string) {
 			m.out.Description = value.Value
 		case "arguments":
 			m.stashArguments(value)
-		case "script-providers", "http", "cron", "author", "icon", "version", "homepage", "category", "date", "openUrl", "hosts", "rules", "raw-url", "tg-channel", "arguments-version":
+		case "script-providers", "http", "cron", "tiles", "author", "icon", "version", "homepage", "manual", "category", "date", "openUrl", "hosts", "rules", "raw-url", "tg-channel", "arguments-version":
 		default:
 			m.warn("unsupported Stash section")
 		}
@@ -74,6 +74,80 @@ func (m *moduleImporter) stash(source string) {
 				return
 			}
 		}
+	}
+	if tiles := root["tiles"].value; tiles != nil {
+		m.stashTiles(tiles, providers, argument)
+	}
+}
+
+func (m *moduleImporter) stashTiles(value *yaml.Node, providers map[string]stashScriptProvider, argument string) {
+	if value.Kind != yaml.SequenceNode {
+		m.warn("unsupported Stash tiles")
+		return
+	}
+	for _, node := range value.Content {
+		if m.err != nil {
+			return
+		}
+		m.line = node.Line
+		if len(m.out.Panels) >= 32 {
+			m.err = fmt.Errorf("module exceeds 32 panels")
+			return
+		}
+		var tile struct {
+			Name            string `yaml:"name"`
+			Title           string `yaml:"title"`
+			Content         string `yaml:"content"`
+			Icon            string `yaml:"icon"`
+			IconColor       string `yaml:"icon-color"`
+			BackgroundColor string `yaml:"backgroundColor"`
+			BackgroundDash  string `yaml:"background-color"`
+			Interval        int    `yaml:"interval"`
+			Argument        string `yaml:"argument"`
+		}
+		if node.Decode(&tile) != nil {
+			m.warn("invalid Stash tile")
+			continue
+		}
+		name := strings.TrimSpace(m.fill(tile.Name))
+		title := m.fill(tile.Title)
+		content := m.fill(tile.Content)
+		icon := m.fill(tile.Icon)
+		color := m.fill(tile.IconColor)
+		if color == "" {
+			color = m.fill(tile.BackgroundColor)
+		}
+		if color == "" {
+			color = m.fill(tile.BackgroundDash)
+		}
+		provider, hasProvider := providers[name]
+		hasScript := hasProvider && (strings.TrimSpace(provider.URL) != "" || provider.Payload != "")
+		if name == "" || (title == "" && content == "" && !hasScript) {
+			m.warn("invalid Stash tile")
+			continue
+		}
+		panel := modulePanel{
+			Name:      name,
+			Title:     title,
+			Content:   strings.ReplaceAll(content, `\n`, "\n"),
+			Icon:      icon,
+			IconColor: color,
+			Interval:  tile.Interval,
+		}
+		if hasScript {
+			panel.Job = name
+			opts := map[string]string{
+				"type":        "generic",
+				"script-path": m.fill(provider.URL),
+				"argument":    m.fill(tile.Argument),
+			}
+			if argument != "" && opts["argument"] == "" {
+				opts["argument"] = argument
+				opts["__typed-argument"] = "true"
+			}
+			m.addPanelScript(name, opts, provider.Payload)
+		}
+		m.out.Panels = append(m.out.Panels, panel)
 	}
 }
 

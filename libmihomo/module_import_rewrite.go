@@ -1,6 +1,8 @@
 package libmihomo
 
 import (
+	"regexp"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -136,7 +138,26 @@ func (m *moduleImporter) rewriteLine(line string, bodySection bool) {
 		if op == "header" {
 			rule["action"] = "transparent"
 		}
-		rule["new"] = args[0]
+		if qx && (op == "302" || op == "307") {
+			url, location, ok := qxRedirect(pattern, args[0])
+			if !ok {
+				m.warn("unsupported QX redirect pattern or replacement")
+				return
+			}
+			rule["url"], rule["new"] = url, location
+		} else if m.out.Format == "Stash" && rule["action"] == "transparent" &&
+			strings.HasPrefix(pattern, "^http") && strings.HasSuffix(pattern, "/") && !strings.Contains(pattern, "|") &&
+			strings.HasSuffix(args[0], "/") && !strings.Contains(args[0], "$") {
+			// A fixed transparent prefix keeps the path and query suffix.
+			n, ok := nextURLCapture(pattern)
+			if !ok {
+				m.warn("unsupported transparent URL prefix")
+				return
+			}
+			captureURLSuffix(rule, pattern, args[0], n, ".*", "")
+		} else {
+			rule["new"] = args[0]
+		}
 	case op == "mock-response-body":
 		m.mapLocal(pattern + " " + strings.Join(moduleTokens(line, ' ')[2:], " "))
 		return
@@ -163,13 +184,119 @@ func (m *moduleImporter) rewriteLine(line string, bodySection bool) {
 		m.headerOperations(pattern, phase, op, args)
 		return
 	case len(args) == 2 && (op == "request-body" || op == "response-body" || op == "request-header" || op == "response-header"):
-		rule["old"] = args[0]
+		oldPattern := args[0]
+		if qx && (op == "request-header" || op == "response-header") {
+			// The engine serializes only the fields, without a request/status
+			// line. Do not silently match a request-line edit against a field.
+			if strings.Contains(oldPattern, `\sHTTP/1`) || strings.Contains(oldPattern, `\sHTTP\/1`) {
+				if op == "request-header" && qxAppendQuery(rule, pattern, oldPattern, args[1]) {
+					m.tls.Rules = append(m.tls.Rules, rule)
+					return
+				}
+				m.warn("unsupported QX request/status line rewrite")
+				return
+			}
+			// Do not consume the preceding field's terminator if the
+			// replacement doesn't reinsert it.
+			if rest, ok := strings.CutPrefix(oldPattern, `(\r\n)`); ok {
+				oldPattern = `((?m:^))` + rest
+				if strings.HasPrefix(args[1], "$1") {
+					oldPattern = `(\A|\r\n)` + rest
+				}
+			} else if rest, ok := strings.CutPrefix(oldPattern, `\r\n`); ok {
+				oldPattern = `(?m:^)` + rest
+			}
+		}
+		rule["old"] = oldPattern
 		rule["new"] = args[1]
 	default:
 		m.warn("unsupported or malformed rewrite action")
 		return
 	}
 	m.tls.Rules = append(m.tls.Rules, rule)
+}
+
+// Native templates validate the fixed origin both before and after expansion.
+func captureURLSuffix(rule map[string]any, pattern, target string, slot int, suffix, addition string) {
+	n := strconv.Itoa(slot)
+	rule["url"] = pattern + "(?<" + n + ">" + suffix + `)\z`
+	rule["action"] = "transparent"
+	rule["url-template"] = true
+	rule["new"] = target + "${" + n + "}" + addition
+}
+
+var qxQueryAddition = regexp.MustCompile(`^&[A-Za-z0-9_.~-]+=[A-Za-z0-9_.~-]*$`)
+
+// The common request-line operation appends a query parameter. Only lower
+// this exact shape, and require a literal HTTPS origin as well as the
+// original pattern so a URL embedded in another site's query cannot match.
+func qxAppendQuery(rule map[string]any, pattern, old, replacement string) bool {
+	addition, ok := strings.CutSuffix(replacement, " HTTP/1.1$1")
+	if !ok || old != `\sHTTP/1\.1(\r\n)` || !qxQueryAddition.MatchString(addition) {
+		return false
+	}
+	plain := strings.ReplaceAll(strings.TrimPrefix(pattern, "^"), `\/`, "/")
+	rest, https := strings.CutPrefix(plain, "https://")
+	host, _, path := strings.Cut(rest, "/")
+	host, valid := moduleRouteName(strings.ReplaceAll(host, `\.`, "."))
+	if !https || !path || !valid {
+		return false
+	}
+	n, ok := nextURLCapture(pattern)
+	if !ok {
+		return false
+	}
+	origin := "https://" + host + "/"
+	captureURLSuffix(rule, `\A(?=`+pattern+")"+regexp.QuoteMeta(origin), origin, n, `[^?#]*\?[^#]*`, addition)
+	return true
+}
+
+func nextURLCapture(pattern string) (int, bool) {
+	re, err := rewrite.CompileRulePattern(normalizeImportedPattern(pattern))
+	if err != nil {
+		return 0, false
+	}
+	groups := re.GetGroupNumbers()
+	for i, n := range groups {
+		if i != n {
+			return 0, false
+		}
+	}
+	return len(groups), len(groups) <= 99
+}
+
+var qxParameterGuard = regexp.MustCompile(`^\(\?<=&?[a-zA-Z0-9_.-]+=\)`)
+var qxGroupRef = regexp.MustCompile(`\$([1-9][0-9]*)`)
+
+// QX replaces the matched substring, whereas a native redirect supplies the
+// full Location. Reserve explicit capture slots after the original groups so
+// both the pattern's backreferences and the target's $n keep their meaning.
+func qxRedirect(pattern, replacement string) (string, string, bool) {
+	next, ok := nextURLCapture(pattern)
+	if !ok || replacement == "" {
+		return "", "", false
+	}
+	for _, ref := range qxGroupRef.FindAllStringSubmatch(replacement, -1) {
+		if n, err := strconv.Atoi(ref[1]); err != nil || n >= next {
+			return "", "", false
+		}
+	}
+	if !strings.HasPrefix(pattern, "^") || strings.Contains(pattern, "|") {
+		// Keep '=' literal for query substitutions. Otherwise $1 followed
+		// by a numeric value like 25 would be interpreted as group $125.
+		sep := ""
+		if qxParameterGuard.MatchString(pattern) && !strings.Contains(pattern, "|") {
+			sep = "="
+		} else if replacement[0] >= '0' && replacement[0] <= '9' {
+			return "", "", false
+		}
+		n := strconv.Itoa(next)
+		pattern = `\A(?<` + n + `>.*?)` + sep + "(?:" + pattern + ")"
+		replacement = "$" + n + sep + replacement
+		next++
+	}
+	n := strconv.Itoa(next)
+	return pattern + "(?<" + n + `>.*)\z`, replacement + "$" + n, true
 }
 
 func (m *moduleImporter) jsonRule(pattern, action string, args []string) {

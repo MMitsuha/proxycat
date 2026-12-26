@@ -21,11 +21,11 @@ const (
 // Only normalized, explicitly permitted entries reach the runtime profile.
 // Keep the presence bit separate so a denied module can still be previewed.
 type moduleRoutes struct {
-	present               bool
-	rules                 []string
-	pre                   []string
-	noTrack, namedTargets bool
-	hosts                 map[string]string
+	present                         bool
+	rules                           []string
+	pre                             []string
+	noTrack, namedTargets, extended bool
+	hosts                           map[string]string
 }
 
 func (r moduleRoutes) hasPolicy() bool { return r.present }
@@ -153,6 +153,13 @@ type routeOptions struct {
 
 func (m *moduleImporter) routeRule(line, template string) {
 	parts := splitModuleTokens(line, ',', true)
+	if m.out.Format == "Loon" {
+		if len(parts) == 2 {
+			parts = append(parts, "PROXY")
+		} else if len(parts) == 3 && strings.EqualFold(parts[2], "no-resolve") {
+			parts = []string{parts[0], parts[1], "PROXY", parts[2]}
+		}
+	}
 	if len(parts) < 3 {
 		m.warn("incomplete routing rule")
 		return
@@ -166,6 +173,11 @@ func (m *moduleImporter) routeRule(line, template string) {
 			opts.pre = true
 		case "no-track":
 			opts.noTrack = true
+		case "extended-matching":
+			if !strings.HasPrefix(strings.ToUpper(parts[0]), "DOMAIN") && !strings.EqualFold(parts[0], "RULE-SET") && !strings.EqualFold(parts[0], "URL-REGEX") {
+				m.warn("unsupported extended-matching selector")
+				return
+			}
 		default:
 			// A bare URL regex may contain unescaped commas.
 			if strings.EqualFold(parts[0], "URL-REGEX") {
@@ -179,6 +191,10 @@ func (m *moduleImporter) routeRule(line, template string) {
 	}
 	kind, value, target := strings.ToUpper(parts[0]), unquoteModule(parts[1]), strings.ToUpper(parts[2])
 	http := kind == "URL-REGEX" || kind == "AND" && strings.Contains(strings.ToUpper(value), "URL-REGEX,")
+	if (m.input.AllowPolicy || http) && !m.out.Routes.extended && extendedRouteFlag.MatchString(line) {
+		m.out.Routes.extended = true
+		m.warn("extended-matching uses the current host only")
+	}
 	if opts.noTrack && !m.out.Routes.noTrack && (m.input.AllowPolicy || http) {
 		m.out.Routes.noTrack = true
 		m.warn("no-track does not change local connection logging")
@@ -189,6 +205,11 @@ func (m *moduleImporter) routeRule(line, template string) {
 	}
 	switch target {
 	case "DIRECT", "REJECT", "REJECT-DROP", "PROXY":
+	case "REJECT-NO-DROP":
+		target = "REJECT"
+		if m.input.AllowPolicy {
+			m.warn("routing policy REJECT-NO-DROP mapped to REJECT")
+		}
 	default:
 		// Only an explicit choice in the parameters page may supply a
 		// custom exit. A module's own default is not user authorization.
