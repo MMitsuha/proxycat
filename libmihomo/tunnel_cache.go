@@ -1,11 +1,13 @@
 package libmihomo
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -13,6 +15,11 @@ import (
 	"github.com/metacubex/bbolt"
 	"github.com/metacubex/mihomo/component/profile/cachefile"
 	"github.com/metacubex/mihomo/log"
+)
+
+const (
+	cacheClearTokenName = ".cache-clear-token"
+	cacheIdleCloseDelay = 250 * time.Millisecond
 )
 
 // startMu protects the current session. A FIFO excludes other tunnel
@@ -28,16 +35,30 @@ func init() {
 }
 
 func prepareTunnelCache(home string) error {
-	path := filepath.Join(home, "cache.db")
+	dir := strings.TrimSpace(cacheDir.Load())
+	ownerDir := filepath.Dir(home)
+	privateDir := dir != "" && filepath.Clean(dir) != filepath.Clean(home)
+	if !privateDir {
+		dir = home
+	} else {
+		ownerDir = dir
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			return fmt.Errorf("create tunnel cache dir: %w", err)
+		}
+	}
+	path := filepath.Join(dir, "cache.db")
 	if activeCache != nil {
 		if activeCache.path != path {
 			return errors.New("unexpected cache path")
 		}
 		return nil
 	}
-	owner, err := claimCache(filepath.Dir(home))
+	owner, err := claimCache(ownerDir)
 	if err != nil {
 		return fmt.Errorf("claim tunnel cache: %w", err)
+	}
+	if privateDir {
+		syncPrivateCache(home, dir, path)
 	}
 	cache := &tunnelCache{path: path, owner: owner}
 	cache.gate.Lock()
@@ -57,6 +78,58 @@ func prepareTunnelCache(home string) error {
 	activeCache = cache
 	cachefile.SetCache(&cachefile.CacheFile{DB: cache})
 	return nil
+}
+
+// syncPrivateCache honors host-initiated Clear Cache tokens written in the
+// App Group working directory and performs a one-time migration of any
+// legacy <home>/cache.db into the extension's private container.
+func syncPrivateCache(home, dir, privateDB string) {
+	legacyDB := filepath.Join(home, "cache.db")
+	hostToken, hostErr := os.ReadFile(filepath.Join(home, cacheClearTokenName))
+	appliedTokenPath := filepath.Join(dir, cacheClearTokenName)
+	if hostErr == nil {
+		if trimmed := bytes.TrimSpace(hostToken); len(trimmed) > 0 {
+			appliedToken, _ := os.ReadFile(appliedTokenPath)
+			if !bytes.Equal(trimmed, bytes.TrimSpace(appliedToken)) {
+				_ = os.Remove(privateDB)
+				_ = os.Remove(legacyDB)
+				_ = writeBytesAtomic(appliedTokenPath, trimmed, 0600)
+				return
+			}
+		}
+	}
+	if _, err := os.Stat(privateDB); errors.Is(err, os.ErrNotExist) {
+		if data, err := os.ReadFile(legacyDB); err == nil && len(data) > 0 {
+			if err := writeBytesAtomic(privateDB, data, 0600); err == nil {
+				_ = os.Remove(legacyDB)
+			}
+		}
+	} else if err == nil {
+		// Private DB already exists; clean up any stale App Group copy.
+		_ = os.Remove(legacyDB)
+	}
+}
+
+func writeBytesAtomic(path string, data []byte, perm os.FileMode) error {
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, ".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+	if err := tmp.Chmod(perm); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmpPath, path)
 }
 
 func releaseTunnelCache() {
@@ -108,7 +181,7 @@ func (c *tunnelCache) open() error {
 	}
 	c.db = db
 	if !c.sleeping {
-		c.timer = time.AfterFunc(time.Second, func() {
+		c.timer = time.AfterFunc(cacheIdleCloseDelay, func() {
 			c.gate.Lock()
 			defer c.gate.Unlock()
 			if c.db == db {

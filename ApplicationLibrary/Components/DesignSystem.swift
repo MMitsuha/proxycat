@@ -456,3 +456,10 @@ extension View {
         }
     }
 }
+
+extension Sequence where Element: Hashable {
+    func uniquedValues() -> [Element] {
+        var seen = Set<Element>()
+        return filter { seen.insert($0).inserted }
+    }
+}

@@ -135,7 +135,7 @@ struct DNSToolboxView: View {
         if let time = result.systemTime {
             Section {
                 if let addresses = result.system {
-                    ForEach(addresses, id: \.self) { address in
+                    ForEach(Array(addresses.enumerated()), id: \.offset) { _, address in
                         HStack {
                             Text(verbatim: address).monospaced().textSelection(.enabled)
                             if client.isConnected {

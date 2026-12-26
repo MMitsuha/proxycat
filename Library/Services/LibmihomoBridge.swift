@@ -68,6 +68,10 @@ public enum LibmihomoBridge {
         LibmihomoSetHomeDir(path)
     }
 
+    public static func setCacheDir(_ path: String) {
+        LibmihomoSetCacheDir(path)
+    }
+
     /// Ensure mihomo's local MITM root CA exists and return the PEM
     /// certificate file URL. The user still has to install and trust it
     /// through iOS Settings; this only prepares the file for that flow.

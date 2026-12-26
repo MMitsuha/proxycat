@@ -98,10 +98,8 @@ private struct RulePolicyEditor: View {
                     .textSelection(.enabled)
             }
             Picker("Policy", selection: $target) {
-                if !draft.choices.contains(draft.policy) {
-                    Text(verbatim: draft.policy).tag(draft.policy)
-                }
-                ForEach(draft.choices, id: \.self) { name in
+                let choices = (draft.choices.contains(draft.policy) ? draft.choices : [draft.policy] + draft.choices).uniquedValues()
+                ForEach(choices, id: \.self) { name in
                     Text(verbatim: name).tag(name)
                 }
             }

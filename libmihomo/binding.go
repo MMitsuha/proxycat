@@ -67,6 +67,7 @@ var (
 	tunnelSockets   *outboundSockets
 
 	homeDir              atomicString
+	cacheDir             atomicString
 	socketPath           atomicString
 	controllerSocketPath atomicString
 	profilesDir          atomicString
@@ -100,13 +101,21 @@ func SetControllerSocketPath(path string) {
 	controllerSocketPath.Store(path)
 }
 
-// SetHomeDir tells mihomo where to keep cache.db, downloaded providers, the
-// external UI, etc. On iOS the only writable path for the Network Extension
+// SetHomeDir tells mihomo where to keep downloaded providers, the
+// external UI, etc. On iOS the only writable path shared with the host app
 // is the App Group container; pass that here BEFORE Start. Calling after a
 // successful Start has no effect on already-loaded files.
 func SetHomeDir(path string) {
 	homeDir.Store(path)
 	C.SetHomeDir(path)
+}
+
+// SetCacheDir chooses a process-private directory for iOS bbolt cache.db
+// and its ownership markers so the tunnel never acquires file locks inside
+// the shared App Group container (eliminating RunningBoard 0xdead10cc).
+// Pass "" to fall back to HomeDir. Call before Start.
+func SetCacheDir(path string) {
+	cacheDir.Store(path)
 }
 
 // EnsureMitmCertificate creates the local MITM root CA and private key

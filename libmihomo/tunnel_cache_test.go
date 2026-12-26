@@ -227,3 +227,85 @@ func TestTunnelCacheSleepAndFailedStart(t *testing.T) {
 	}
 	checkUnlocked(path)
 }
+
+func TestTunnelCachePrivateDirMigrationAndClearToken(t *testing.T) {
+	root := t.TempDir()
+	appGroup := filepath.Join(root, "AppGroup")
+	home := filepath.Join(appGroup, "Working")
+	privateDir := filepath.Join(root, "PrivateCache")
+	if err := os.MkdirAll(home, 0700); err != nil {
+		t.Fatal(err)
+	}
+
+	// Seed a legacy App Group cache.db before enabling privateDir.
+	SetHomeDir(home)
+	SetCacheDir("")
+	defer SetCacheDir("")
+	defer releaseTunnelCache()
+	if err := prepareTunnelCache(home); err != nil {
+		t.Fatal(err)
+	}
+	cachefile.Cache().SetStorage("migrated", []byte("yes"))
+	releaseTunnelCache()
+	_ = os.Remove(filepath.Join(appGroup, ".cache-gate"))
+	_ = os.Remove(filepath.Join(appGroup, ".cache-owner.fifo"))
+
+	// Switch to process-private cache directory: legacy cache.db migrates
+	// once and App Group stays completely free of bbolt / lock files.
+	SetCacheDir(privateDir)
+	if err := prepareTunnelCache(home); err != nil {
+		t.Fatalf("prepare private cache: %v", err)
+	}
+	if got := string(cachefile.Cache().GetStorage("migrated")); got != "yes" {
+		t.Fatalf("migrated value = %q, want yes", got)
+	}
+	cachefile.Cache().SetStorage("fresh", []byte("ok"))
+
+	for _, forbidden := range []string{
+		filepath.Join(home, "cache.db"),
+		filepath.Join(appGroup, ".cache-gate"),
+		filepath.Join(appGroup, ".cache-owner.fifo"),
+	} {
+		if _, err := os.Stat(forbidden); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("expected %s absent from App Group, stat err = %v", forbidden, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(privateDir, "cache.db")); err != nil {
+		t.Fatalf("private cache.db missing: %v", err)
+	}
+	releaseTunnelCache()
+
+	// Host Clear Cache writes .cache-clear-token in App Group Working/.
+	tokenPath := filepath.Join(home, cacheClearTokenName)
+	if err := os.WriteFile(tokenPath, []byte("token-1"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := prepareTunnelCache(home); err != nil {
+		t.Fatalf("prepare after clear token-1: %v", err)
+	}
+	if got := cachefile.Cache().GetStorage("fresh"); got != nil {
+		t.Fatalf("stale key survived clear token-1: %q", got)
+	}
+	cachefile.Cache().SetStorage("after-clear", []byte("kept"))
+	releaseTunnelCache()
+
+	// Reopening with the same token keeps post-clear state.
+	if err := prepareTunnelCache(home); err != nil {
+		t.Fatalf("reopen same token: %v", err)
+	}
+	if got := string(cachefile.Cache().GetStorage("after-clear")); got != "kept" {
+		t.Fatalf("post-clear value lost on same token: %q", got)
+	}
+	releaseTunnelCache()
+
+	// A new token clears the private cache again.
+	if err := os.WriteFile(tokenPath, []byte("token-2"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := prepareTunnelCache(home); err != nil {
+		t.Fatalf("prepare after clear token-2: %v", err)
+	}
+	if got := cachefile.Cache().GetStorage("after-clear"); got != nil {
+		t.Fatalf("value survived clear token-2: %q", got)
+	}
+}

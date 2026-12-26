@@ -1,6 +1,7 @@
 import CryptoKit
 import Darwin
 import Foundation
+import os
 
 extension Error {
     var isFileNotFound: Bool {
@@ -33,19 +34,101 @@ extension FileManager {
     }
 }
 
+#if os(iOS)
+private final class FileCoordinationBox<T: Sendable>: @unchecked Sendable {
+    let coordinator = NSFileCoordinator()
+    private let state = OSAllocatedUnfairLock(initialState: State())
+
+    private struct State {
+        var started = false
+        var finished = false
+        var result: Result<T, Error> = .failure(CancellationError())
+    }
+
+    func tryBegin() -> Bool {
+        state.withLock { s in
+            guard !s.started else { return false }
+            s.started = true
+            return true
+        }
+    }
+
+    func finish(_ result: Result<T, Error>) {
+        state.withLock { s in
+            s.result = result
+            s.finished = true
+        }
+    }
+
+    func expire() -> Bool {
+        let action: Int = state.withLock { s in
+            if !s.started {
+                s.started = true
+                s.finished = true
+                s.result = .failure(CancellationError())
+                return 1
+            }
+            return s.finished ? 0 : 2
+        }
+        if action == 2 {
+            coordinator.cancel()
+        }
+        return action == 1
+    }
+
+    func takeResult() -> Result<T, Error> {
+        state.withLock(\.result)
+    }
+}
+#endif
+
 extension NSFileCoordinator {
-    static func coordinateRead<T>(at url: URL, _ body: (URL) throws -> T) throws -> T {
+    static func coordinateRead<T: Sendable>(at url: URL, _ body: @escaping @Sendable (URL) throws -> T) throws -> T {
         try coordinate(writing: false, at: url, body)
     }
 
-    static func coordinateWrite<T>(at url: URL, _ body: (URL) throws -> T) throws -> T {
+    static func coordinateWrite<T: Sendable>(at url: URL, _ body: @escaping @Sendable (URL) throws -> T) throws -> T {
         try coordinate(writing: true, at: url, body)
     }
 
-    private static func coordinate<T>(writing: Bool, at url: URL, _ body: (URL) throws -> T) throws -> T {
+    /// On iOS, guards every file coordination with an expiring background
+    /// assertion and cancels the coordinator immediately if the OS signals
+    /// suspension, preventing `0xdead10cc` kills on shared App Group or
+    /// iCloud files.
+    private static func coordinate<T: Sendable>(
+        writing: Bool,
+        at url: URL,
+        _ body: @escaping @Sendable (URL) throws -> T
+    ) throws -> T {
+        #if os(iOS)
+        let box = FileCoordinationBox<T>()
+        let done = DispatchSemaphore(value: 0)
+        ProcessInfo.processInfo.performExpiringActivity(withReason: "ProxyCat File Coordination") { expired in
+            if expired {
+                if box.expire() {
+                    done.signal()
+                }
+                return
+            }
+            guard box.tryBegin() else { return }
+            box.finish(Result { try perform(coordinator: box.coordinator, writing: writing, at: url, body) })
+            done.signal()
+        }
+        done.wait()
+        return try box.takeResult().get()
+        #else
+        return try perform(coordinator: NSFileCoordinator(), writing: writing, at: url, body)
+        #endif
+    }
+
+    private static func perform<T>(
+        coordinator: NSFileCoordinator,
+        writing: Bool,
+        at url: URL,
+        _ body: (URL) throws -> T
+    ) throws -> T {
         var coordinationError: NSError?
         var result = Result<T, Error>.failure(CocoaError(writing ? .fileWriteUnknown : .fileReadUnknown))
-        let coordinator = NSFileCoordinator()
         if writing {
             coordinator.coordinate(writingItemAt: url, options: [], error: &coordinationError) { location in
                 result = Result { try body(location) }

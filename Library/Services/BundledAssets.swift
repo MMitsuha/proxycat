@@ -139,7 +139,8 @@ public enum BundledAssets {
             let dest = asset.destinationURL(in: workingDirectory)
             if isAssetUpToDate(asset, at: dest) { continue }
             do {
-                let didInstall = try withInstallLock(in: workingDirectory, fm: fm) {
+                let didInstall = try withInstallCoordination(in: workingDirectory, fm: fm) {
+                    if isAssetUpToDate(asset, at: dest) { return false }
                     try fm.createDirectory(
                         at: dest.deletingLastPathComponent(),
                         withIntermediateDirectories: true
@@ -163,29 +164,47 @@ public enum BundledAssets {
         return installed
     }
 
-    private static let installLockFileName = ".bundled-assets.lock"
+    static let installFifoName = ".bundled-assets.fifo"
+    private static let legacyInstallLockFileName = ".bundled-assets.lock"
+    private static let processLock = NSLock()
 
-    /// Serializes missing/out-of-date asset installs across the host app
-    /// and Network Extension so both do not concurrently copy tens of
-    /// megabytes of geo databases on first launch. Falls back cleanly if
-    /// locking is unavailable; atomic rename keeps concurrent installs safe.
-    private static func withInstallLock<T>(
+    /// Serializes concurrent installs within the same process via an
+    /// in-memory lock and coordinates best-effort across the host app and
+    /// Network Extension using a lock-free named FIFO. Avoids `flock`/
+    /// `O_EXLOCK` on the shared App Group container so iOS RunningBoard
+    /// can never terminate a suspended process with `0xdead10cc`; atomic
+    /// `rename(2)` / `renamex_np(2)` keep concurrent installs safe even if
+    /// both processes race past the FIFO probe.
+    private static func withInstallCoordination<T>(
         in directory: URL,
         fm: FileManager,
         body: () throws -> T
     ) rethrows -> T {
-        try? fm.createDirectory(at: directory, withIntermediateDirectories: true)
-        let lockPath = directory.appendingPathComponent(installLockFileName).path
-        var fd: Int32 = -1
-        while true {
-            fd = Darwin.open(lockPath, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_EXLOCK, 0o600)
-            if fd >= 0 || errno != EINTR { break }
-        }
-        guard fd >= 0 else {
+        try processLock.withLock {
+            try? fm.createDirectory(at: directory, withIntermediateDirectories: true)
+            try? fm.removeItem(at: directory.appendingPathComponent(legacyInstallLockFileName))
+            let fifoPath = directory.appendingPathComponent(installFifoName).path
+            _ = mkfifo(fifoPath, S_IRUSR | S_IWUSR)
+
+            // If another process currently holds the FIFO read end, wait
+            // briefly so we do not duplicate tens of megabytes of copies.
+            let deadline = Date().addingTimeInterval(3)
+            while Date() < deadline {
+                let probe = Darwin.open(fifoPath, O_WRONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
+                if probe >= 0 {
+                    Darwin.close(probe)
+                    Thread.sleep(forTimeInterval: 0.05)
+                    continue
+                }
+                break
+            }
+
+            let reader = Darwin.open(fifoPath, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
+            defer {
+                if reader >= 0 { Darwin.close(reader) }
+            }
             return try body()
         }
-        defer { Darwin.close(fd) }
-        return try body()
     }
 
     private static func isAssetUpToDate(_ asset: BundledAsset, at dest: URL) -> Bool {
@@ -303,7 +322,13 @@ public enum BundledAssets {
         if legacy {
             let backup = dest.deletingLastPathComponent().appendingPathComponent(legacyUIBackup)
             guard !fm.fileExists(atPath: backup.path) else { return false }
-            try fm.copyItem(at: dest, to: backup)
+            let backupTemp = temporaryInstallURL(for: backup)
+            defer { try? fm.removeItem(at: backupTemp) }
+            try fm.copyItem(at: dest, to: backupTemp)
+            if renamex_np(backupTemp.path, backup.path, UInt32(RENAME_EXCL)) != 0 {
+                if errno == EEXIST { return false }
+                throw POSIXError.currentErrno
+            }
         }
         guard renamex_np(temp.path, dest.path, UInt32(exists ? RENAME_SWAP : RENAME_EXCL)) == 0 else {
             if errno == EEXIST { return false }

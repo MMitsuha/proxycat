@@ -50,6 +50,18 @@ public enum FilePath {
         ensureSubdirectory("Working")
     }
 
+    /// Process-private cache directory for the Network Extension's bbolt
+    /// database (`cache.db`). Keeping bbolt outside the shared App Group
+    /// container prevents iOS RunningBoard from ever terminating the
+    /// extension with `0xdead10cc` for holding a shared-container file lock.
+    public static var tunnelPrivateCacheDirectory: URL {
+        let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        let url = root.appendingPathComponent("ProxyCatCache", isDirectory: true)
+        try? FileManager.default.createPrivateDirectory(at: url)
+        return url
+    }
+
     public static var mitmCertificateFile: URL {
         workingDirectory.appendingPathComponent("mitm_ca.crt")
     }

@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Testing
 @testable import Library
@@ -258,6 +259,39 @@ import Testing
         let totalInstalled = results.flatMap { $0 }
         #expect(totalInstalled == ["geoip.dat"])
         #expect(try Data(contentsOf: working.appendingPathComponent("geoip.dat")) == payload)
+        #expect(!fm.fileExists(atPath: working.appendingPathComponent(".bundled-assets.lock").path))
+
+        var info = stat()
+        let fifoPath = working.appendingPathComponent(BundledAssets.installFifoName).path
+        #expect(lstat(fifoPath, &info) == 0)
+        #expect(info.st_mode & S_IFMT == S_IFIFO)
+    }
+
+    @Test func clearCacheRotatesClearTokenAndExcludesInternalMarkersFromSize() throws {
+        let fm = FileManager.default
+        let working = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: working) }
+        try fm.createDirectory(at: working, withIntermediateDirectories: true)
+
+        let staleLock = working.appendingPathComponent(".bundled-assets.lock")
+        let cacheFile = working.appendingPathComponent("cache.db")
+        try Data("lock".utf8).write(to: staleLock)
+        try Data(repeating: 0x22, count: 4096).write(to: cacheFile)
+        #expect(StorageMaintenance.cacheSize(in: working) > 0)
+
+        try StorageMaintenance.clearCache(in: working)
+        #expect(!fm.fileExists(atPath: cacheFile.path))
+        #expect(!fm.fileExists(atPath: staleLock.path))
+
+        let tokenURL = working.appendingPathComponent(StorageMaintenance.cacheClearTokenName)
+        let firstToken = try String(contentsOf: tokenURL, encoding: .utf8)
+        #expect(!firstToken.isEmpty)
+        #expect(StorageMaintenance.cacheSize(in: working) == 0)
+
+        try StorageMaintenance.clearCache(in: working)
+        let secondToken = try String(contentsOf: tokenURL, encoding: .utf8)
+        #expect(!secondToken.isEmpty)
+        #expect(secondToken != firstToken)
     }
 }
 

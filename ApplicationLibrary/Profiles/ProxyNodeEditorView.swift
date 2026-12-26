@@ -42,7 +42,7 @@ struct ProxyNodeEditorView: View {
                 if original == nil && !groups.isEmpty {
                     Picker("Add to Group", selection: $group) {
                         Text("None").tag("")
-                        ForEach(groups, id: \.self) { Text(verbatim: $0).tag($0) }
+                        ForEach(groups.uniquedValues(), id: \.self) { Text(verbatim: $0).tag($0) }
                     }
                     .proxyNodeRowInsets()
                 }
@@ -226,7 +226,7 @@ struct ProxyNodeEditorView: View {
             }
         case .string where !option.choices.isEmpty:
             let value = fields[option.key] ?? option.choices[0]
-            let values = option.choices.contains(value) ? option.choices : [value] + option.choices
+            let values = (option.choices.contains(value) ? option.choices : [value] + option.choices).uniquedValues()
             optionControlRow(for: option.key) {
                 Picker(selection: Binding(get: { value }, set: { fields[option.key] = $0 })) {
                     ForEach(values, id: \.self) { Text(verbatim: $0).tag($0) }

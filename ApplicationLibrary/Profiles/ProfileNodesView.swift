@@ -16,7 +16,7 @@ struct ProfileNodesView: View {
             if let catalog {
                 List {
                     Section {
-                        ForEach(catalog.nodes, id: \.["name"]) { node in
+                        ForEach(Array(catalog.nodes.enumerated()), id: \.offset) { _, node in
                             Button {
                                 draft = NodeSelection(fields: node)
                             } label: {

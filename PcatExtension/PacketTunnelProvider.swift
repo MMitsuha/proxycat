@@ -228,11 +228,16 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     /// Sets every path the Go core needs before Start. Idempotent — safe
     /// to call again on a future startTunnel after a reconnect.
     private func configureLibmihomoPaths() {
-        // Tell mihomo to keep its mutable state (cache.db, downloaded
-        // providers, external-ui) inside the App Group container. The
-        // default ~/.config/mihomo path is unwritable in the iOS
-        // Network Extension sandbox.
+        // Tell mihomo to keep its mutable state (downloaded providers,
+        // external-ui) inside the App Group container. The default
+        // ~/.config/mihomo path is unwritable in the iOS Network Extension
+        // sandbox. Keep bbolt cache.db inside this extension's own private
+        // Application Support container on iOS so no file lock is ever held
+        // inside the shared App Group container (eliminating 0xdead10cc).
         LibmihomoBridge.setHomeDir(FilePath.workingDirectory.path)
+        #if os(iOS)
+        LibmihomoBridge.setCacheDir(FilePath.tunnelPrivateCacheDirectory.path)
+        #endif
 
         // Tell mihomo where to expose the gRPC command server. Same
         // path the host app's CommandClient dials. mihomo's REST API

@@ -190,7 +190,7 @@ struct ModuleEditorView: View {
     private var diagnostics: some View {
         if !draft.scriptURLs.isEmpty {
             Section("Scripts") {
-                ForEach(draft.scriptURLs, id: \.self) { url in
+                ForEach(Array(draft.scriptURLs.enumerated()), id: \.offset) { _, url in
                     if let script = draft.scripts[url] {
                         NavigationLink {
                             ScrollView {
@@ -212,7 +212,7 @@ struct ModuleEditorView: View {
         }
         if !draft.fileURLs.isEmpty {
             Section("Files") {
-                ForEach(draft.fileURLs, id: \.self) { url in
+                ForEach(Array(draft.fileURLs.enumerated()), id: \.offset) { _, url in
                     HStack {
                         Text(verbatim: url).font(.caption).textSelection(.enabled)
                         Spacer()
@@ -373,7 +373,7 @@ struct ModuleParameterField: View {
                 ))
             case "choice" where !parameter.choices.isEmpty:
                 Picker(title, selection: stringBinding) {
-                    ForEach(parameter.choices, id: \.self) { option in
+                    ForEach(parameter.choices.uniquedValues(), id: \.self) { option in
                         Text(verbatim: option).tag(option)
                     }
                 }

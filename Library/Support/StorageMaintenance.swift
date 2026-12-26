@@ -12,11 +12,15 @@ public enum StorageMaintenance {
     /// bundled assets (see BundledAssets) are also excluded since they
     /// don't represent reclaimable space.
     public static func cacheSize() -> Int64 {
+        cacheSize(in: FilePath.workingDirectory)
+    }
+
+    static func cacheSize(in workingDirectory: URL) -> Int64 {
         let protected = protectedWorkingDirectoryNames
-        let workingPath = FilePath.workingDirectory.standardizedFileURL.path
+        let workingPath = workingDirectory.standardizedFileURL.path
         let keys: Set<URLResourceKey> = [.isRegularFileKey, .totalFileAllocatedSizeKey, .fileAllocatedSizeKey]
         guard let enumerator = FileManager.default.enumerator(
-            at: FilePath.workingDirectory,
+            at: workingDirectory,
             includingPropertiesForKeys: Array(keys),
             options: [],
             errorHandler: nil
@@ -128,24 +132,30 @@ public enum StorageMaintenance {
         SavedLogFileInfo.Kind.matching(filename: url.lastPathComponent) != nil
     }
 
+    static let cacheClearTokenName = ".cache-clear-token"
+
     /// Removes everything inside `workingDirectory` so mihomo will
     /// re-fetch its caches on the next start. Profiles are untouched,
     /// and any compile-time bundled assets (see BundledAssets) are
     /// preserved so the user doesn't lose embedded geo databases /
     /// external UI to a Clear Cache tap.
     ///
-    /// Safe to call while the tunnel is running, with one caveat: bbolt
-    /// keeps writing to the cache.db inode it has already opened (Unix
-    /// unlink-while-open semantics), so until the extension restarts the
-    /// reclaimed disk space won't actually free.
+    /// Also writes a fresh `.cache-clear-token` so the iOS Network
+    /// Extension drops its process-private `cache.db` on next start.
     public static func clearCache() throws {
+        try clearCache(in: FilePath.workingDirectory)
+    }
+
+    static func clearCache(in workingDirectory: URL) throws {
         let fm = FileManager.default
         let protected = protectedWorkingDirectoryNames
-        let entries = try fm.contentsOfDirectory(at: FilePath.workingDirectory, includingPropertiesForKeys: nil)
+        let entries = try fm.contentsOfDirectory(at: workingDirectory, includingPropertiesForKeys: nil)
         for entry in entries {
             if protected.contains(entry.lastPathComponent) { continue }
             try fm.removeItem(at: entry)
         }
+        let tokenURL = workingDirectory.appendingPathComponent(cacheClearTokenName)
+        try Data(UUID().uuidString.utf8).write(to: tokenURL, options: .atomic)
     }
 
     private static var protectedWorkingDirectoryNames: Set<String> {
@@ -154,6 +164,8 @@ public enum StorageMaintenance {
                 FilePath.mitmCertificateFile.lastPathComponent,
                 FilePath.mitmPrivateKeyFile.lastPathComponent,
                 BundledAssets.legacyUIBackup,
+                BundledAssets.installFifoName,
+                cacheClearTokenName,
             ])
     }
 

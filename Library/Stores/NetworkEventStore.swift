@@ -78,7 +78,7 @@ public final class NetworkEventStore: Sendable {
     private func write(adding event: NetworkEvent?) throws {
         // Exclude the directory so atomic replacements stay out of backups.
         try FileManager.default.createPrivateDirectory(at: url.deletingLastPathComponent())
-        try NSFileCoordinator.coordinateWrite(at: url) { location in
+        try NSFileCoordinator.coordinateWrite(at: url) { [self] location in
             var events: [NetworkEvent] = []
             if let event {
                 events = try read(from: location)

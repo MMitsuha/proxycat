@@ -21,8 +21,14 @@ public struct RuleTestView: View {
     public var body: some View {
         ScrollViewReader { scroll in
             form
-                .onChange(of: result != nil) { _, visible in
-                    if visible { scroll.scrollTo("ruleTest.result", anchor: .center) }
+                // Wait a layout tick after the conditional Result section is
+                // inserted into Form's backing UICollectionView so scrollTo
+                // never targets an uncommitted index path.
+                .task(id: result != nil) {
+                    guard result != nil else { return }
+                    await Task.yield()
+                    guard !Task.isCancelled, result != nil else { return }
+                    scroll.scrollTo("ruleTest.result", anchor: .center)
                 }
         }
     }
@@ -306,7 +312,7 @@ private struct RuleTestDetails: View {
                 Text("DNS returned no usable address. Showing the offline result.").foregroundStyle(.orange)
             } else if !result.answers.isEmpty {
                 DisclosureGroup("Policies by DNS answer") {
-                    ForEach(result.answers, id: \.address) { answer in
+                    ForEach(Array(result.answers.enumerated()), id: \.offset) { _, answer in
                         LabeledContent(answer.address) {
                             HStack(spacing: 6) {
                                 Text(verbatim: answer.policy)
@@ -351,7 +357,7 @@ private struct RuleTestDetails: View {
                 Text("The VPN may skip this policy or match again. Check the selected node and UDP support.")
                     .foregroundStyle(.orange)
             }
-            ForEach(result.issues, id: \.reason) { issue in
+            ForEach(Array(result.issues.enumerated()), id: \.offset) { _, issue in
                 VStack(alignment: .leading, spacing: 6) {
                     Label(ruleStepReason(issue.reason), systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.orange)
