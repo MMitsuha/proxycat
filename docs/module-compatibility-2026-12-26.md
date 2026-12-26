@@ -60,6 +60,7 @@
 
 ```sh
 (cd libmihomo && go test -count=1 -run '^TestRealWorld|^TestE2E(ExternalModuleProxyReload|CommandIPCStashPanelReload)$' .)
+(cd libmihomo && go test -race -count=3 -run '^(TestMixedPortAccessPolicyReload|TestE2EExternalModuleProxyReload)$' .)
 (cd libmihomo && go test -race -count=1 ./...)
 (cd libmihomo && go test -race -count=1 -tags='with_gvisor with_low_memory' ./...)
 python3 build.py test macos --only ModuleMitmWorkflowE2ETests
@@ -68,7 +69,7 @@ python3 build.py test sim --destination 'platform=iOS Simulator,name=iPhone 17,O
   --only ModulesUITests/testStashTilesUseSavedParametersAfterRelaunchE2E
 ```
 
-HTTPS 测试在 `127.0.0.1` 上使用独立的具名 `mixed` 监听器。另做对照时，mihomo `bd34c235` 的全局 `mixed-port` 在热重载后接受新连接会触发 Go 竞态检测，涉及入站地址过滤与认证前缀列表。上述测试未覆盖该全局监听器的并发行为。
+在 mihomo `bd34c235` 上，Go 竞态检测曾发现全局 `mixed-port` 接受新连接时与热重载并发读写入站地址列表。修复后，HTTPS 测试直接使用 `127.0.0.1` 上的全局 `mixed-port`，重载前后保持端口不变。另有[入站策略测试](../libmihomo/tunnel_lifecycle_test.go)验证拒绝规则优先于免认证规则、局部更新保留未指定的列表，以及完整重载清除已移除的免认证规则。
 
 ## 样本记录
 

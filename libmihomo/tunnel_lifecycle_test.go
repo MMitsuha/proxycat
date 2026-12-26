@@ -3,9 +3,13 @@ package libmihomo
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"math"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -53,6 +57,84 @@ func writeTunnelTestFile(t *testing.T, path, contents string) {
 	if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestMixedPortAccessPolicyReload(t *testing.T) {
+	profile := tunnelTestSession(t)
+	if profile == "" {
+		return
+	}
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer origin.Close()
+	port := reserveLoopbackPort(t)
+	addr := fmt.Sprintf("127.0.0.1:%d", port)
+	writeTunnelTestFile(t, profile, fmt.Sprintf(`mixed-port: %d
+allow-lan: false
+lan-allowed-ips: [127.0.0.1/32]
+authentication: ['reader:fixture']
+rules: ['IP-CIDR,127.0.0.1/32,DIRECT,no-resolve', 'MATCH,REJECT']
+`, port))
+	dir := testSocketDir(t)
+	SetControllerSocketPath(filepath.Join(dir, "controller.sock"))
+	if err := Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(Stop)
+	client := connectTestCommandClient(t, dir)
+	patch := func(body string) {
+		t.Helper()
+		res, err := client.ControllerRequest("PATCH", "/configs", "application/json", []byte(body), 3000)
+		if err != nil || res.Status != http.StatusNoContent {
+			t.Fatalf("patch %s: %v, %v", body, res, err)
+		}
+	}
+	proxy := &http.Client{
+		Transport: &http.Transport{
+			Proxy:             http.ProxyURL(&url.URL{Scheme: "http", Host: addr}),
+			DisableKeepAlives: true,
+		},
+		Timeout: 3 * time.Second,
+	}
+	check := func(want int) {
+		t.Helper()
+		resp, err := proxy.Get(origin.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Fatalf("mixed-port response = %d, want %d", resp.StatusCode, want)
+		}
+	}
+	check(http.StatusProxyAuthRequired)
+	patch(`{"skip-auth-prefixes":["127.0.0.1/32"]}`)
+	check(http.StatusNoContent)
+
+	// An address ban takes priority even for an exempt address. The
+	// listener must close this connection before reading any request.
+	patch(`{"lan-disallowed-ips":["127.0.0.1/32"]}`)
+	conn, err := net.DialTimeout("tcp", addr, 3*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := conn.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Read(make([]byte, 1)); err != io.EOF {
+		t.Fatalf("expected immediate close for a denied address, got %v", err)
+	}
+
+	// Clearing only the deny list retains the exemption. A full reload
+	// replaces all three lists, including the omitted exemption list.
+	patch(`{"lan-disallowed-ips":[]}`)
+	check(http.StatusNoContent)
+	if err := Reload(); err != nil {
+		t.Fatal(err)
+	}
+	check(http.StatusProxyAuthRequired)
 }
 
 type drainingCommandListener struct {

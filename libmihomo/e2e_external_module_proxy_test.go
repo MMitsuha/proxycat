@@ -53,14 +53,11 @@ func TestE2EExternalModuleProxyReload(t *testing.T) {
 	host := fmt.Sprintf("books.e2e.test:%d", server.Listener.Addr().(*net.TCPAddr).Port)
 	origin := "https://" + host
 	port := reserveLoopbackPort(t)
-	// Keep authentication and address filters local to this named listener
-	// while Reload replaces the core's global listener settings.
-	writeTunnelTestFile(t, profile, fmt.Sprintf(`listeners:
-  - name: books-e2e
-    type: mixed
-    listen: 127.0.0.1
-    port: %d
-    users: []
+	// Keep the default listener on the same port across reloads. Each
+	// connection must pick up the published inbound address policy.
+	writeTunnelTestFile(t, profile, fmt.Sprintf(`mixed-port: %d
+bind-address: 127.0.0.1
+allow-lan: false
 use-hosts: true
 hosts:
   books.e2e.test: 127.0.0.1
