@@ -3,7 +3,6 @@ package libmihomo
 import (
 	"encoding/json"
 	"errors"
-	"io"
 	"strings"
 	"unicode"
 
@@ -14,9 +13,8 @@ import (
 var errRuleLocation = errors.New("rule changed or cannot be edited safely")
 
 func ruleSequences(profile string) (*yaml.Node, map[string]*yaml.Node, error) {
-	reader := yaml.NewDecoder(strings.NewReader(profile))
-	var doc, extra yaml.Node
-	if reader.Decode(&doc) != nil || reader.Decode(&extra) != io.EOF || doc.Content[0].Kind != yaml.MappingNode {
+	doc, _, err := decodeSingleYAML(profile)
+	if err != nil || doc.Content[0].Kind != yaml.MappingNode {
 		return nil, nil, errRuleLocation
 	}
 	root := doc.Content[0]
@@ -107,9 +105,7 @@ func ReadRuleLocation(profile, scope string, position, line int, text string) ([
 	if start, end, ok := ruleTargetSpan(text); ok {
 		result.Policy = text[start:end]
 	}
-	startMu.Lock()
-	raw, err := decodeMobileProfile([]byte(profile))
-	startMu.Unlock()
+	raw, err := decodeProfileSnapshot(profile)
 	if err != nil {
 		return nil, err
 	}

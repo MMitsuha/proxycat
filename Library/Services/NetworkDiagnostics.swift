@@ -110,11 +110,7 @@ public enum NetworkDiagnostics {
 
     static func website(_ url: URL, configuration: URLSessionConfiguration = .ephemeral) async
         -> (NetworkReport.Result, NetworkReport.Timings?) {
-        configuration.httpCookieStorage = nil
-        configuration.urlCredentialStorage = nil
-        configuration.urlCache = nil
-        configuration.timeoutIntervalForResource = 8
-        configuration.timeoutIntervalForRequest = 6
+        configuration.configureNoStorage(requestTimeout: 6, resourceTimeout: 8)
         let delegate = ProbeDelegate()
         let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
         defer { session.invalidateAndCancel() }
@@ -124,11 +120,7 @@ public enum NetworkDiagnostics {
         let outcome: NetworkReport.Outcome
         do {
             let (_, response) = try await session.data(for: request)
-            if let response = response as? HTTPURLResponse {
-                outcome = .http(response.statusCode)
-            } else {
-                outcome = .failed
-            }
+            outcome = (response as? HTTPURLResponse).map { .http($0.statusCode) } ?? .failed
         } catch {
             outcome = failure(error)
         }
@@ -148,30 +140,36 @@ public enum NetworkDiagnostics {
             .init(.vpn, vpnConnected ? .passed : .skipped),
             .init(.controller, controller != nil ? .passed : vpnConnected ? .failed : .skipped)
         ]
-        progress(.systemDNS)
-        let start = ContinuousClock.now
-        do {
-            _ = try await DNSLookup.system(name)
-            results.append(.init(.systemDNS, .passed, elapsed(since: start)))
-        } catch {
-            results.append(.init(.systemDNS, failure(error), elapsed(since: start)))
-        }
-        try Task.checkCancellation()
-        if let controller {
-            progress(.coreDNS)
+        func recordTimed(
+            _ check: NetworkReport.Check,
+            _ operation: () async throws -> NetworkReport.Outcome
+        ) async throws {
+            progress(check)
             let start = ContinuousClock.now
+            let outcome: NetworkReport.Outcome
             do {
+                outcome = try await operation()
+            } catch {
+                outcome = failure(error)
+            }
+            results.append(.init(check, outcome, elapsed(since: start)))
+            try Task.checkCancellation()
+        }
+
+        try await recordTimed(.systemDNS) {
+            _ = try await DNSLookup.system(name)
+            return .passed
+        }
+        if let controller {
+            try await recordTimed(.coreDNS) {
                 var answer = try await controller.queryDNS(name: name, type: .a)
                 if answer.status == 0, !answer.hasAddress {
                     try Task.checkCancellation()
                     answer = try await controller.queryDNS(name: name, type: .aaaa)
                 }
-                results.append(.init(.coreDNS, answer.hasAddress ? .passed : .noAddress, elapsed(since: start)))
-            } catch {
-                results.append(.init(.coreDNS, failure(error), elapsed(since: start)))
+                return answer.hasAddress ? .passed : .noAddress
             }
         }
-        try Task.checkCancellation()
         progress(.https)
         let (web, timings) = await website(url)
         results.append(web)

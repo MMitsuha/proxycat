@@ -5,6 +5,7 @@ package libmihomo
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -73,21 +74,18 @@ func editorPairs(mapping *yaml.Node, path string) (map[string]editorPair, error)
 
 func parseEditorDocument(source string) (editorDocument, error) {
 	var d editorDocument
-	reader := yaml.NewDecoder(strings.NewReader(source))
-	var doc yaml.Node
-	if err := reader.Decode(&doc); err == io.EOF {
+	doc, extra, err := decodeSingleYAML(source)
+	if errors.Is(err, io.EOF) {
 		return d, nil
-	} else if err != nil {
-		return d, err
 	}
-	var extra yaml.Node
-	if err := reader.Decode(&extra); err == nil {
-		return d, editorError("profile", &extra, "multiple YAML documents")
-	} else if err != io.EOF {
+	if errors.Is(err, errMultipleYAMLDocs) {
+		return d, editorError("profile", extra, "multiple YAML documents")
+	}
+	if err != nil {
 		return d, err
 	}
 	d.root = doc.Content[0]
-	if d.root.Kind == yaml.ScalarNode && d.root.ShortTag() == "!!null" && d.root.Value == "" {
+	if isNullYAML(d.root) && d.root.Value == "" {
 		d.root = nil
 		return d, nil
 	}
@@ -103,7 +101,7 @@ func parseEditorDocument(source string) (editorDocument, error) {
 		return d, nil
 	}
 	v := d.mitm.value
-	if v.Kind == yaml.ScalarNode && v.ShortTag() == "!!null" && v.Value == "" {
+	if isNullYAML(v) && v.Value == "" {
 		return d, nil
 	}
 	if v.Kind != yaml.MappingNode {

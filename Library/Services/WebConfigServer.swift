@@ -254,14 +254,7 @@ public final class WebConfigServer {
                 let token = await self.token
                 response = await self.router.respond(to: request, token: token)
             } catch let error as WebConfigHTTPError {
-                switch error {
-                case .tooLarge:
-                    response = .jsonError("Request body is too large", status: 413)
-                case .badRequest(let message):
-                    response = .jsonError(message, status: 400)
-                case .timedOut:
-                    response = .jsonError("Request timed out", status: 408)
-                }
+                response = error.response
             } catch {
                 response = .jsonError("Connection failed", status: 400)
             }
@@ -285,11 +278,6 @@ public final class WebConfigServer {
         }
         #endif
         var generator = SystemRandomNumberGenerator()
-        var bytes = [UInt8]()
-        bytes.reserveCapacity(32)
-        for _ in 0 ..< 32 {
-            bytes.append(UInt8.random(in: .min ... .max, using: &generator))
-        }
-        return bytes.map { String(format: "%02x", $0) }.joined()
+        return (0 ..< 32).map { _ in UInt8.random(in: .min ... .max, using: &generator) }.hexString
     }
 }

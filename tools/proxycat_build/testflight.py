@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from . import asc, release, versions
-from .config import BuildError
+from .config import BuildError, add_platform
 
 
 def _groups(store: asc.Store) -> list[dict]:
@@ -117,7 +117,7 @@ def register(add, commands):
     source.add_argument("--file", type=Path)
     update.add_argument("--preview", action="store_true", help="print notes locally without uploading")
     stop = group("expire", "End beta testing for a specific build", expire)
+    add_platform(assign, update, stop, default="ios")
     for action in (assign, update, stop):
-        action.add_argument("--platform", choices=tuple(asc.PLATFORMS), default="ios")
         action.add_argument("--version", help="marketing version (default: local version)")
         action.add_argument("--build", required=action is stop, help="build number")

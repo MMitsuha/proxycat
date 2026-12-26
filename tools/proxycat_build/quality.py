@@ -10,15 +10,8 @@ from pathlib import Path
 
 from . import mihomo, release, workflows, xcode
 from .config import (
-    BUILD_DIR,
-    GEO_DIR,
-    LIBMIHOMO_DIR,
-    MIHOMO_DIR,
-    ROOT,
-    UI_DIR,
-    XCFRAMEWORK_PATH,
-    BuildError,
-    absolute_path,
+    BUILD_DIR, GEO_DIR, LIBMIHOMO_DIR, MIHOMO_DIR, ROOT, UI_DIR, XCFRAMEWORK_PATH,
+    BuildError, absolute_path, add_derived_data, human_size,
 )
 from .process import capture, require, run
 
@@ -175,10 +168,10 @@ def size(*, paths: list[Path] | None = None, top: int = 0) -> list[dict]:
             total += length
             if top and file != path:
                 sizes.append((length, file))
-        print(f"{mihomo._human_size(total):>12}  {path}")
+        print(f"{human_size(total):>12}  {path}")
         largest = []
         for length, file in sorted(sizes, reverse=True)[:top]:
-            print(f"  {mihomo._human_size(length):>12}  {file.relative_to(path)}")
+            print(f"  {human_size(length):>12}  {file.relative_to(path)}")
             largest.append({"path": str(file), "bytes": length})
         result.append({"path": str(path), "bytes": total, "largest": largest})
     if not result:
@@ -236,4 +229,4 @@ def register(add, commands) -> None:
     local.add_argument("--lint", action="store_true", help="also run the source linters")
     local.add_argument("--swift", choices=("macos", "sim"), default="macos", help="Library test platform")
     local.add_argument("--destination", help="xcodebuild destination for --swift sim")
-    local.add_argument("--derived-data", type=Path, help="Xcode DerivedData directory")
+    add_derived_data(local)

@@ -16,18 +16,10 @@ import Network
 /// `PacketTunnelProvider` only has to call `start`, `stop`, and
 /// `handleWake`.
 final class NetworkPathMonitor {
-    private enum Baseline {
+    private enum Baseline: String {
         case awaiting
         case sawUnsatisfied
         case established
-
-        var logDescription: String {
-            switch self {
-            case .awaiting: return "awaiting"
-            case .sawUnsatisfied: return "sawUnsatisfied"
-            case .established: return "established"
-            }
-        }
     }
 
     /// Coarse normalized path identity. We intentionally ignore object
@@ -77,6 +69,14 @@ final class NetworkPathMonitor {
                     .filter { !($0.type == .other && $0.name.hasPrefix("utun")) }
                     .map { "\($0.name):\(describe($0.type))" }
             )).sorted()
+        }
+
+        var networkType: String {
+            guard status == "satisfied" else { return "unavailable" }
+            if usesWiFi { return "wifi" }
+            if usesCellular { return "cellular" }
+            if usesWired { return "wired" }
+            return "other"
         }
 
         func hasSamePrimaryTransport(as other: PathSignature) -> Bool {
@@ -209,13 +209,11 @@ final class NetworkPathMonitor {
         // New dials must switch immediately, before the debounced DNS reset.
         LibmihomoBridge.setTunnelUplink(signature.uplink)
         #endif
-        let network = path.status != .satisfied ? "unavailable" :
-            signature.usesWiFi ? "wifi" : signature.usesCellular ? "cellular" :
-            signature.usesWired ? "wired" : "other"
+        let network = signature.networkType
         LibmihomoBridge.setScriptNetworkType(network)
         TrafficAnalysisCollector.setNetworkType(network)
         logger.info(
-            "NWPathMonitor update generation=\(generation) baseline=\(baseline.logDescription) \(describe(path))"
+            "NWPathMonitor update generation=\(generation) baseline=\(baseline.rawValue) \(describe(path))"
         )
 
         switch baseline {
@@ -223,7 +221,7 @@ final class NetworkPathMonitor {
             guard path.status == .satisfied else {
                 baseline = .sawUnsatisfied
                 currentSignature = signature
-                logger.info("NWPathMonitor baseline -> \(baseline.logDescription)")
+                logger.info("NWPathMonitor baseline -> \(baseline.rawValue)")
                 return
             }
             guard let previous = currentSignature else {
@@ -243,7 +241,7 @@ final class NetworkPathMonitor {
         case .awaiting:
             currentSignature = signature
             baseline = path.status == .satisfied ? .established : .sawUnsatisfied
-            logger.info("NWPathMonitor baseline -> \(baseline.logDescription)")
+            logger.info("NWPathMonitor baseline -> \(baseline.rawValue)")
         case .sawUnsatisfied:
             guard path.status == .satisfied else { return }
             currentSignature = signature

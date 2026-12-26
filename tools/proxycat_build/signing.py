@@ -5,17 +5,17 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import plistlib
 import re
 import ssl
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
-from xml.parsers.expat import ExpatError
 
 from . import distribution
-from .config import BuildError, absolute_path
-from .distribution import BUNDLE_ID, PLATFORMS
+from .config import (
+    APPLE_PLATFORMS, BUNDLE_ID, BuildError, absolute_path, add_platform, add_team,
+    is_macos_app, parse_plist, resolve_team,
+)
 from .process import require, run
 
 _GROUPS = "com.apple.security.application-groups"
@@ -31,6 +31,10 @@ _DISTRIBUTION = ("Apple Distribution:", "iPhone Distribution:",
                  "3rd Party Mac Developer Application:", "Mac App Distribution:")
 _INSTALLERS = ("Developer ID Installer:", "3rd Party Mac Developer Installer:",
                "Mac Installer Distribution:")
+_POLICIES = (
+    ("codesigning", (*_DEVELOPMENT, *_DISTRIBUTION, "Developer ID Application:")),
+    ("basic", _INSTALLERS),
+)
 
 
 def _probe(command: list, operation: str):
@@ -65,15 +69,11 @@ def _identities(team: str | None) -> list[dict]:
     security = require("security")
     found = []
     subjects = {}
-    for policy in ("codesigning", "basic"):
+    for policy, prefixes in _POLICIES:
         text = _probe([security, "find-identity", "-v", "-p", policy],
                       "listing signing identities").stdout
         for digest, name in re.findall(r'\d+\)\s+([A-Fa-f0-9]{40})\s+"(.+)"', text):
-            if policy == "basic" and not name.startswith(_INSTALLERS):
-                continue
-            if policy == "codesigning" and not name.startswith(
-                (*_DEVELOPMENT, *_DISTRIBUTION, "Developer ID Application:")
-            ):
+            if not name.startswith(prefixes):
                 continue
             digest = digest.upper()
             if name.startswith(_DEVELOPMENT):
@@ -110,17 +110,18 @@ def developer_identity(role: str, *, team: str | None, identity: str | None) -> 
 
 
 def _plist(text: str, source: Path) -> dict:
-    try:
-        data = plistlib.loads(text.encode())
-        if isinstance(data, dict):
-            return data
-    except (plistlib.InvalidFileException, ValueError, ExpatError):
-        pass
-    raise BuildError(f"invalid or missing signing data: {source.name}")
+    return parse_plist(text, source.name, label="or missing signing data")
 
 
 def _strings(value) -> list[str]:
     return [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
+
+
+def _entitlement_bundle_id(entitlements: dict) -> str:
+    account = entitlements.get("application-identifier") or entitlements.get(
+        "com.apple.application-identifier", ""
+    )
+    return str(account).partition(".")[2]
 
 
 def _profile(path: Path) -> dict:
@@ -132,15 +133,13 @@ def _profile(path: Path) -> dict:
     if not isinstance(entitlements, dict) or not isinstance(expires, datetime):
         raise BuildError(f"invalid provisioning profile: {path.name}")
     expires = expires.replace(tzinfo=timezone.utc)
-    account = entitlements.get("application-identifier") or entitlements.get(
-        "com.apple.application-identifier", "")
     platforms = {"ios": "ios", "osx": "macos", "macos": "macos"}
     return {
         "name": str(data.get("Name", path.stem)),
         "teams": _strings(data.get("TeamIdentifier")),
         "platforms": [platforms[p.lower()] for p in _strings(data.get("Platform"))
                       if p.lower() in platforms],
-        "bundle_id": str(account).partition(".")[2],
+        "bundle_id": _entitlement_bundle_id(entitlements),
         "expires": expires.date().isoformat(), "expired": expires <= datetime.now(timezone.utc),
         "entitlements": entitlements,
     }
@@ -213,7 +212,7 @@ def _covers(item: dict, platform: str, target: str, team: str) -> bool:
 
 
 def doctor(*, team: str | None = None, platform: str | None = None, strict: bool = False) -> dict:
-    team = team or os.environ.get("XCODE_DEVELOPMENT_TEAM")
+    team = resolve_team(team)
     if not team:
         raise BuildError("sign doctor requires --team or XCODE_DEVELOPMENT_TEAM", exit_code=2)
     for tool in ("xcodebuild", "codesign", "security"):
@@ -223,7 +222,7 @@ def doctor(*, team: str | None = None, platform: str | None = None, strict: bool
     available = [item["name"].split(":", 1)[0] for item in items]
     missing = []
     print(f"Team {team} signing identities: {', '.join(available) or 'none'}")
-    for system in ([platform] if platform else PLATFORMS):
+    for system in ([platform] if platform else APPLE_PLATFORMS):
         for target in _TARGETS[system]:
             label = f"{system} {_bundle(target)}"
             valid = any(_covers(p, system, target, team) for p in profiles)
@@ -255,8 +254,7 @@ def _verify_bundle(
     rights = _plist(result.stdout, bundle)
     if rights.get(_TEAM) != actual:
         raise BuildError(f"team entitlement does not match signature: {bundle.name}")
-    app_id = rights.get("application-identifier") or rights.get("com.apple.application-identifier")
-    if not app_id or str(app_id).partition(".")[2] != _bundle(target):
+    if _entitlement_bundle_id(rights) != _bundle(target):
         raise BuildError(f"incorrect application identifier: {bundle.name}")
     missing = _missing(rights, target, platform, profile=False)
     if missing:
@@ -285,7 +283,7 @@ def verify(
         raise BuildError("Developer ID requires macOS", exit_code=2)
     platform = "macos" if developer_id else platform
     source = absolute_path(path or archive or distribution.latest_archive(platform))
-    team = team or os.environ.get("XCODE_DEVELOPMENT_TEAM")
+    team = resolve_team(team)
     if archive or source.suffix == ".xcarchive":
         info = distribution.archive_info(source)
         if info["bundle_id"] != BUNDLE_ID or (team and info["team"] and team != info["team"]):
@@ -296,7 +294,7 @@ def verify(
         app = source
     if app.suffix != ".app" or not app.is_dir():
         raise BuildError(f"expected an .app or .xcarchive: {source}")
-    system = "macos" if (app / "Contents/Info.plist").is_file() else "ios"
+    system = "macos" if is_macos_app(app) else "ios"
     if platform and system != platform:
         raise BuildError(f"expected {platform}, got {system}: {source}")
     plugins = app / ("Contents/PlugIns" if system == "macos" else "PlugIns")
@@ -310,7 +308,7 @@ def verify(
 
 def _notary_path(path: Path, *, allow_zip: bool = False) -> Path:
     path = absolute_path(path)
-    if path.suffix == ".app" and (path / "Contents/Info.plist").is_file():
+    if path.suffix == ".app" and is_macos_app(path):
         return path
     formats = (".dmg", ".pkg", ".zip") if allow_zip else (".dmg", ".pkg")
     if path.suffix in formats and path.is_file():
@@ -335,11 +333,10 @@ def notarize(path: Path, *, keychain_profile: str | None = None) -> dict:
                         profile, "--wait", "--output-format", "json"],
                        capture=True, quiet=True, check=False)
     try:
-        data = json.loads(response.stdout)
+        raw = json.loads(response.stdout)
     except (ValueError, TypeError):
-        data = {}
-    if not isinstance(data, dict):
-        data = {}
+        raw = None
+    data = raw if isinstance(raw, dict) else {}
     submission = str(data.get("id") or "unknown")
     status = data.get("status")
     if response.returncode or status != "Accepted":
@@ -370,10 +367,8 @@ def register(add, commands) -> None:
     validate.add_argument("--archive", type=Path, help="explicit .xcarchive path")
     validate.add_argument("--developer-id", action="store_true",
                           help="require Developer ID and hardened runtime for macOS")
-    for parser in (check, names, installed, validate):
-        parser.add_argument("--team", help="Apple team ID")
-    for parser in (check, installed, validate):
-        parser.add_argument("--platform", choices=tuple(PLATFORMS))
+    add_team(check, names, installed, validate, help="Apple team ID")
+    add_platform(check, installed, validate)
     submit = group("notarize", "Submit a macOS package to Apple and wait for the result", notarize)
     submit.add_argument("path", type=Path, help="macOS .app, .pkg, .dmg or .zip")
     submit.add_argument("--keychain-profile", help="stored credentials (default: $NOTARY_KEYCHAIN_PROFILE)")

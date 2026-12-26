@@ -134,7 +134,7 @@ public struct TrafficAnalysis: Sendable, Equatable {
     /// Spreadsheet programs may interpret a quoted node or profile name
     /// as a formula even when a CSV parser correctly unescapes the quotes.
     private static func quoted(_ value: String) -> String {
-        let first = value.trimmingCharacters(in: .whitespacesAndNewlines).first
+        let first = value.trimmed.first
         let prefix = first.map { "=+-@".contains($0) } == true ? "'" : ""
         return "\"" + prefix + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
     }

@@ -35,15 +35,7 @@ struct RuleLocationActions: View {
             .buttonStyle(.borderless)
             .font(.caption)
             .disabled(loading)
-            .alert("Edit Remote Profile?", isPresented: Binding(
-                get: { pending != nil },
-                set: { if !$0 { pending = nil } }
-            ), presenting: pending) { action in
-                Button("Cancel", role: .cancel) {}
-                Button("Continue Editing") { open(action) }
-            } message: { _ in
-                Text("The next update will overwrite your local changes to this profile.")
-            }
+            .remoteProfileEditAlert($pending, onContinue: open)
             .errorAlert($error, title: "Action failed", hapticFeedback: true)
             .sheet(item: $sheet) { editor in
                 NavigationStack {
@@ -54,9 +46,7 @@ struct RuleLocationActions: View {
                         RulePolicyEditor(draft: editor.draft, test: test)
                     }
                 }
-                #if os(macOS)
-                .frame(minWidth: 640, idealWidth: 720, minHeight: 460, idealHeight: 530)
-                #endif
+                .proxyCatSheetFrame(minWidth: 640, idealWidth: 720, minHeight: 460, idealHeight: 530)
             }
         }
     }

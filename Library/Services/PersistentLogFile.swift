@@ -25,16 +25,13 @@ final class PersistentLogFile: @unchecked Sendable {
     }
 
     func close(sessionName: String, at date: Date = Date()) {
-        lock.lock()
-        guard let handle else {
-            lock.unlock()
-            return
+        lock.withLock {
+            guard let handle else { return }
+            self.handle = nil
+            try? handle.write(contentsOf: Data("=== \(sessionName) session ended \(Self.rfc3339(date)) ===\n".utf8))
+            try? handle.synchronize()
+            try? handle.close()
         }
-        self.handle = nil
-        write("=== \(sessionName) session ended \(Self.rfc3339(date)) ===\n", to: handle)
-        try? handle.synchronize()
-        try? handle.close()
-        lock.unlock()
     }
 
     deinit {
@@ -42,25 +39,20 @@ final class PersistentLogFile: @unchecked Sendable {
     }
 
     private func appendRaw(_ line: String) {
-        lock.lock()
-        defer { lock.unlock() }
-        guard let handle else { return }
-        do {
-            try handle.write(contentsOf: Data(line.utf8))
-        } catch {
-            // Logging is best-effort. The non-throwing FileHandle API
-            // raises an uncatchable NSException on I/O failure (disk
-            // full, invalidated descriptor), which would kill the host
-            // or extension. Drop the rest of this session's lines
-            // instead and leave the in-memory log stream untouched.
-            self.handle = nil
-            try? handle.close()
+        lock.withLock {
+            guard let handle else { return }
+            do {
+                try handle.write(contentsOf: Data(line.utf8))
+            } catch {
+                // Logging is best-effort. The non-throwing FileHandle API
+                // raises an uncatchable NSException on I/O failure (disk
+                // full, invalidated descriptor), which would kill the host
+                // or extension. Drop the rest of this session's lines
+                // instead and leave the in-memory log stream untouched.
+                self.handle = nil
+                try? handle.close()
+            }
         }
-    }
-
-    /// Final marker write. Failure here is equally non-fatal.
-    private func write(_ string: String, to handle: FileHandle) {
-        try? handle.write(contentsOf: Data(string.utf8))
     }
 
     private struct OpenedFile {
@@ -89,7 +81,7 @@ final class PersistentLogFile: @unchecked Sendable {
     private static func openExclusive(_ url: URL) throws -> FileHandle {
         let fd = Darwin.open(url.path, O_CREAT | O_EXCL | O_WRONLY, 0o644)
         guard fd >= 0 else {
-            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            throw POSIXError.currentErrno
         }
         return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     }

@@ -31,15 +31,12 @@ public enum LocalNetworkAddress {
             )
             guard result == 0 else { continue }
 
-            let ip = String(
-                decoding: host.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) },
-                as: UTF8.self
-            )
-            guard !ip.isEmpty, !ip.hasPrefix("169.254.") else { continue }
-            guard let rawName = pointer.pointee.ifa_name else { continue }
-            let name = Self.string(fromCString: rawName)
-            guard let rank = interfaceRank(for: name) else { continue }
-            if best == nil || rank > best!.rank {
+            let ip = String(cString: host)
+            guard !ip.isEmpty, !ip.hasPrefix("169.254."),
+                  let rawName = pointer.pointee.ifa_name,
+                  let rank = interfaceRank(for: String(cString: rawName))
+            else { continue }
+            if best.map({ rank > $0.rank }) ?? true {
                 best = (rank, ip)
             }
         }
@@ -57,13 +54,5 @@ public enum LocalNetworkAddress {
         if name.hasPrefix("bridge") { return 2 }
         if name.hasPrefix("ap") { return 1 }
         return nil
-    }
-
-    private static func string(fromCString pointer: UnsafePointer<CChar>) -> String {
-        String(
-            decoding: UnsafeBufferPointer(start: pointer, count: strlen(pointer))
-                .map { UInt8(bitPattern: $0) },
-            as: UTF8.self
-        )
     }
 }

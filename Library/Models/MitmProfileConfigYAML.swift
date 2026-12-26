@@ -93,7 +93,7 @@ public enum MitmProfileConfigYAML {
         if inserting || original.encryptedSNIPolicy != config.encryptedSNIPolicy { changes.policy = config.encryptedSNIPolicy }
         if inserting || original.rules != config.rules {
             for rule in config.rules where !original.rules.contains(rule) {
-                if rule.url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if rule.url.trimmed.isEmpty {
                     throw MitmProfileConfigError.missingRuleURL
                 }
                 guard rule.isEnabled else { continue }
@@ -145,7 +145,7 @@ public enum MitmProfileConfigYAML {
                 }
                 return expression.components(separatedBy: ",")
             }
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .map(\.trimmed)
             .filter { !$0.isEmpty }
     }
 

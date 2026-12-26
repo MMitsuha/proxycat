@@ -160,6 +160,13 @@ public final class CommandClient: ControllerTransport {
         try await Task.detached { try client.refreshLogLevel() }.value
     }
 
+    private func withClient<T: Sendable>(
+        _ operation: @escaping @Sendable (LibmihomoCommandClient) throws -> T
+    ) async throws -> T {
+        guard let client = goClient else { throw ControllerIPCError.notConnected }
+        return try await Task.detached { try operation(client) }.value
+    }
+
     /// Sends a native-controller REST request through the command IPC
     /// channel. The Go side executes the HTTP request with net/http over
     /// mihomo's private controller Unix socket, so Swift never parses raw
@@ -168,40 +175,36 @@ public final class CommandClient: ControllerTransport {
         _ request: ControllerHTTPRequest,
         timeout: TimeInterval = 5
     ) async throws -> ControllerHTTPResponse {
-        guard let client = goClient else { throw ControllerIPCError.notConnected }
         let timeoutMs = max(100, Int64((timeout * 1_000).rounded(.up)))
         let contentType = request.contentType ?? ""
         let body = request.body ?? Data()
-        let response = try await Task.detached {
-            try client.controllerRequest(
+        return try await withClient { client in
+            let response = try client.controllerRequest(
                 request.method,
                 path: request.path,
                 contentType: contentType,
                 body: body,
                 timeoutMs: timeoutMs
             )
-        }.value
-        return ControllerHTTPResponse(status: response.status, body: response.body ?? Data())
+            return ControllerHTTPResponse(status: response.status, body: response.body ?? Data())
+        }
     }
 
     public func listScriptJobs() async throws -> [ScriptJobInfo] {
-        guard let client = goClient else { throw ControllerIPCError.notConnected }
-        let data = try await Task.detached { try client.listScriptJobs() }.value
+        let data = try await withClient { try $0.listScriptJobs() }
         return try JSONDecoder().decode([ScriptJobInfo].self, from: data)
     }
 
     public func handleNotificationTap(_ token: String) async throws {
-        guard let client = goClient else { throw ControllerIPCError.notConnected }
-        try await Task.detached { try client.handleNotificationTap(token) }.value
+        try await withClient { try $0.handleNotificationTap(token) }
     }
 
     public func runScriptJob(_ job: ScriptJobInfo, input: String) async throws -> String {
-        guard let client = goClient else { throw ControllerIPCError.notConnected }
-        return try await Task.detached {
+        try await withClient { client in
             let result = try client.runScriptJob(job.name, id_: job.id, input: input)
             guard !result.unavailable else { throw ScriptJobError.unavailable }
             return result.output
-        }.value
+        }
     }
 
     /// Turn on log buffering. Subsequent log frames from the extension
@@ -302,8 +305,7 @@ public final class CommandClient: ControllerTransport {
     fileprivate func didDisconnect(from bridgeID: UUID, message: String?) {
         guard statusStream?.bridge.id == bridgeID else { return }
         connectionState = shouldRun ? .connecting : .disconnected
-        let message = message?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        lastDisconnectMessage = message.isEmpty ? nil : message
+        lastDisconnectMessage = message?.trimmed.nonEmpty
     }
 
     fileprivate func didReceive(status: LibmihomoCommandStatus, from bridgeID: UUID, at date: Date) {

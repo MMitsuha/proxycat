@@ -44,13 +44,9 @@ public struct ConnectionsView: View {
         .sheet(item: $selectedConnection) { connection in
             ConnectionDetailSheet(connection: connection, store: store)
         }
-        .errorAlert(
-            Binding(
-                get: { selectedConnection == nil ? store.actionError : nil },
-                set: { if $0 == nil { store.clearActionError() } }
-            ),
-            title: "Action failed"
-        )
+        .errorAlert(selectedConnection == nil ? store.actionError : nil, title: "Action failed") {
+            store.clearActionError()
+        }
     }
 
     private var monitor: some View {

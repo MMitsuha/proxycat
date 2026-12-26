@@ -23,16 +23,7 @@ struct TrafficHourlyChart: View {
                 }
             }
         }
-        .chartYAxis {
-            AxisMarks(position: .leading) { value in
-                AxisGridLine()
-                AxisValueLabel {
-                    if let bytes = value.as(Int64.self) {
-                        Text(ByteFormatter.string(bytes)).font(.caption2)
-                    }
-                }
-            }
-        }
+        .proxyCatByteYAxis()
     }
 }
 

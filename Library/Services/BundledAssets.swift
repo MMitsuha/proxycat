@@ -97,30 +97,15 @@ public enum BundledAssets {
     /// flow. This file is a framework resource (not a working-directory
     /// asset), so it is read directly from the bundle and never pruned
     /// by Clear Cache.
-    public static var defaultProfileYAML: String? {
-        guard let url = assetsRoot?.appendingPathComponent("default-profile.yaml") else {
-            return nil
-        }
-        return try? String(contentsOf: url, encoding: .utf8)
-    }
+    public static var defaultProfileYAML: String? { bundledText("default-profile.yaml") }
 
     /// Static assets served by `WebConfigServer`.
-    public static var webEditorHTML: String? {
-        webEditorResource("index.html")
-    }
+    public static var webEditorHTML: String? { bundledText("web-editor/index.html") }
+    public static var webEditorCSS: String? { bundledText("web-editor/app.css") }
+    public static var webEditorJS: String? { bundledText("web-editor/app.js") }
 
-    public static var webEditorCSS: String? {
-        webEditorResource("app.css")
-    }
-
-    public static var webEditorJS: String? {
-        webEditorResource("app.js")
-    }
-
-    private static func webEditorResource(_ name: String) -> String? {
-        guard let url = assetsRoot?.appendingPathComponent("web-editor/\(name)") else {
-            return nil
-        }
+    private static func bundledText(_ relativePath: String) -> String? {
+        guard let url = assetsRoot?.appendingPathComponent(relativePath) else { return nil }
         return try? String(contentsOf: url, encoding: .utf8)
     }
 
@@ -234,7 +219,7 @@ public enum BundledAssets {
         try fm.copyItem(at: asset.bundleURL, to: temp)
         do {
             guard rename(temp.path, dest.path) == 0 else {
-                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                throw POSIXError.currentErrno
             }
         } catch {
             try? fm.removeItem(at: temp)
@@ -322,7 +307,7 @@ public enum BundledAssets {
         }
         guard renamex_np(temp.path, dest.path, UInt32(exists ? RENAME_SWAP : RENAME_EXCL)) == 0 else {
             if errno == EEXIST { return false }
-            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            throw POSIXError.currentErrno
         }
         return true
     }

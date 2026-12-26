@@ -18,9 +18,7 @@ public struct ConnectionMetadata: Codable, Hashable, Sendable {
     public let sniffHost: String?
 
     public var displayHost: String {
-        if !host.isEmpty { return host }
-        if let sniffHost, !sniffHost.isEmpty { return sniffHost }
-        return destinationIP
+        host.nonEmpty ?? sniffHost?.nonEmpty ?? destinationIP
     }
 
     public var displayPort: String {

@@ -82,16 +82,12 @@ public final class MemoryMonitor: @unchecked Sendable {
     @discardableResult
     public func observe(_ block: @escaping @Sendable (Snapshot) -> Void) -> UUID {
         let id = UUID()
-        listenersLock.lock()
-        listeners[id] = block
-        listenersLock.unlock()
+        listenersLock.withLock { listeners[id] = block }
         return id
     }
 
     public func remove(_ id: UUID) {
-        listenersLock.lock()
-        listeners[id] = nil
-        listenersLock.unlock()
+        listenersLock.withLock { listeners[id] = nil }
     }
 
     /// Current process memory snapshot. On platforms where
@@ -165,9 +161,7 @@ public final class MemoryMonitor: @unchecked Sendable {
     }
 
     private func notify(_ snapshot: Snapshot) {
-        listenersLock.lock()
-        let callbacks = Array(listeners.values)
-        listenersLock.unlock()
+        let callbacks = listenersLock.withLock { Array(listeners.values) }
         for callback in callbacks {
             callback(snapshot)
         }

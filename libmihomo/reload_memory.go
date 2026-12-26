@@ -9,7 +9,6 @@ import (
 	"runtime"
 	"runtime/debug"
 
-	"github.com/metacubex/mihomo/common/structure"
 	"github.com/metacubex/mihomo/config"
 	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/hub/route"
@@ -117,12 +116,11 @@ func readProfileYAML(path string) ([]byte, error) {
 // Inline payloads are already counted as profile bytes. An uncached remote
 // provider has no known local size, and the preflight does not fetch it.
 func cachedProviderBytes(raw *config.RawConfig) int64 {
-	decoder := structure.NewDecoder(structure.Option{TagName: "provider", WeaklyTypedInput: true})
 	var total int64
 	add := func(kind string, providers map[string]map[string]any) {
 		for _, provider := range providers {
 			var source providerSource
-			if decoder.Decode(provider, &source) != nil || (source.Type != "file" && source.Type != "http") {
+			if providerStructureDecoder.Decode(provider, &source) != nil || (source.Type != "file" && source.Type != "http") {
 				continue
 			}
 			path := C.Path.Resolve(source.Path)

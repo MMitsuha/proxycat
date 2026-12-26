@@ -3,23 +3,17 @@
 from __future__ import annotations
 
 import os
-import plistlib
 import shlex
 import tempfile
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
-from xml.parsers.expat import ExpatError
 
 from .config import (
-    DEFAULT_GOGARBLE,
-    LIBMIHOMO_DIR,
-    MIHOMO_DIR,
-    ROOT,
-    XCFRAMEWORK_PATH,
-    BuildError,
+    DEFAULT_GOGARBLE, LIBMIHOMO_DIR, MIHOMO_DIR, ROOT, XCFRAMEWORK_PATH,
+    BuildError, human_size, read_plist,
 )
-from .process import capture, git_succeeds, require, run
+from .process import git_capture, git_succeeds, require, run
 from .versions import MihomoBuildInfo, mihomo_build_info
 
 BUILD_TARGETS = {
@@ -56,15 +50,15 @@ def parse_garble_flags(value: str | None) -> list[str]:
     return shlex.split(value or "")
 
 
+_SLICE_MAP = {("ios", "simulator"): "sim", ("ios", None): "device", ("macos", None): "macos"}
+
+
 def available_slices() -> set[str]:
     """Return build target names with both platform metadata and a binary."""
     try:
-        with (XCFRAMEWORK_PATH / "Info.plist").open("rb") as plist:
-            metadata = plistlib.load(plist)
-    except (OSError, plistlib.InvalidFileException, ExpatError):
+        libraries = read_plist(XCFRAMEWORK_PATH / "Info.plist").get("AvailableLibraries")
+    except BuildError:
         return set()
-
-    libraries = metadata.get("AvailableLibraries") if isinstance(metadata, dict) else None
     if not isinstance(libraries, list):
         return set()
 
@@ -72,19 +66,11 @@ def available_slices() -> set[str]:
     for library in libraries:
         if not isinstance(library, dict):
             continue
-        identifier = library.get("LibraryIdentifier")
-        binary = library.get("BinaryPath")
-        if not isinstance(identifier, str) or not isinstance(binary, str):
-            continue
-        if not identifier or not binary or not (XCFRAMEWORK_PATH / identifier / binary).is_file():
-            continue
-        match library.get("SupportedPlatform"), library.get("SupportedPlatformVariant"):
-            case "ios", "simulator":
-                slices.add("sim")
-            case "ios", None:
-                slices.add("device")
-            case "macos", None:
-                slices.add("macos")
+        identifier, binary = library.get("LibraryIdentifier"), library.get("BinaryPath")
+        target = _SLICE_MAP.get((library.get("SupportedPlatform"), library.get("SupportedPlatformVariant")))
+        if (target and isinstance(identifier, str) and isinstance(binary, str)
+                and identifier and binary and (XCFRAMEWORK_PATH / identifier / binary).is_file()):
+            slices.add(target)
     return slices
 
 
@@ -93,7 +79,7 @@ def has_macos_slice() -> bool:
 
 
 def _git(*args: str) -> str | None:
-    return capture(["git", "-C", str(MIHOMO_DIR), *args])
+    return git_capture(MIHOMO_DIR, *args)
 
 
 def is_initialized() -> bool:
@@ -170,18 +156,12 @@ def checkout(ref: str) -> None:
 
     _fetch()
     print(f"==> Checking out {ref}", flush=True)
-    local_commit = _git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
-    remote_commit = _git("rev-parse", "--verify", "--quiet", f"origin/{ref}^{{commit}}")
-    if not local_commit and not remote_commit:
-        raise BuildError(f"'{ref}' does not resolve to a commit in mihomo/")
+    def has_ref(name: str) -> bool:
+        return git_succeeds(MIHOMO_DIR, "rev-parse", "--verify", "--quiet", name)
 
-    is_remote_branch = git_succeeds(
-        MIHOMO_DIR, "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{ref}"
-    )
-    is_tag = git_succeeds(
-        MIHOMO_DIR, "rev-parse", "--verify", "--quiet", f"refs/tags/{ref}"
-    )
-    target = f"origin/{ref}" if is_remote_branch and not is_tag else ref
+    if not (has_ref(f"{ref}^{{commit}}") or has_ref(f"origin/{ref}^{{commit}}")):
+        raise BuildError(f"'{ref}' does not resolve to a commit in mihomo/")
+    target = f"origin/{ref}" if has_ref(f"refs/remotes/origin/{ref}") and not has_ref(f"refs/tags/{ref}") else ref
     commit = _checkout_and_build(target)
     print(
         f"\nMihomo pinned to {ref}. Commit the new pointer with:\n"
@@ -217,13 +197,15 @@ def _bind_environment(
         shim.write_text(_GARBLE_SHIM, encoding="utf-8")
         shim.chmod(0o755)
 
-        env = dict(base_env)
-        env["LIBMIHOMO_REAL_GO"] = go
-        env["LIBMIHOMO_GARBLE_BIN"] = garble_bin
-        env["LIBMIHOMO_GARBLE_FLAGS"] = garble_flags
-        env["LIBMIHOMO_REAL_PATH"] = real_path
-        env["GOGARBLE"] = env.get("GOGARBLE") or DEFAULT_GOGARBLE
-        env["PATH"] = os.pathsep.join([shim_dir, real_path]) if real_path else shim_dir
+        env = {
+            **base_env,
+            "LIBMIHOMO_REAL_GO": go,
+            "LIBMIHOMO_GARBLE_BIN": garble_bin,
+            "LIBMIHOMO_GARBLE_FLAGS": garble_flags,
+            "LIBMIHOMO_REAL_PATH": real_path,
+            "GOGARBLE": base_env.get("GOGARBLE") or DEFAULT_GOGARBLE,
+            "PATH": os.pathsep.join(p for p in (shim_dir, real_path) if p),
+        }
         print(f"    GOGARBLE={env['GOGARBLE']}", flush=True)
         yield env
 
@@ -284,7 +266,7 @@ def build(
 
     size = _tree_size(XCFRAMEWORK_PATH)
     print(f"==> Built {XCFRAMEWORK_PATH}", flush=True)
-    print(f"{_human_size(size)}\t{XCFRAMEWORK_PATH}", flush=True)
+    print(f"{human_size(size)}\t{XCFRAMEWORK_PATH}", flush=True)
     return XCFRAMEWORK_PATH
 
 
@@ -292,12 +274,3 @@ def _tree_size(path: Path) -> int:
     if not path.exists():
         return 0
     return sum(file.stat().st_size for file in path.rglob("*") if file.is_file())
-
-
-def _human_size(size: int) -> str:
-    value = float(size)
-    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
-        if value < 1024 or unit == "TiB":
-            return f"{value:.1f} {unit}" if unit != "B" else f"{int(value)} B"
-        value /= 1024
-    return f"{size} B"

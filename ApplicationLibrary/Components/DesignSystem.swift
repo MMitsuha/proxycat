@@ -96,6 +96,89 @@ extension View {
         self
         #endif
     }
+
+    @ViewBuilder
+    func proxyCatKeyboard(_ kind: ProxyCatKeyboard) -> some View {
+        #if os(iOS)
+        keyboardType(kind.uiKeyboardType)
+        #else
+        self
+        #endif
+    }
+
+    @ViewBuilder
+    func proxyCatSheetFrame(
+        minWidth: CGFloat,
+        idealWidth: CGFloat? = nil,
+        minHeight: CGFloat,
+        idealHeight: CGFloat? = nil
+    ) -> some View {
+        #if os(macOS)
+        frame(minWidth: minWidth, idealWidth: idealWidth, minHeight: minHeight, idealHeight: idealHeight)
+        #else
+        self
+        #endif
+    }
+
+    @ViewBuilder
+    func proxyCatSectionSpacing(_ spacing: CGFloat) -> some View {
+        #if os(iOS)
+        listSectionSpacing(spacing)
+        #else
+        self
+        #endif
+    }
+
+    @ViewBuilder
+    func proxyCatCompactSectionSpacing() -> some View {
+        #if os(iOS)
+        listSectionSpacing(.compact)
+        #else
+        self
+        #endif
+    }
+
+    /// Confirmation shown before opening an editor on a URL-backed profile
+    /// whose local modifications will be overwritten on the next refresh.
+    func remoteProfileEditAlert<Item>(
+        _ pending: Binding<Item?>,
+        onContinue: @escaping (Item) -> Void
+    ) -> some View {
+        alert(
+            "Edit Remote Profile?",
+            isPresented: .isPresent(pending),
+            presenting: pending.wrappedValue
+        ) { item in
+            Button("Cancel", role: .cancel) {}
+            Button("Continue Editing") { onContinue(item) }
+        } message: { _ in
+            Text("The next update will overwrite your local changes to this profile.")
+        }
+    }
+}
+
+enum ProxyCatKeyboard: Sendable {
+    case url, numberPad, decimalPad
+
+    #if os(iOS)
+    var uiKeyboardType: UIKeyboardType {
+        switch self {
+        case .url: .URL
+        case .numberPad: .numberPad
+        case .decimalPad: .decimalPad
+        }
+    }
+    #endif
+}
+
+extension Binding where Value == Bool {
+    @MainActor
+    static func isPresent<T>(_ optional: Binding<T?>) -> Binding<Bool> {
+        Binding(
+            get: { optional.wrappedValue != nil },
+            set: { if !$0 { optional.wrappedValue = nil } }
+        )
+    }
 }
 
 extension Label {
@@ -166,6 +249,20 @@ struct ProxyCatIconTile: View {
                     .fill(tint.opacity(0.14))
             )
             .accessibilityHidden(true)
+    }
+}
+
+/// Icon tile paired with a row title, shared by settings toggles and list entries.
+struct ProxyCatRowLabel: View {
+    let title: LocalizedStringKey
+    let systemImage: String
+    var tint: Color = .accentColor
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ProxyCatIconTile(systemImage: systemImage, tint: tint)
+            Text(title)
+        }
     }
 }
 

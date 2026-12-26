@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import plistlib
 import tempfile
 from pathlib import Path
@@ -10,8 +9,10 @@ from xml.parsers.expat import ExpatError
 from zipfile import BadZipFile, ZipFile
 
 from . import distribution, mihomo, versions, xcode
-from .config import BUILD_DIR, GEO_DIR, GEO_FILES, UI_DIR, BuildError, absolute_path
-from .distribution import BUNDLE_ID
+from .config import (
+    BUILD_DIR, BUNDLE_ID, GEO_DIR, GEO_FILES, PREVIEW_BUNDLE_ID, UI_DIR,
+    BuildError, absolute_path, nonempty_file, read_plist, sha256_file,
+)
 from .process import require, run
 
 
@@ -24,8 +25,8 @@ def paths(directory: Path, version: str) -> tuple[Path, Path]:
 
 def _check_inputs() -> None:
     resources = [GEO_DIR / name for _, name in GEO_FILES] + [UI_DIR / "index.html"]
-    if not {"device", "macos"} <= mihomo.available_slices() or any(
-        not path.is_file() or not path.stat().st_size for path in resources
+    if not {"device", "macos"} <= mihomo.available_slices() or not all(
+        nonempty_file(path) for path in resources
     ):
         raise BuildError("missing release inputs. Run: python3 build.py setup --target release --assets")
 
@@ -55,8 +56,8 @@ def verify_ipa(path: Path, version: str, build: str) -> None:
 
 
 def verify_preview(app: Path, version: str, build: str) -> None:
-    info = distribution._read_plist(app / "Contents/Info.plist")
-    if (info.get("CFBundleIdentifier") != f"{BUNDLE_ID}.Preview"
+    info = read_plist(app / "Contents/Info.plist")
+    if (info.get("CFBundleIdentifier") != PREVIEW_BUNDLE_ID
             or info.get("ProxyCatVPNEnabled") not in ("NO", False)
             or info.get("CFBundleShortVersionString") != version
             or str(info.get("CFBundleVersion")) != build):
@@ -113,11 +114,5 @@ def notes(body: str, packages: list[Path]) -> str:
         "- **macOS Preview DMG** 仅供界面预览，不支持 VPN。应用使用本地临时签名，"
         "未经 Apple 公证，系统可能阻止打开。\n"
     )
-    lines = []
-    for path in packages:
-        digest = hashlib.sha256()
-        with path.open("rb") as file:
-            for chunk in iter(lambda: file.read(1024 * 1024), b""):
-                digest.update(chunk)
-        lines.append(f"{digest.hexdigest()}  {path.name}")
+    lines = [f"{sha256_file(path).hex()}  {path.name}" for path in packages]
     return intro + "\n" + body + "\n\n### SHA-256\n\n```text\n" + "\n".join(lines) + "\n```"

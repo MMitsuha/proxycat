@@ -140,6 +140,52 @@ type modulePortScope struct {
 	Domains, Exclude []string
 }
 
+func (m *moduleImporter) addSize(delta int) bool {
+	m.size += delta
+	if m.size > 4<<20 {
+		m.err = fmt.Errorf("expanded module is too large")
+		return false
+	}
+	return true
+}
+
+func isValidHTTPSURL(ref *url.URL) bool {
+	return ref != nil && ref.Scheme == "https" && ref.Hostname() != "" && ref.User == nil
+}
+
+func isModuleBoolTrue(s string) bool {
+	return strings.EqualFold(s, "true") || s == "1"
+}
+
+func (m *moduleImporter) resolveHTTPSResource(raw string, checkLength bool, parseWarn, schemeWarn string) (*url.URL, bool) {
+	ref, err := url.Parse(raw)
+	if err != nil || raw == "" || (checkLength && (len(raw) > 4096 || strings.ContainsAny(raw, " \r\n\t"))) {
+		m.warn(parseWarn)
+		return nil, false
+	}
+	if base, err := url.Parse(m.input.URL); err == nil && !ref.IsAbs() && base.IsAbs() {
+		ref = base.ResolveReference(ref)
+	}
+	if !isValidHTTPSURL(ref) {
+		m.warn(schemeWarn)
+		return nil, false
+	}
+	ref.Fragment = ""
+	return ref, true
+}
+
+func (m *moduleImporter) registerResourceURL(list *[]string, address, kind string) bool {
+	if slices.Contains(*list, address) {
+		return true
+	}
+	if len(*list) >= 64 {
+		m.err = fmt.Errorf("module exceeds 64 %s resources", kind)
+		return false
+	}
+	*list = append(*list, address)
+	return true
+}
+
 func (m *moduleImporter) warn(reason string) {
 	if len(m.out.Warnings) < 100 {
 		m.out.Warnings = append(m.out.Warnings, fmt.Sprintf("Line %d: %s", m.line, reason))
@@ -267,9 +313,7 @@ func (m *moduleImporter) fill(text string) string {
 			}
 			value = string(encoded)
 		}
-		m.size += len(value)
-		if m.size > 4<<20 {
-			m.err = fmt.Errorf("expanded module is too large")
+		if !m.addSize(len(value)) {
 			return ""
 		}
 		return value

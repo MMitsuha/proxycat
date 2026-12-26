@@ -60,16 +60,7 @@ func writeTrafficJSON(dir, name string, value any) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp)
-	err = json.NewEncoder(f).Encode(value)
-	closeErr := f.Close()
-	if err != nil {
-		return err
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	return os.Rename(tmp, filepath.Join(dir, name))
+	return commitJSONFile(f, tmp, filepath.Join(dir, name), value)
 }
 
 func (d *trafficDay) applyPolicy(policy trafficPolicy) {

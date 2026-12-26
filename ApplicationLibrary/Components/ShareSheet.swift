@@ -1,4 +1,10 @@
 import SwiftUI
+
+/// Identifiable wrapper so any exported or temporary file URL can drive `.sheet(item:)`.
+struct ShareFileItem: Identifiable, Sendable {
+    let id = UUID()
+    let url: URL
+}
 #if os(macOS)
 struct ShareSheet: View {
     let url: URL

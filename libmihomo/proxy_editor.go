@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"net/url"
 	"reflect"
@@ -25,18 +24,20 @@ type proxyEditorProfile struct {
 	groupNames                []string
 }
 
+func (p *proxyEditorProfile) nameExists(name string) bool {
+	return p.nodesByName[name] != nil || p.groupsByName[name] != nil
+}
+
 func readProxyProfile(source string) (*proxyEditorProfile, error) {
 	p := &proxyEditorProfile{
 		nodesByName: make(map[string]*yaml.Node), groupsByName: make(map[string]*yaml.Node),
 		nodes: []map[string]string{}, groupNames: []string{},
 	}
-	reader := yaml.NewDecoder(strings.NewReader(source))
-	if err := reader.Decode(&p.document); err != nil {
+	doc, _, err := decodeSingleYAML(source)
+	if err != nil {
 		return nil, err
 	}
-	if err := reader.Decode(new(yaml.Node)); err != io.EOF {
-		return nil, errors.New("expected a single YAML document")
-	}
+	p.document = doc
 	root := p.document.Content[0]
 	if root.Kind != yaml.MappingNode {
 		return nil, editorError("profile", root, "expected a YAML mapping")
@@ -60,7 +61,7 @@ func readProxyProfile(source string) (*proxyEditorProfile, error) {
 				return nil, err
 			}
 			name := proxyName(values)
-			if name == "" || p.nodesByName[name] != nil || p.groupsByName[name] != nil {
+			if name == "" || p.nameExists(name) {
 				return nil, editorError(key, item, "expected a unique name")
 			}
 			if key == "proxies" {
@@ -250,7 +251,7 @@ func normalizeEncodedVLESS(body string) (*url.URL, error) {
 	if err != nil || u.Hostname() == "" {
 		return nil, errInvalidProxyLink
 	}
-	if port, err := strconv.ParseUint(u.Port(), 10, 16); err != nil || port == 0 {
+	if _, ok := parseNonZeroPort(u.Port()); !ok {
 		return nil, errInvalidProxyLink
 	}
 	query := u.Query()
@@ -304,8 +305,7 @@ func proxyOptionValue(protocol, key, text string) (*yaml.Node, error) {
 	switch kind {
 	case "integer":
 		if key == "port" {
-			port, err := strconv.ParseUint(text, 10, 16)
-			if err != nil || port == 0 {
+			if _, ok := parseNonZeroPort(text); !ok {
 				return nil, errors.New("port must be between 1 and 65535")
 			}
 		}
@@ -541,11 +541,8 @@ func PatchProxyNode(source, originalName, template, group string, changesJSON []
 	if strings.TrimSpace(name) == "" || kind == "" {
 		return "", errors.New("enter a name and protocol")
 	}
-	if originalName == "" {
-		if p.nodesByName[name] != nil || p.groupsByName[name] != nil {
-			return "", fmt.Errorf("name %q is already in use", name)
-		}
-
+	if originalName == "" && p.nameExists(name) {
+		return "", fmt.Errorf("name %q is already in use", name)
 	}
 	if group != "" {
 		g := p.groupsByName[group]
@@ -567,16 +564,10 @@ func PatchProxyNode(source, originalName, template, group string, changesJSON []
 			members.Content = append(members.Content, proxyString(name))
 		}
 	}
-	var output strings.Builder
-	enc := yaml.NewEncoder(&output)
-	enc.SetIndent(2)
-	if err := enc.Encode(&p.document); err != nil {
+	result, err := encodeYAML2(&p.document)
+	if err != nil {
 		return "", err
 	}
-	if err := enc.Close(); err != nil {
-		return "", err
-	}
-	result := output.String()
 	var check yaml.Node
 	if err := yaml.Unmarshal([]byte(result), &check); err != nil || !sameEditorNode(&p.document, &check) {
 		return "", errors.New("could not preserve the profile structure; use the YAML editor")

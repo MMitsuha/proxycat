@@ -44,24 +44,22 @@ func (*commandServiceImpl) RunScriptJob(ctx context.Context, req *pb.RunScriptJo
 // HandleNotificationTap uses the job channel without granting the caller a
 // general-purpose event-dispatch API.
 func (c *CommandClient) HandleNotificationTap(token string) error {
-	cli := c.grpcClient()
-	if cli == nil {
-		return errCommandDisconnected
+	cli, ctx, cancel, err := c.unaryContext(15 * time.Second)
+	if err != nil {
+		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	ctx = metadata.AppendToOutgoingContext(ctx, notificationTapHeader, token)
-	_, err := cli.RunScriptJob(ctx, &pb.RunScriptJobRequest{})
+	_, err = cli.RunScriptJob(ctx, &pb.RunScriptJobRequest{})
 	return commandError(err)
 }
 
 // ListScriptJobs returns JSON descriptors from the active tunnel process.
 func (c *CommandClient) ListScriptJobs() ([]byte, error) {
-	cli := c.grpcClient()
-	if cli == nil {
-		return nil, errCommandDisconnected
+	cli, ctx, cancel, err := c.unaryContext(5 * time.Second)
+	if err != nil {
+		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	reply, err := cli.ListScriptJobs(ctx, &pb.ListScriptJobsRequest{})
 	if err != nil {
@@ -77,11 +75,10 @@ type ScriptJobResult struct {
 }
 
 func (c *CommandClient) RunScriptJob(name, id, input string) (*ScriptJobResult, error) {
-	cli := c.grpcClient()
-	if cli == nil {
-		return nil, errCommandDisconnected
+	cli, ctx, cancel, err := c.unaryContext(30 * time.Second)
+	if err != nil {
+		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	ctx = metadata.AppendToOutgoingContext(ctx, scriptJobIDHeader, id)
 	reply, err := cli.RunScriptJob(ctx, &pb.RunScriptJobRequest{Name: name, Input: input})

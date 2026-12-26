@@ -16,12 +16,8 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from .config import (
-    DEFAULT_GEO_BASE,
-    DEFAULT_UI_TARBALL,
-    GEO_DIR,
-    GEO_FILES,
-    UI_DIR,
-    BuildError,
+    DEFAULT_GEO_BASE, DEFAULT_UI_TARBALL, GEO_DIR, GEO_FILES, UI_DIR,
+    BuildError, nonempty_file, remove_path, sha256_file,
 )
 
 _USER_AGENT = "proxycat-build/1.0"
@@ -58,10 +54,7 @@ def download(url: str, destination: Path, *, attempts: int = 3) -> None:
                     expected = None
                 received = 0
                 with temporary.open("wb") as handle:
-                    while True:
-                        chunk = response.read(1024 * 1024)
-                        if not chunk:
-                            break
+                    while chunk := response.read(1024 * 1024):
                         handle.write(chunk)
                         received += len(chunk)
                 if expected is not None and received != expected:
@@ -88,10 +81,8 @@ def download(url: str, destination: Path, *, attempts: int = 3) -> None:
 def fetch_geo() -> None:
     GEO_DIR.mkdir(parents=True, exist_ok=True)
     for remote, local, url in geo_plan():
-        if remote == local:
-            print(f"  ↓ {local}", flush=True)
-        else:
-            print(f"  ↓ {local} (from {remote})", flush=True)
+        suffix = "" if remote == local else f" (from {remote})"
+        print(f"  ↓ {local}{suffix}", flush=True)
         download(url, GEO_DIR / local)
     print(f"  ✓ geo databases → {GEO_DIR}", flush=True)
 
@@ -113,10 +104,7 @@ def _extract_tarball(archive: Path, destination: Path) -> None:
     try:
         with tarfile.open(archive, "r:gz") as tar:
             _validate_tar_members(tar, destination)
-            if sys.version_info >= (3, 12):
-                tar.extractall(destination, filter="data")
-            else:  # pragma: no cover - macOS ships a modern Python
-                tar.extractall(destination)
+            tar.extractall(destination, **({"filter": "data"} if sys.version_info >= (3, 12) else {}))
     except (tarfile.TarError, OSError) as error:
         raise BuildError(f"could not extract {archive.name}: {error}") from error
 
@@ -124,12 +112,8 @@ def _extract_tarball(archive: Path, destination: Path) -> None:
 def _clear_directory(destination: Path) -> None:
     destination.mkdir(parents=True, exist_ok=True)
     for child in destination.iterdir():
-        if child.name == ".gitkeep":
-            continue
-        if child.is_dir() and not child.is_symlink():
-            shutil.rmtree(child)
-        else:
-            child.unlink()
+        if child.name != ".gitkeep":
+            remove_path(child)
 
 
 class _PanelEntry(HTMLParser):
@@ -151,7 +135,7 @@ class _PanelEntry(HTMLParser):
         if parts.scheme or parts.netloc:
             return
         asset = (self.root / unquote(parts.path).lstrip("/")).resolve()
-        if self.root not in asset.parents or not asset.is_file() or not asset.stat().st_size:
+        if self.root not in asset.parents or not nonempty_file(asset):
             raise BuildError(f"external UI is missing a required asset: {ref}")
 
 
@@ -170,14 +154,7 @@ def _fingerprint_directory(directory: Path) -> bytes:
             manifest.extend(_fingerprint_directory(entry))
         elif entry.is_file():
             manifest.append(0)
-            digest = hashlib.sha256()
-            with entry.open("rb") as handle:
-                while True:
-                    chunk = handle.read(1024 * 1024)
-                    if not chunk:
-                        break
-                    digest.update(chunk)
-            manifest.extend(digest.digest())
+            manifest.extend(sha256_file(entry))
         else:
             raise BuildError(f"unsupported file type in external UI: {entry}")
     return hashlib.sha256(manifest).digest()
@@ -191,7 +168,7 @@ def _sync_directory(destination: Path, source: Path) -> None:
             staged = Path(tmp) / "staged"
             shutil.copytree(source, staged)
             index = staged / "index.html"
-            if not index.is_file() or index.stat().st_size == 0:
+            if not nonempty_file(index):
                 raise BuildError("external UI is missing a non-empty index.html")
             entry = _PanelEntry(staged)
             entry.feed(index.read_text(encoding="utf-8"))
@@ -225,10 +202,7 @@ def fetch_ui() -> None:
         _extract_tarball(archive, extracted)
 
         entries = list(extracted.iterdir())
-        if len(entries) == 1 and entries[0].is_dir():
-            source = entries[0]
-        else:
-            source = extracted
+        source = entries[0] if len(entries) == 1 and entries[0].is_dir() else extracted
         _sync_directory(UI_DIR, source)
     print(f"  ✓ external UI → {UI_DIR}", flush=True)
 

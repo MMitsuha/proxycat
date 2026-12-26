@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import shutil
-
-from .config import BUILD_DIR, LIBMIHOMO_DIR, XCFRAMEWORK_PATH, XCODEPROJ_PATH, BuildError
+from .config import BUILD_DIR, LIBMIHOMO_DIR, XCFRAMEWORK_PATH, XCODEPROJ_PATH, BuildError, remove_path
 from .process import require, run
 
 TARGETS = ("all", "build", "project", "core")
@@ -18,15 +16,10 @@ def clean(target: str = "all", *, go_cache: bool = False) -> None:
     selected = paths.values() if target == "all" else (paths[target],)
     for path in selected:
         try:
-            if path.is_symlink() or path.is_file():
-                path.unlink()
-            elif path.is_dir():
-                shutil.rmtree(path)
-            else:
-                continue
+            if remove_path(path):
+                print(f"✓ removed {path}")
         except OSError as error:
             raise BuildError(f"could not remove {path}: {error}") from error
-        print(f"✓ removed {path}")
 
     if go:
         run([go, "clean", "-cache"], cwd=LIBMIHOMO_DIR)

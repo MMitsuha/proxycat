@@ -2,9 +2,7 @@ package libmihomo
 
 import (
 	"fmt"
-	"net/url"
 	"path"
-	"slices"
 	"strings"
 
 	"github.com/metacubex/mihomo/component/scriptjob"
@@ -195,29 +193,16 @@ func (m *moduleImporter) addScript(name string, opts map[string]string, source s
 		opts["cronexp"] = expression
 	}
 	if source == "" {
-		ref, err := url.Parse(opts["script-path"])
-		if err != nil || opts["script-path"] == "" {
-			m.warn("missing or malformed script URL")
+		ref, ok := m.resolveHTTPSResource(opts["script-path"], false, "missing or malformed script URL", "script requires an HTTPS URL without credentials")
+		if !ok {
 			return
 		}
-		if base, err := url.Parse(m.input.URL); err == nil && !ref.IsAbs() && base.IsAbs() {
-			ref = base.ResolveReference(ref)
-		}
-		if ref.Scheme != "https" || ref.Hostname() == "" || ref.User != nil {
-			m.warn("script requires an HTTPS URL without credentials")
-			return
-		}
-		ref.Fragment = ""
 		address := ref.String()
 		if name == "" {
 			name = path.Base(ref.Path)
 		}
-		if !slices.Contains(m.out.ScriptURLs, address) {
-			if len(m.out.ScriptURLs) >= 64 {
-				m.err = fmt.Errorf("module exceeds 64 script resources")
-				return
-			}
-			m.out.ScriptURLs = append(m.out.ScriptURLs, address)
+		if !m.registerResourceURL(&m.out.ScriptURLs, address, "script") {
+			return
 		}
 		var ready bool
 		source, ready = m.input.Scripts[address]
@@ -248,16 +233,15 @@ func (m *moduleImporter) addScript(name string, opts map[string]string, source s
 			adapter = rewrite.CompatScriptObject
 		}
 		code := adapter(source, opts["argument"], key.family, job)
-		m.size += len(code)
+		delta := len(code)
 		// The task and HTTP adapters have distinct entry points but their
 		// common input is still a single module resource.
 		other := key
 		other.job = !job
 		if m.scripts[other] != nil {
-			m.size -= len(source)
+			delta -= len(source)
 		}
-		if m.size > 4<<20 {
-			m.err = fmt.Errorf("expanded module is too large")
+		if !m.addSize(delta) {
 			return
 		}
 		script = &sharedScript{argument: opts["argument"], node: yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Anchor: fmt.Sprintf("script%d", len(m.scripts)), Value: code}}
@@ -291,7 +275,7 @@ func (m *moduleImporter) addScript(name string, opts map[string]string, source s
 	if binaryMode == "" {
 		binaryMode = opts["binary-body-mode"]
 	}
-	if strings.EqualFold(binaryMode, "true") || binaryMode == "1" {
+	if isModuleBoolTrue(binaryMode) {
 		action += "-binary"
 	}
 	entry["url"] = pattern

@@ -70,7 +70,7 @@ public enum DNSLookup {
     /// Accept DNS labels (including service names for SRV/TXT), never a URL,
     /// credentials, escaped query items or an arbitrary controller path.
     public static func name(_ input: String) -> String? {
-        var value = input.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        var value = input.trimmed.lowercased()
         if value.hasSuffix(".") { value.removeLast() }
         guard !value.isEmpty, value.utf8.count <= 253,
               value.split(separator: ".", omittingEmptySubsequences: false).allSatisfy({ label in
@@ -121,7 +121,7 @@ public enum DNSLookup {
             let info = node.pointee
             guard getnameinfo(info.ai_addr, info.ai_addrlen, &buffer, socklen_t(buffer.count),
                               nil, 0, NI_NUMERICHOST) == 0 else { continue }
-            let address = String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+            let address = String(cString: buffer)
             if !addresses.contains(address) { addresses.append(address) }
         }
         return addresses

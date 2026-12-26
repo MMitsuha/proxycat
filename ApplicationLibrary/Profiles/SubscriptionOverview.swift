@@ -62,9 +62,7 @@ struct SubscriptionOverview: View {
             NavigationStack {
                 SubscriptionEditor(profile: profile, alertsEnabled: store.subscriptionAlertsEnabled(for: profile))
             }
-            #if os(macOS)
-            .frame(minWidth: 500, idealWidth: 600, minHeight: 440, idealHeight: 600)
-            #endif
+            .proxyCatSheetFrame(minWidth: 500, idealWidth: 600, minHeight: 440, idealHeight: 600)
         }
     }
 }

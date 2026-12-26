@@ -2,10 +2,10 @@ package libmihomo
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"slices"
-	"sort"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -215,23 +215,19 @@ func renderEditorField(name string, raw json.RawMessage, indent int, newline str
 	if err != nil {
 		return "", err
 	}
-	var b strings.Builder
-	enc := yaml.NewEncoder(&b)
-	enc.SetIndent(2)
 	var node yaml.Node
 	if err = node.Encode(value); err != nil {
 		return "", err
 	}
 	quoteEditorMultiline(&node)
-	if err = enc.Encode(map[string]any{name: &node}); err != nil {
+	encoded, err := encodeYAML2(map[string]any{name: &node})
+	if err != nil {
 		return "", err
 	}
-	if err = enc.Close(); err != nil {
-		return "", err
-	}
-	lines := strings.Split(strings.TrimSuffix(b.String(), "\n"), "\n")
+	lines := strings.Split(strings.TrimSuffix(encoded, "\n"), "\n")
+	prefix := strings.Repeat(" ", indent)
 	for i, line := range lines {
-		lines[i] = strings.Repeat(" ", indent) + line
+		lines[i] = prefix + line
 	}
 	return strings.Join(lines, newline), nil
 }
@@ -345,11 +341,11 @@ func PatchMitmEditorConfig(original, latest string, changes []byte) (string, err
 		}
 		splices = append(splices, insertion)
 	}
-	sort.Slice(splices, func(i, j int) bool {
-		if splices[i].start == splices[j].start {
-			return splices[i].end < splices[j].end
+	slices.SortFunc(splices, func(a, b editorSplice) int {
+		if c := cmp.Compare(a.start, b.start); c != 0 {
+			return c
 		}
-		return splices[i].start < splices[j].start
+		return cmp.Compare(a.end, b.end)
 	})
 	var output strings.Builder
 	pos := 0

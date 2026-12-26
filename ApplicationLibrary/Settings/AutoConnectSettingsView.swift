@@ -18,9 +18,7 @@ public struct AutoConnectSettingsView: View {
     public init() {}
 
     public var body: some View {
-        @Bindable var store = store
-        @Bindable var environment = environment
-        return Form {
+        Form {
             masterSection
             if store.autoConnect.enabled {
                 ssidSection
@@ -50,25 +48,11 @@ public struct AutoConnectSettingsView: View {
                 #endif
             }
         }
-        .alert(
-            "Could not save",
-            isPresented: Binding(
-                get: { saveErrorMessage != nil },
-                set: { isShowing in
-                    if !isShowing {
-                        saveErrorMessage = nil
-                        // Clear the upstream error too so the alert
-                        // doesn't immediately re-fire on the next
-                        // observation.
-                        environment.autoConnectError = nil
-                    }
-                }
-            ),
-            presenting: saveErrorMessage
-        ) { _ in
-            Button("OK", role: .cancel) {}
-        } message: { message in
-            Text(message)
+        .errorAlert(saveErrorMessage, title: "Could not save") {
+            saveErrorMessage = nil
+            // Clear the upstream error too so the alert doesn't
+            // immediately re-fire on the next observation.
+            environment.autoConnectError = nil
         }
         .onChange(of: environment.autoConnectError) { _, newValue in
             // Defer the save-error alert if the Add-SSID alert is still

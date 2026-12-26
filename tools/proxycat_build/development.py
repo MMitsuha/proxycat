@@ -4,14 +4,15 @@ from __future__ import annotations
 
 import json
 import os
-import plistlib
 import re
 import tempfile
 from pathlib import Path
-from xml.parsers.expat import ExpatError
 
 from . import workflows, xcode
-from .config import BUILD_DIR, DEFAULT_CONFIGURATION, DEFAULT_SCHEME, BuildError, absolute_path
+from .config import (
+    BUILD_DIR, DEFAULT_SCHEME, BuildError, absolute_path, add_configuration,
+    add_derived_data, add_team, app_bundle_id, resolve_configuration, resolve_team,
+)
 from .output import display
 from .process import run
 
@@ -96,28 +97,16 @@ def _select(*, platform: str, device: str | None, booted: bool = False) -> str:
     return choices[0]["udid"]
 
 
-def _bundle_id(app: Path, *, macos: bool = False) -> str:
-    path = app / "Contents/Info.plist" if macos else app / "Info.plist"
-    try:
-        with path.open("rb") as file:
-            identifier = plistlib.load(file)["CFBundleIdentifier"]
-    except (OSError, ValueError, KeyError, TypeError, plistlib.InvalidFileException, ExpatError) as error:
-        raise BuildError(f"could not identify {app}: {error}") from error
-    if identifier != "io.proxycat.Pcat" and not (macos and identifier == "io.proxycat.Pcat.Preview"):
-        raise BuildError(f"unexpected ProxyCat app identifier: {identifier}")
-    return identifier
-
-
 def run_ios(
     *, platform: str, device: str | None = None, configuration: str | None = None,
     derived_data: Path | None = None, team: str | None = None,
 ) -> Path:
     simulator = platform == "sim"
-    if not simulator and not (team or os.environ.get("XCODE_DEVELOPMENT_TEAM")):
+    if not simulator and not resolve_team(team):
         raise BuildError("run device requires --team or XCODE_DEVELOPMENT_TEAM", exit_code=2)
     udid = _select(platform=platform, device=device)
     destination = "iOS Simulator" if simulator else "iOS"
-    configuration = configuration or os.environ.get("CONFIGURATION") or DEFAULT_CONFIGURATION
+    configuration = resolve_configuration(configuration)
     derived_data = derived_data or BUILD_DIR / f"run-{platform}"
     xcode.build_ios(
         simulator=simulator, scheme=DEFAULT_SCHEME, configuration=configuration, team=team,
@@ -125,7 +114,7 @@ def run_ios(
     )
     sdk = "iphonesimulator" if simulator else "iphoneos"
     app = derived_data / "Build/Products" / f"{configuration}-{sdk}" / "ProxyCat.app"
-    identifier = _bundle_id(app)
+    identifier = app_bundle_id(app)
     if simulator:
         run(["xcrun", "simctl", "bootstatus", udid, "-b"])
         run(["xcrun", "simctl", "install", udid, app])
@@ -151,7 +140,7 @@ def run_macos(
         raise BuildError("--app cannot be combined with macOS build options", exit_code=2)
     if app.suffix != ".app":
         raise BuildError("--app requires a macOS .app bundle", exit_code=2)
-    _bundle_id(app, macos=True)
+    app_bundle_id(app, macos=True)
     if install:
         app = xcode.install_macos_app(app)
     xcode.open_macos_app(app)
@@ -233,11 +222,10 @@ def register(add, commands) -> None:
     sim = group("sim", "Build, install and launch on an iOS Simulator", run_ios, platform="sim")
     device = group("device", "Build, install and launch on a paired iOS device", run_ios, platform="device")
     mac = group("macos", "Build and open ProxyCat or use an existing app", run_macos)
-    for platform in (sim, device, mac):
-        platform.add_argument("-c", "--configuration", choices=("Debug", "Release"))
-    device.add_argument("--team", help="Apple team ID (default: $XCODE_DEVELOPMENT_TEAM)")
+    add_configuration(sim, device, mac, choices=("Debug", "Release"))
+    add_team(device)
     signing = mac.add_mutually_exclusive_group()
-    signing.add_argument("--team", help="Apple team ID for VPN-enabled signing")
+    add_team(signing, help="Apple team ID for VPN-enabled signing")
     signing.add_argument("--adhoc", action="store_true", help="build the isolated preview")
     mac.add_argument("--app", type=absolute_path, help="open an existing ProxyCat.app without building")
     mac.add_argument("--install", action="store_true", help="install in /Applications before opening")
@@ -253,7 +241,6 @@ def register(add, commands) -> None:
     shots.add_argument("--only", action="append", metavar="SUITE[/TEST]",
                        help="repeat to select tests (default: node options and MITM settings)")
     shots.add_argument("--output", type=absolute_path, help="parent of a new run directory (default: build/screenshots)")
-    for parser in (sim, device, mac, shots):
-        parser.add_argument("--derived-data", type=absolute_path, help="Xcode DerivedData directory")
+    add_derived_data(sim, device, mac, shots)
     for parser in (sim, device, log, shots):
         parser.add_argument("--device", help="iOS device name or UDID (default: $SIMULATOR_UDID or $DEVICE_UDID)")

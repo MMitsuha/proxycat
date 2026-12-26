@@ -77,7 +77,7 @@ public final class ConnectionsStore {
 
     private func scheduleFilterDebounce() {
         filterDebounceTask?.cancel()
-        let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let query = searchQuery.trimmed
         if query.isEmpty {
             appliedQuery = ""
             recomputeFilter()
@@ -117,7 +117,7 @@ public final class ConnectionsStore {
 
     public func start() {
         guard pollTask == nil else { return }
-        appliedQuery = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        appliedQuery = searchQuery.trimmed
         generation &+= 1
         let generation = self.generation
         pollTask = Task { @MainActor [weak self] in

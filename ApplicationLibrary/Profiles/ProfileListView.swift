@@ -52,8 +52,7 @@ public struct ProfileListView: View {
                             SubscriptionOverview()
                         } label: {
                             HStack(spacing: 12) {
-                                ProxyCatIconTile(systemImage: "chart.pie.fill", tint: .indigo)
-                                Text("Subscriptions")
+                                ProxyCatRowLabel(title: "Subscriptions", systemImage: "chart.pie.fill", tint: .indigo)
                                 Spacer()
                                 Text(subscriptions.count.formatted()).foregroundStyle(.secondary)
                             }
@@ -105,9 +104,7 @@ public struct ProfileListView: View {
             }
         }
         .listStyle(.proxyCatGrouped)
-        #if os(iOS)
-        .listSectionSpacing(14)
-        #endif
+        .proxyCatSectionSpacing(14)
         .overlay {
             if !query.isEmpty && profiles.isEmpty && !profileStore.profiles.isEmpty {
                 ContentUnavailableView.search(text: query)
@@ -209,26 +206,12 @@ public struct ProfileListView: View {
                     ProfileMergeView(profiles: selectedProfiles, onFinish: exitSelection)
                 }
             }
-            #if os(macOS)
-            .frame(minWidth: 640, idealWidth: 720, minHeight: 460, idealHeight: 530)
-            #endif
+            .proxyCatSheetFrame(minWidth: 640, idealWidth: 720, minHeight: 460, idealHeight: 530)
         }
         .sheet(item: $shareItem) { item in
             ShareSheet(url: item.url)
         }
-        .alert(
-            "Edit Remote Profile?",
-            isPresented: Binding(
-                get: { pendingRemoteEdit != nil },
-                set: { if !$0 { pendingRemoteEdit = nil } }
-            ),
-            presenting: pendingRemoteEdit
-        ) { sheet in
-            Button("Cancel", role: .cancel) {}
-            Button("Continue Editing") { presentedSheet = sheet }
-        } message: { _ in
-            Text("The next update will overwrite your local changes to this profile.")
-        }
+        .remoteProfileEditAlert($pendingRemoteEdit) { presentedSheet = $0 }
         .errorAlert($actionError, title: "Action failed", hapticFeedback: true)
     }
 
@@ -415,8 +398,7 @@ public struct ProfileListView: View {
             ModuleListView()
         } label: {
             HStack(spacing: 12) {
-                ProxyCatIconTile(systemImage: "puzzlepiece.extension.fill", tint: .teal)
-                Text("Modules")
+                ProxyCatRowLabel(title: "Modules", systemImage: "puzzlepiece.extension.fill", tint: .teal)
                 Spacer()
                 ModuleCount()
                     .font(.subheadline)

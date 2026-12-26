@@ -15,7 +15,7 @@ from .config import (
     VERSION_FILE,
     BuildError,
 )
-from .process import capture, git_succeeds
+from .process import capture, git_capture, git_succeeds
 
 DEFAULT_MARKETING_VERSION = "0.1.0"
 DEFAULT_BUILD_NUMBER = "1"
@@ -25,35 +25,22 @@ def _env(env: Mapping[str, str] | None) -> Mapping[str, str]:
     return os.environ if env is None else env
 
 
-def marketing_version(
-    root: Path = ROOT,
-    env: Mapping[str, str] | None = None,
-) -> str:
-    override = _env(env).get("PROXYCAT_MARKETING_VERSION", "").strip()
-    if override:
+def marketing_version(root: Path = ROOT, env: Mapping[str, str] | None = None) -> str:
+    if override := _env(env).get("PROXYCAT_MARKETING_VERSION", "").strip():
         return override
-
-    version_file = root / VERSION_FILE.name
     try:
-        value = version_file.read_text(encoding="utf-8").strip()
+        return (root / VERSION_FILE.name).read_text(encoding="utf-8").strip() or DEFAULT_MARKETING_VERSION
     except OSError:
-        value = ""
-    return value or DEFAULT_MARKETING_VERSION
+        return DEFAULT_MARKETING_VERSION
 
 
-def build_number(
-    root: Path = ROOT,
-    env: Mapping[str, str] | None = None,
-) -> str:
-    override = _env(env).get("PROXYCAT_BUILD_NUMBER", "").strip()
-    if override:
+def build_number(root: Path = ROOT, env: Mapping[str, str] | None = None) -> str:
+    if override := _env(env).get("PROXYCAT_BUILD_NUMBER", "").strip():
         return override
-
     try:
-        value = capture(["git", "rev-list", "--count", "HEAD"], cwd=root)
+        return capture(["git", "rev-list", "--count", "HEAD"], cwd=root) or DEFAULT_BUILD_NUMBER
     except BuildError:
-        value = None
-    return value or DEFAULT_BUILD_NUMBER
+        return DEFAULT_BUILD_NUMBER
 
 
 def project_env(
@@ -91,9 +78,7 @@ def print_version() -> dict:
 
 
 def _git_short(directory: Path, length: int) -> str | None:
-    return capture(
-        ["git", "-C", str(directory), "rev-parse", f"--short={length}", "HEAD"]
-    )
+    return git_capture(directory, "rev-parse", f"--short={length}", "HEAD")
 
 
 def resolve_mihomo_version(mihomo_dir: Path = MIHOMO_DIR) -> str:
@@ -101,43 +86,28 @@ def resolve_mihomo_version(mihomo_dir: Path = MIHOMO_DIR) -> str:
     if short is None:
         return "unknown"
 
-    exact = capture(
-        ["git", "-C", str(mihomo_dir), "describe", "--tags", "--exact-match", "HEAD"]
-    )
+    exact = git_capture(mihomo_dir, "describe", "--tags", "--exact-match", "HEAD")
     if exact:
         return exact
     if git_succeeds(mihomo_dir, "merge-base", "--is-ancestor", "HEAD", "origin/Meta"):
         return f"meta-{short}"
     if git_succeeds(mihomo_dir, "merge-base", "--is-ancestor", "HEAD", "origin/Alpha"):
         return f"alpha-{short}"
-    return (
-        capture(
-            ["git", "-C", str(mihomo_dir), "describe", "--tags", "--always"]
-        )
-        or short
-    )
+    return git_capture(mihomo_dir, "describe", "--tags", "--always") or short
 
 
 def compose_ldflags(
-    *,
-    version: str,
-    build_time: str,
-    wrapper_tag: str,
-    mihomo_commit: str,
-    wrapper_commit: str,
+    *, version: str, build_time: str, wrapper_tag: str, mihomo_commit: str, wrapper_commit: str,
 ) -> str:
-    return " ".join(
-        [
-            "-s",
-            "-w",
-            f"-X 'github.com/metacubex/mihomo/constant.Version={version}'",
-            f"-X 'github.com/metacubex/mihomo/constant.BuildTime={build_time}'",
-            f"-X 'github.com/proxycat/libmihomo.wrapperBuildTime={build_time}'",
-            f"-X 'github.com/proxycat/libmihomo.wrapperBuildTag={wrapper_tag}'",
-            f"-X 'github.com/proxycat/libmihomo.mihomoCommit={mihomo_commit}'",
-            f"-X 'github.com/proxycat/libmihomo.wrapperCommit={wrapper_commit}'",
-        ]
-    )
+    values = {
+        "github.com/metacubex/mihomo/constant.Version": version,
+        "github.com/metacubex/mihomo/constant.BuildTime": build_time,
+        "github.com/proxycat/libmihomo.wrapperBuildTime": build_time,
+        "github.com/proxycat/libmihomo.wrapperBuildTag": wrapper_tag,
+        "github.com/proxycat/libmihomo.mihomoCommit": mihomo_commit,
+        "github.com/proxycat/libmihomo.wrapperCommit": wrapper_commit,
+    }
+    return " ".join(["-s", "-w", *(f"-X '{key}={val}'" for key, val in values.items())])
 
 
 @dataclass(frozen=True, slots=True)

@@ -184,50 +184,63 @@ struct VPNMenu: View {
 
     private var quickActions: some View {
         HStack(spacing: 8) {
-            Button {
+            quickActionButton(
+                title: "Reload", systemImage: "arrow.clockwise",
+                help: "Reload profile", isBusy: false,
+                disabled: !isLive || profiles.active == nil || (isApplying && !reloadFailed),
+                accessibilityID: "vpnMenu.reload",
+                labelFromHelp: false
+            ) {
                 pendingRevision = environment.configurationRevision
                 reloadFailed = false
                 feedback = nil
                 Task { await environment.reloadSelection() }
-            } label: {
-                Label("Reload", systemImage: "arrow.clockwise")
-                    .frame(maxWidth: .infinity)
             }
-            .help("Reload profile")
             .keyboardShortcut("r")
-            .disabled(!isLive || profiles.active == nil || (isApplying && !reloadFailed))
-            .accessibilityIdentifier("vpnMenu.reload")
-            Button {
+            quickActionButton(
+                title: "Update all", systemImage: "arrow.down.circle",
+                help: "Refresh Remote Profiles", isBusy: isUpdating,
+                disabled: isUpdating || !profiles.profiles.contains { $0.remoteURL != nil },
+                accessibilityID: "vpnMenu.update"
+            ) {
                 Task { await updateSubscriptions() }
-            } label: {
-                if isUpdating {
-                    ProgressView().controlSize(.mini).frame(maxWidth: .infinity)
-                } else {
-                    Label("Update all", systemImage: "arrow.down.circle").frame(maxWidth: .infinity)
-                }
             }
-            .help("Refresh Remote Profiles")
-            .accessibilityLabel(Text("Refresh Remote Profiles"))
             .keyboardShortcut("r", modifiers: [.command, .shift])
-            .disabled(isUpdating || !profiles.profiles.contains { $0.remoteURL != nil })
-            .accessibilityIdentifier("vpnMenu.update")
-            Button {
+            quickActionButton(
+                title: "Flush DNS", systemImage: "wind",
+                help: "Flush DNS cache", isBusy: isFlushing,
+                disabled: !isLive || isFlushing,
+                accessibilityID: "vpnMenu.dns"
+            ) {
                 Task { await flushDNS() }
-            } label: {
-                if isFlushing {
-                    ProgressView().controlSize(.mini).frame(maxWidth: .infinity)
-                } else {
-                    Label("Flush DNS", systemImage: "wind").frame(maxWidth: .infinity)
-                }
             }
-            .help("Flush DNS cache")
-            .accessibilityLabel(Text("Flush DNS cache"))
-            .disabled(!isLive || isFlushing)
-            .accessibilityIdentifier("vpnMenu.dns")
         }
         .lineLimit(1)
         .minimumScaleFactor(0.8)
         .controlSize(.small)
+    }
+
+    private func quickActionButton(
+        title: LocalizedStringKey,
+        systemImage: String,
+        help: LocalizedStringKey,
+        isBusy: Bool,
+        disabled: Bool,
+        accessibilityID: String,
+        labelFromHelp: Bool = true,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            if isBusy {
+                ProgressView().controlSize(.mini).frame(maxWidth: .infinity)
+            } else {
+                Label(title, systemImage: systemImage).frame(maxWidth: .infinity)
+            }
+        }
+        .help(help)
+        .accessibilityLabel(Text(labelFromHelp ? help : title))
+        .disabled(disabled)
+        .accessibilityIdentifier(accessibilityID)
     }
 
     private func updateSubscriptions() async {

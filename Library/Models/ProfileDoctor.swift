@@ -53,7 +53,6 @@ public enum ProfileDoctor {
 
     static func inspect(yaml: String, settings: RuntimeSettings.Snapshot = .defaults) throws -> [Finding] {
         let snapshot = try JSONEncoder().encode(settings)
-        let data = try LibmihomoBridge.call { LibmihomoDiagnoseProfile(yaml, snapshot, &$0) }
-        return try JSONDecoder().decode([Finding].self, from: data ?? Data())
+        return try LibmihomoBridge.decodeJSON { LibmihomoDiagnoseProfile(yaml, snapshot, &$0) }
     }
 }

@@ -9,7 +9,7 @@ public struct LogView: View {
     @Environment(\.timeZone) private var timeZone
     @State private var model = LogViewModel()
     @State private var showMitmLogs = false
-    @State private var shareItem: LogExportItem?
+    @State private var shareItem: ShareFileItem?
     @State private var shareError: String?
 
     public init() {}
@@ -82,18 +82,12 @@ public struct LogView: View {
     private func shareVisibleLogs() {
         do {
             if let url = try model.writeExportFile(timeZone: timeZone) {
-                shareItem = LogExportItem(url: url)
+                shareItem = ShareFileItem(url: url)
             }
         } catch {
             shareError = error.localizedDescription
         }
     }
-}
-
-/// Identifiable wrapper so an export URL can drive `.sheet(item:)`.
-private struct LogExportItem: Identifiable {
-    let url: URL
-    var id: URL { url }
 }
 
 // MARK: - Toolbar

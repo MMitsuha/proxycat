@@ -95,7 +95,7 @@ public enum FilePath {
               let raw = String(data: data, encoding: .utf8)
         else { return nil }
         return resolvedActiveLogPath(
-            storedPath: raw.trimmingCharacters(in: .whitespacesAndNewlines),
+            storedPath: raw.trimmed,
             logsDirectory: logsDirectory
         )
     }

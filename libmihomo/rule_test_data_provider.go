@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/klauspost/compress/zstd"
-	"github.com/metacubex/mihomo/common/structure"
 	"github.com/metacubex/mihomo/config"
 	C "github.com/metacubex/mihomo/constant"
 	P "github.com/metacubex/mihomo/constant/provider"
@@ -71,16 +70,12 @@ func (d *ruleTestData) loadProvider(name string) (result ruleTestCheck) {
 		return missing
 	}
 	var schema struct {
-		Type     string              `provider:"type"`
-		Behavior string              `provider:"behavior"`
-		Format   string              `provider:"format,omitempty"`
-		Path     string              `provider:"path,omitempty"`
-		URL      string              `provider:"url,omitempty"`
-		Payload  []string            `provider:"payload,omitempty"`
-		Header   map[string][]string `provider:"header,omitempty"`
+		providerSource
+		Behavior string   `provider:"behavior"`
+		Format   string   `provider:"format,omitempty"`
+		Payload  []string `provider:"payload,omitempty"`
 	}
-	decoder := structure.NewDecoder(structure.Option{TagName: "provider", WeaklyTypedInput: true})
-	if decoder.Decode(fields, &schema) != nil {
+	if providerStructureDecoder.Decode(fields, &schema) != nil {
 		return missing
 	}
 	behavior, err := P.ParseBehavior(schema.Behavior)

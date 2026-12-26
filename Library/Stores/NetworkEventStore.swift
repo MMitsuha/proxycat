@@ -66,41 +66,27 @@ public final class NetworkEventStore: Sendable {
 
     // Writes use atomic replacement, so readers see a complete old or new file.
     private func read(from url: URL) throws -> [NetworkEvent] {
-        guard FileManager.default.fileExists(atPath: url.path) else { return [] }
         do {
             let data = try Data(contentsOf: url)
             let events = try JSONDecoder().decode([NetworkEvent].self, from: data)
             return Array(events.prefix(capacity))
-        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+        } catch where error.isFileNotFound {
             return []
         }
     }
 
     private func write(adding event: NetworkEvent?) throws {
         // Exclude the directory so atomic replacements stay out of backups.
-        var directory = url.deletingLastPathComponent()
-        try FileManager.default.createDirectory(
-            at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
-        )
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        try directory.setResourceValues(values)
-
-        var coordinationError: NSError?
-        var result = Result<Void, Error>.failure(CocoaError(.fileWriteUnknown))
-        NSFileCoordinator().coordinate(writingItemAt: url, options: [], error: &coordinationError) { location in
-            result = Result {
-                var events: [NetworkEvent] = []
-                if let event {
-                    events = try read(from: location)
-                    // Writes from different processes may arrive out of timestamp order.
-                    let index = events.firstIndex { $0.date <= event.date } ?? events.endIndex
-                    events.insert(event, at: index)
-                }
-                try JSONFileStore.save(Array(events.prefix(capacity)), to: location.path)
+        try FileManager.default.createPrivateDirectory(at: url.deletingLastPathComponent())
+        try NSFileCoordinator.coordinateWrite(at: url) { location in
+            var events: [NetworkEvent] = []
+            if let event {
+                events = try read(from: location)
+                // Writes from different processes may arrive out of timestamp order.
+                let index = events.firstIndex { $0.date <= event.date } ?? events.endIndex
+                events.insert(event, at: index)
             }
+            try JSONFileStore.save(Array(events.prefix(capacity)), to: location.path)
         }
-        if let coordinationError { throw coordinationError }
-        try result.get()
     }
 }

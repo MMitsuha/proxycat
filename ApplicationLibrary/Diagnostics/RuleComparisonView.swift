@@ -85,8 +85,7 @@ private struct RuleComparisonDetails: View {
                         outcome(entry.after, title: "After change")
                     } header: {
                         VStack(alignment: .leading, spacing: 4) {
-                            let host = entry.host.contains(":") ? "[\(entry.host)]" : entry.host
-                            Text(verbatim: "\(entry.network.rawValue)  \(host):\(entry.port)")
+                            Text(verbatim: "\(entry.network.rawValue)  \(formattedRuleEndpoint(host: entry.host, port: entry.port))")
                                 .textCase(nil)
                             if entry.ruleChanged {
                                 Label("Matching rule changed", systemImage: "arrow.left.arrow.right")

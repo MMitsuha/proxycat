@@ -232,6 +232,28 @@ func (p *loonReader) call() (string, []string, bool) {
 	}
 }
 
+func tokenizeLoonCondition(line string, values map[string]string) ([]string, bool) {
+	if len(line) > 16<<10 {
+		return nil, false
+	}
+	var words []string
+	for line = strings.TrimSpace(line); line != ""; line = strings.TrimSpace(line) {
+		token := loonTerm.FindString(line)
+		if token == "" || len(words) >= 256 {
+			return nil, false
+		}
+		line = line[len(token):]
+		if strings.HasPrefix(token, "${") {
+			if value, found := values[token[2:len(token)-1]]; found {
+				data, _ := json.Marshal(value)
+				token = string(data)
+			}
+		}
+		words = append(words, token)
+	}
+	return words, true
+}
+
 func (m *moduleImporter) conditionalLine(line string, script bool) {
 	ok := false
 	start := len(m.tls.Rules)
@@ -249,25 +271,11 @@ func (m *moduleImporter) conditionalLine(line string, script bool) {
 			return
 		}
 	}
-	p := loonReader{side: strings.ToLower(prefix[1])}
-	line = line[len(prefix[0]):]
-	if len(line) > 16<<10 {
+	words, valid := tokenizeLoonCondition(line[len(prefix[0]):], m.values)
+	if !valid {
 		return
 	}
-	for line = strings.TrimSpace(line); line != ""; line = strings.TrimSpace(line) {
-		token := loonTerm.FindString(line)
-		if token == "" || len(p.words) >= 256 {
-			return
-		}
-		line = line[len(token):]
-		if strings.HasPrefix(token, "${") {
-			if value, found := m.values[token[2:len(token)-1]]; found {
-				data, _ := json.Marshal(value)
-				token = string(data)
-			}
-		}
-		p.words = append(p.words, token)
-	}
+	p := loonReader{side: strings.ToLower(prefix[1]), words: words}
 	var groups [][]rewrite.RawMatch
 	if !app {
 		groups = p.expression(0)
@@ -285,16 +293,15 @@ func (m *moduleImporter) conditionalLine(line string, script bool) {
 		return
 	}
 	pattern := ".*"
-	if len(groups) == 1 {
+	if p.capture != "" {
+		pattern = p.pattern
+	} else if len(groups) == 1 {
 		for _, term := range groups[0] {
 			if term.Field == "url" {
 				pattern = term.Pattern
 				break
 			}
 		}
-	}
-	if p.capture != "" {
-		pattern = p.pattern
 	}
 	var edits []string
 	for {
@@ -303,120 +310,13 @@ func (m *moduleImporter) conditionalLine(line string, script bool) {
 			return
 		}
 		if script {
-			if name != "script" || len(args) < 1 || len(args) > 2 {
+			if !m.conditionalScript(&p, app, prefix[1], pattern, name, args) {
 				return
 			}
-			opts := map[string]string{"script-path": unquoteModule(args[0]), "type": "http-" + p.side, "pattern": pattern}
-			if app {
-				opts["type"] = p.side
-				if strings.HasPrefix(p.side, "cron") {
-					opts["type"] = "cron"
-					opts["cronexp"] = unquoteModule(strings.TrimSpace(prefix[1][4:]))
-				}
-			}
-			if len(args) == 2 {
-				if strings.HasPrefix(args[1], "{") {
-					data, valid := m.typedArgument(args[1])
-					if !valid {
-						return
-					}
-					opts["argument"] = data
-					opts["__typed-argument"] = "true"
-				} else {
-					opts["argument"] = unquoteModule(args[1])
-				}
-			}
-			if p.take("with") {
-				for {
-					key := p.next()
-					if !p.take("=") {
-						return
-					}
-					value := unquoteModule(p.next())
-					if value == "" {
-						return
-					}
-					switch key {
-					case "tag":
-						opts["tag"] = value
-					case "binary_body_mode":
-						opts["binary-mode"] = value
-					case "enable":
-						opts["enabled"] = value
-					case "timeout", "requires_body", "debug", "img_url":
-					default:
-						return
-					}
-					if !p.take(",") {
-						break
-					}
-				}
-			}
-			if len(p.words) != 0 {
-				return
-			}
-			m.addScript(opts["tag"], opts, "")
 			break
 		}
-		verb, sideAction := strings.CutPrefix(name, p.side+".")
-		if sideAction && strings.HasPrefix(verb, "json.") && verb != "json.jq" && verb != "json.jq_file" {
-			edit := moduleJSONEdit("body-"+strings.ReplaceAll(verb, ".", "-"), args)
-			if edit == "" {
-				return
-			}
-			edits = append(edits, edit)
-		} else {
-			if len(edits) > 0 {
-				return
-			}
-			header := sideAction && strings.HasPrefix(verb, "header.")
-			if !header && len(p.words) != 0 {
-				return
-			}
-			for i, arg := range args {
-				args[i] = loonPattern(arg)
-			}
-			rule := map[string]any{"url": pattern}
-			switch {
-			case header:
-				op := strings.TrimPrefix(verb, "header.")
-				if op == "replace" {
-					op = "replace-regex"
-				}
-				before := len(m.tls.Rules)
-				m.headerOperations(pattern, p.side, "header-"+op, args)
-				if before == len(m.tls.Rules) {
-					return
-				}
-			case sideAction && verb == "body.replace" && len(args) == 2:
-				rule["action"], rule["old"], rule["new"] = p.side+"-body", args[0], args[1]
-			case sideAction && (verb == "json.jq" || verb == "json.jq_file") && len(args) == 1:
-				if verb == "json.jq_file" {
-					args[0] = "jq-path=" + args[0]
-				}
-				m.jsonRule(pattern, p.side+"-json", args)
-			case p.side != "request":
-				return
-			case name == "reject" && len(args) == 0:
-				rule["action"] = "reject-drop"
-			case name == "reject" && len(args) <= 2:
-				body := ""
-				if len(args) == 2 {
-					body = args[1]
-				}
-				m.localAnswer(pattern, []byte(body), args[0], nil)
-			case (name == "reject_array" || name == "reject_dict" || name == "reject_img") && len(args) == 1 && args[0] == "200":
-				rule["action"] = strings.ReplaceAll(name, "_", "-")
-			case name == "redirect" && len(args) == 2 && (args[0] == "302" || args[0] == "307"):
-				rule["action"], rule["new"] = args[0], args[1]
-			case name == "url.replace" && len(args) == 1:
-				rule["action"], rule["new"] = "transparent", args[0]
-			default:
-				return
-			}
-			if rule["action"] != nil {
-				m.tls.Rules = append(m.tls.Rules, rule)
-			}
+		if !m.conditionalRewrite(&p, pattern, name, args, &edits) {
+			return
 		}
 		if !p.take("|") {
 			break
@@ -452,4 +352,125 @@ func (m *moduleImporter) conditionalLine(line string, script bool) {
 		rule["when-any"] = groups
 	}
 	ok = true
+}
+
+func (m *moduleImporter) conditionalScript(p *loonReader, app bool, rawPrefix, pattern, name string, args []string) bool {
+	if name != "script" || len(args) < 1 || len(args) > 2 {
+		return false
+	}
+	opts := map[string]string{"script-path": unquoteModule(args[0]), "type": "http-" + p.side, "pattern": pattern}
+	if app {
+		opts["type"] = p.side
+		if strings.HasPrefix(p.side, "cron") {
+			opts["type"] = "cron"
+			opts["cronexp"] = unquoteModule(strings.TrimSpace(rawPrefix[4:]))
+		}
+	}
+	if len(args) == 2 {
+		if strings.HasPrefix(args[1], "{") {
+			data, valid := m.typedArgument(args[1])
+			if !valid {
+				return false
+			}
+			opts["argument"] = data
+			opts["__typed-argument"] = "true"
+		} else {
+			opts["argument"] = unquoteModule(args[1])
+		}
+	}
+	if p.take("with") {
+		for {
+			key := p.next()
+			if !p.take("=") {
+				return false
+			}
+			value := unquoteModule(p.next())
+			if value == "" {
+				return false
+			}
+			switch key {
+			case "tag":
+				opts["tag"] = value
+			case "binary_body_mode":
+				opts["binary-mode"] = value
+			case "enable":
+				opts["enabled"] = value
+			case "timeout", "requires_body", "debug", "img_url":
+			default:
+				return false
+			}
+			if !p.take(",") {
+				break
+			}
+		}
+	}
+	if len(p.words) != 0 {
+		return false
+	}
+	m.addScript(opts["tag"], opts, "")
+	return true
+}
+
+func (m *moduleImporter) conditionalRewrite(p *loonReader, pattern, name string, args []string, edits *[]string) bool {
+	verb, sideAction := strings.CutPrefix(name, p.side+".")
+	if sideAction && strings.HasPrefix(verb, "json.") && verb != "json.jq" && verb != "json.jq_file" {
+		edit := moduleJSONEdit("body-"+strings.ReplaceAll(verb, ".", "-"), args)
+		if edit == "" {
+			return false
+		}
+		*edits = append(*edits, edit)
+		return true
+	}
+	if len(*edits) > 0 {
+		return false
+	}
+	header := sideAction && strings.HasPrefix(verb, "header.")
+	if !header && len(p.words) != 0 {
+		return false
+	}
+	for i, arg := range args {
+		args[i] = loonPattern(arg)
+	}
+	rule := map[string]any{"url": pattern}
+	switch {
+	case header:
+		op := strings.TrimPrefix(verb, "header.")
+		if op == "replace" {
+			op = "replace-regex"
+		}
+		before := len(m.tls.Rules)
+		m.headerOperations(pattern, p.side, "header-"+op, args)
+		if before == len(m.tls.Rules) {
+			return false
+		}
+	case sideAction && verb == "body.replace" && len(args) == 2:
+		rule["action"], rule["old"], rule["new"] = p.side+"-body", args[0], args[1]
+	case sideAction && (verb == "json.jq" || verb == "json.jq_file") && len(args) == 1:
+		if verb == "json.jq_file" {
+			args[0] = "jq-path=" + args[0]
+		}
+		m.jsonRule(pattern, p.side+"-json", args)
+	case p.side != "request":
+		return false
+	case name == "reject" && len(args) == 0:
+		rule["action"] = "reject-drop"
+	case name == "reject" && len(args) <= 2:
+		body := ""
+		if len(args) == 2 {
+			body = args[1]
+		}
+		m.localAnswer(pattern, []byte(body), args[0], nil)
+	case (name == "reject_array" || name == "reject_dict" || name == "reject_img") && len(args) == 1 && args[0] == "200":
+		rule["action"] = strings.ReplaceAll(name, "_", "-")
+	case name == "redirect" && len(args) == 2 && (args[0] == "302" || args[0] == "307"):
+		rule["action"], rule["new"] = args[0], args[1]
+	case name == "url.replace" && len(args) == 1:
+		rule["action"], rule["new"] = "transparent", args[0]
+	default:
+		return false
+	}
+	if rule["action"] != nil {
+		m.tls.Rules = append(m.tls.Rules, rule)
+	}
+	return true
 }

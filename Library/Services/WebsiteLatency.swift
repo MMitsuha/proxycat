@@ -28,12 +28,7 @@ public enum WebsiteLatency {
 
     public static func measureAll() async throws -> [Site: Sample] {
         // A new session keeps each round on the current network route.
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.urlCache = nil
-        configuration.httpShouldSetCookies = false
-        configuration.timeoutIntervalForRequest = 5
-        configuration.timeoutIntervalForResource = 5
-        let session = URLSession(configuration: configuration)
+        let session = URLSession(configuration: .ephemeralNoStorage(requestTimeout: 5))
         defer { session.invalidateAndCancel() }
         return try await measureAll(using: session)
     }
@@ -69,9 +64,7 @@ public enum WebsiteLatency {
                   http.statusCode == site.expectedStatus else {
                 return .unavailable
             }
-            let elapsed = start.duration(to: .now).components
-            let milliseconds = elapsed.seconds * 1_000 + elapsed.attoseconds / 1_000_000_000_000_000
-            return .milliseconds(max(1, Int(milliseconds)))
+            return .milliseconds(NetworkDiagnostics.elapsed(since: start))
         } catch {
             try Task.checkCancellation()
             return .unavailable

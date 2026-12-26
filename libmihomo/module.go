@@ -89,28 +89,30 @@ func CompileModule(inputJSON string) string {
 			output.Error = err.Error()
 		}
 	}
-	if output.Parameters == nil {
-		output.Parameters = []moduleParameter{}
-	}
-	if output.Warnings == nil {
-		output.Warnings = []string{}
-	}
-	if output.ScriptURLs == nil {
-		output.ScriptURLs = []string{}
-	}
-	if output.FileURLs == nil {
-		output.FileURLs = []string{}
-	}
-	if output.Panels == nil {
-		output.Panels = []modulePanel{}
-	}
+	output.Parameters = nonNilSlice(output.Parameters)
+	output.Warnings = nonNilSlice(output.Warnings)
+	output.ScriptURLs = nonNilSlice(output.ScriptURLs)
+	output.FileURLs = nonNilSlice(output.FileURLs)
+	output.Panels = nonNilSlice(output.Panels)
 	for i := range output.Parameters {
-		if output.Parameters[i].Choices == nil {
-			output.Parameters[i].Choices = []string{}
-		}
+		output.Parameters[i].Choices = nonNilSlice(output.Parameters[i].Choices)
 	}
 	data, _ := json.Marshal(output)
 	return string(data)
+}
+
+func missingModuleResource(input moduleInput, output moduleOutput) string {
+	for _, address := range output.ScriptURLs {
+		if input.Scripts[address] == "" {
+			return "script"
+		}
+	}
+	for _, address := range output.FileURLs {
+		if _, ok := input.Files[address]; !ok {
+			return "file"
+		}
+	}
+	return ""
 }
 
 func (in *moduleInput) resolveScripts(owners map[int]moduleInput) error {
@@ -211,15 +213,11 @@ func decodeModuleCatalog(source io.Reader, raw *config.RawConfig) ([]config.RawM
 		if err != nil {
 			return nil, fmt.Errorf("module %d: %w", i+1, err)
 		}
-		for _, url := range result.ScriptURLs {
-			if record.Scripts[url] == "" {
-				return nil, fmt.Errorf("module %d: missing script", i+1)
-			}
-		}
-		for _, url := range result.FileURLs {
-			if _, ok := record.Files[url]; !ok {
-				return nil, fmt.Errorf("module %d: missing resource", i+1)
-			}
+		switch missingModuleResource(record, result) {
+		case "script":
+			return nil, fmt.Errorf("module %d: missing script", i+1)
+		case "file":
+			return nil, fmt.Errorf("module %d: missing resource", i+1)
 		}
 		if err := routes.append(result.Routes); err != nil {
 			return nil, fmt.Errorf("module %d: %w", i+1, err)

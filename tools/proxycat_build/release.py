@@ -10,7 +10,7 @@ from datetime import date
 from pathlib import Path
 
 from . import github_packages, project, versions, workflows, xcode
-from .config import ROOT, BuildError, absolute_path
+from .config import ROOT, BuildError, absolute_path, add_platform, add_team, nonempty_file
 from .process import require, run
 
 _NUMBER = r"(?:0|[1-9][0-9]*)"
@@ -293,7 +293,7 @@ def _packages(assets: list[Path]) -> list[Path]:
         if (any(char in str(path) for char in "*?[]#\\")
                 or not re.fullmatch(r"(?:ProxyCat|Pcat)(?:[-_.][A-Za-z0-9]+)*\.(?:ipa|pkg|dmg)",
                                     path.name)
-                or path.is_symlink() or not path.is_file() or not path.stat().st_size):
+                or not nonempty_file(path, follow_symlinks=False)):
             raise BuildError(f"expected a nonempty ProxyCat IPA, PKG or DMG file: {path}")
         name = path.name.casefold()
         if name in names:
@@ -319,8 +319,7 @@ def github(
     *, version: str | None = None, assets: list[Path] | None = None,
     packages_dir: Path | None = None, notes_file: Path | None = None, draft: bool = False,
 ) -> dict:
-    if version is None:
-        version = _version()
+    version = version or _version()
     _parts(version)
     if packages_dir is not None:
         packages = _packages(list(github_packages.paths(packages_dir, version)))
@@ -367,25 +366,22 @@ def register(add, commands) -> None:
     actions = commands(version)
     version.set_defaults(command="version")
     change = actions("set", "Write X.Y.Z to VERSION", set_version, command="version")
-    change.add_argument("version", metavar="X.Y.Z")
     increment = actions("bump", "Increment one component of VERSION", bump, command="version")
     increment.add_argument("part", choices=("patch", "minor", "major"))
     online = actions("check", "Check App Store Connect for conflicts", _check_online, command="version")
-    online.add_argument("--platform", choices=("ios", "macos"), default="ios")
+    add_platform(online, default="ios")
 
     group = commands(add("release", "Check, prepare or publish a ProxyCat release"), "action")
     checks = group("check", "Check checkout, versions, signing, extensions and tests", check)
-    checks.add_argument("--team", help="Apple team ID (default: $XCODE_DEVELOPMENT_TEAM)")
+    add_team(checks)
     checks.add_argument("--skip-tests", action="store_true", help="skip Go, Python and Swift tests")
     prep = group("prepare", "Archive pending notes, update VERSION and regenerate Xcode", prepare)
-    prep.add_argument("version", metavar="X.Y.Z")
     prep.add_argument("--notes-file", type=Path, help="curated Markdown groups for the new release")
-    group("tag", "Create a local annotated tag on the prepared commit", tag).add_argument(
-        "version", metavar="X.Y.Z"
-    )
+    tagging = group("tag", "Create a local annotated tag on the prepared commit", tag)
     verify = group("verify-tag", "Check the annotated tag, checkout, VERSION and changelog", verify_tag)
-    verify.add_argument("version", metavar="X.Y.Z")
     verify.add_argument("--commit", help="expected push commit or annotated tag object ID")
+    for parser in (change, prep, tagging, verify):
+        parser.add_argument("version", metavar="X.Y.Z")
     pair = group("package", "Build the unsigned iOS IPA and the macOS preview DMG", package)
     pair.add_argument("--output", type=Path, help="new directory (default: build/github/VERSION)")
     publish = group("github", "Create a GitHub release from an existing pushed tag", github)

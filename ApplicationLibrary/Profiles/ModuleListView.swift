@@ -58,8 +58,7 @@ struct ModuleListView: View {
                     debugTarget = DebugTarget()
                 } label: {
                     HStack(spacing: 12) {
-                        ProxyCatIconTile(systemImage: "ladybug", tint: .teal)
-                        Text("Module Debug Workbench")
+                        ProxyCatRowLabel(title: "Module Debug Workbench", systemImage: "ladybug", tint: .teal)
                         Spacer(minLength: 0)
                     }
                     .contentShape(Rectangle())
@@ -116,17 +115,13 @@ struct ModuleListView: View {
             NavigationStack {
                 ModuleEditorView(module: editor.module, remote: editor.remote)
             }
-            #if os(macOS)
-            .frame(minWidth: 580, idealWidth: 680, minHeight: 460, idealHeight: 580)
-            #endif
+            .proxyCatSheetFrame(minWidth: 580, idealWidth: 680, minHeight: 460, idealHeight: 580)
         }
         .sheet(item: $debugTarget) { target in
             NavigationStack {
                 ModuleDebugView(modules: store.modules, initialID: target.moduleID)
             }
-            #if os(macOS)
-            .frame(minWidth: 580, idealWidth: 720, minHeight: 500, idealHeight: 720)
-            #endif
+            .proxyCatSheetFrame(minWidth: 580, idealWidth: 720, minHeight: 500, idealHeight: 720)
         }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.data]) { result in
             Task {
@@ -139,9 +134,7 @@ struct ModuleListView: View {
                 }
             }
         }
-        .alert("Delete Module?", isPresented: Binding(
-            get: { deletion != nil }, set: { if !$0 { deletion = nil } }
-        ), presenting: deletion) { module in
+        .alert("Delete Module?", isPresented: .isPresent($deletion), presenting: deletion) { module in
             Button("Delete", role: .destructive) {
                 run { try store.remove(id: module.id) }
                 #if os(iOS)

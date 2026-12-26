@@ -69,8 +69,8 @@ public struct RuleTestView: View {
         .proxyCatForm()
         .navigationTitle("Rule Test")
         .proxyCatInlineTitle()
-        #if os(iOS)
         .scrollDismissesKeyboard(.interactively)
+        #if os(iOS)
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
@@ -122,9 +122,7 @@ public struct RuleTestView: View {
                 .focused($editing)
                 .onSubmit(submit)
                 .accessibilityIdentifier("ruleTest.destination")
-                #if os(iOS)
-                .keyboardType(.URL)
-                #endif
+                .proxyCatKeyboard(.url)
             Picker("Protocol", selection: $draft.network) {
                 ForEach(RuleTestCase.Network.allCases, id: \.self) { network in
                     Text(verbatim: network.rawValue).tag(network)
@@ -137,9 +135,7 @@ public struct RuleTestView: View {
                     .multilineTextAlignment(.trailing)
                     .focused($editing)
                     .accessibilityIdentifier("ruleTest.port")
-                    #if os(iOS)
-                    .keyboardType(.numberPad)
-                    #endif
+                    .proxyCatKeyboard(.numberPad)
             }
             TextField("Expected policy (optional)", text: $draft.expectedPolicy)
                 .proxyCatUncapitalizedInput()
@@ -366,7 +362,6 @@ private struct RuleTestDetails: View {
     }
 
     private var endpoint: String {
-        let host = result.host.contains(":") ? "[\(result.host)]" : result.host
-        return "\(host):\(result.port)"
+        formattedRuleEndpoint(host: result.host, port: result.port)
     }
 }

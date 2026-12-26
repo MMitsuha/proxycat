@@ -37,7 +37,7 @@ struct ProfileNodesView: View {
                 }
                 .overlay {
                     if catalog.nodes.isEmpty {
-                        ContentUnavailableView(localizedTitle: "No local nodes", systemImage: "point.3.connected.trianglepath.dotted")
+                        ProxyCatEmptyState(title: "No local nodes", systemImage: "point.3.connected.trianglepath.dotted")
                     }
                 }
             } else if let loadError {
@@ -76,9 +76,7 @@ struct ProfileNodesView: View {
                     catalog = updated
                 }
             }
-            #if os(macOS)
-            .frame(minWidth: 480, minHeight: 460)
-            #endif
+            .proxyCatSheetFrame(minWidth: 480, minHeight: 460)
         }
     }
 

@@ -78,7 +78,7 @@ public actor MitmCaptureStore {
         for file in files where !marker.includes(file) {
             do {
                 try FileManager.default.removeItem(at: file.url)
-            } catch CocoaError.fileNoSuchFile {
+            } catch where error.isFileNotFound {
                 // The extension can prune older events concurrently.
                 continue
             }
@@ -105,12 +105,11 @@ public actor MitmCaptureStore {
 
     private func readMarker() throws -> ClearMarker {
         do {
-            let text = try String(contentsOf: clearMarker, encoding: .utf8)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let text = try String(contentsOf: clearMarker, encoding: .utf8).trimmed
             if text.wholeMatch(of: #/g[0-9a-f]{32}/#) != nil { return ClearMarker(generation: text) }
             if let cutoff = Int64(text) { return ClearMarker(legacyCutoff: cutoff) }
             throw CocoaError(.fileReadCorruptFile)
-        } catch CocoaError.fileReadNoSuchFile {
+        } catch where error.isFileNotFound {
             return ClearMarker()
         }
     }
@@ -122,7 +121,7 @@ public actor MitmCaptureStore {
             files = try FileManager.default.contentsOfDirectory(
                 at: directory, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles]
             )
-        } catch CocoaError.fileReadNoSuchFile {
+        } catch where error.isFileNotFound {
             return []
         }
         return files.compactMap { file in

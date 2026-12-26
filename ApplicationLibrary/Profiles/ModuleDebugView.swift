@@ -33,9 +33,7 @@ struct ModuleDebugView: View {
                 TextField("URL", text: $sample.url, axis: .vertical)
                     .lineLimit(1...4)
                     .accessibilityIdentifier("moduleDebug.url")
-                    #if os(iOS)
-                    .keyboardType(.URL)
-                    #endif
+                    .proxyCatKeyboard(.url)
                 TextField("Test URL regex (optional)", text: $sample.pattern, axis: .vertical)
                     .font(.callout.monospaced())
                     .lineLimit(1...4)
@@ -49,9 +47,7 @@ struct ModuleDebugView: View {
                         .labelsHidden()
                         .multilineTextAlignment(.trailing)
                         .accessibilityIdentifier("moduleDebug.status")
-                        #if os(iOS)
-                        .keyboardType(.numberPad)
-                        #endif
+                        .proxyCatKeyboard(.numberPad)
                 }
                 editor("Headers", text: $sample.responseHeaders, id: "responseHeaders")
                 editor("Response Body", text: $sample.responseBody, id: "responseBody")
@@ -68,9 +64,7 @@ struct ModuleDebugView: View {
         .proxyCatForm()
         .autocorrectionDisabled()
         .proxyCatUncapitalizedInput()
-        #if os(iOS)
         .scrollDismissesKeyboard(.interactively)
-        #endif
         .navigationTitle("Module Debug Workbench")
         .proxyCatInlineTitle()
         .toolbar {
@@ -87,9 +81,7 @@ struct ModuleDebugView: View {
                 }
             }
         }
-        .navigationDestination(isPresented: Binding(
-            get: { result != nil }, set: { if !$0 { result = nil } }
-        )) {
+        .navigationDestination(isPresented: .isPresent($result)) {
             if let result { ModuleDebugResultsView(result: result) }
         }
         .onChange(of: selected) { sample.values.removeAll() }
@@ -127,7 +119,13 @@ struct ModuleDebugView: View {
                 }
             } else if !module.parameters.isEmpty {
                 DisclosureGroup("Module Parameters") {
-                    ForEach(module.parameters) { parameter in parameterField(parameter) }
+                    ForEach(module.parameters) { parameter in
+                        ModuleParameterField(
+                            parameter: parameter,
+                            values: $sample.values,
+                            accessibilityPrefix: "moduleDebug.parameter"
+                        )
+                    }
                     Text("Tests start with module defaults. Overrides last only for this session.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -136,31 +134,6 @@ struct ModuleDebugView: View {
         } footer: {
             Text("Use synthetic samples without secrets. Network access, storage, notifications and proxy controls are disabled. Nothing is saved.")
         }
-    }
-
-    private func parameterField(_ parameter: ModuleParameter) -> some View {
-        let binding = Binding(
-            get: { sample.values[parameter.key] ?? parameter.defaultValue },
-            set: { sample.values[parameter.key] = $0 }
-        )
-        let title = parameter.title.isEmpty ? parameter.key : parameter.title
-        return Group {
-            if parameter.kind == "toggle" {
-                Toggle(title, isOn: Binding(
-                    get: { binding.wrappedValue == "true" },
-                    set: { binding.wrappedValue = $0 ? "true" : "false" }
-                ))
-            } else if parameter.kind == "choice" && !parameter.choices.isEmpty {
-                Picker(title, selection: binding) {
-                    ForEach(parameter.choices, id: \.self) { Text(verbatim: $0).tag($0) }
-                }
-            } else {
-                LabeledContent(title) {
-                    TextField(title, text: binding).labelsHidden()
-                }
-            }
-        }
-        .accessibilityIdentifier("moduleDebug.parameter.\(parameter.key)")
     }
 
     private func editor(_ title: LocalizedStringKey, text: Binding<String>, id: String) -> some View {

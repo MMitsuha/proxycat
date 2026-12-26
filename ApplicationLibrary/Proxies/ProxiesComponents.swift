@@ -252,9 +252,7 @@ private struct ProxyMemberCard: View {
                         }
                     }
             }
-            #if os(macOS)
-            .frame(minWidth: 480, minHeight: 360)
-            #endif
+            .proxyCatSheetFrame(minWidth: 480, minHeight: 360)
         }
     }
 

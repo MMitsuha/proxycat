@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import plistlib
 import re
 import shutil
@@ -10,22 +9,16 @@ import tempfile
 from collections.abc import Sequence
 from datetime import datetime, timezone
 from pathlib import Path
-from xml.parsers.expat import ExpatError
 
 from . import mihomo, project, versions
 from .config import (
-    BUILD_DIR,
-    DEFAULT_DEVICE_DESTINATION,
-    DEFAULT_SCHEME,
-    ROOT,
-    XCODEPROJ_PATH,
-    BuildError,
-    absolute_path,
+    BUILD_DIR, BUNDLE_ID, DEFAULT_DEVICE_DESTINATION, DEFAULT_SCHEME, ROOT, XCODEPROJ_PATH,
+    BuildError, absolute_path, add_configuration, add_derived_data, add_platform, add_team,
+    asc_credentials, is_macos_app, read_plist, resolve_team, validate_version_number,
 )
 from .process import require, run
 
 PLATFORMS = {"ios": DEFAULT_DEVICE_DESTINATION, "macos": "generic/platform=macOS"}
-BUNDLE_ID = "io.proxycat.Pcat"
 _IPA_METHODS = ("app-store-connect", "ad-hoc", "development")
 _METHODS = {"ad-hoc": "release-testing", "development": "debugging"}
 _ARCHIVE_NAME = re.compile(
@@ -33,21 +26,10 @@ _ARCHIVE_NAME = re.compile(
 )
 
 
-def _read_plist(path: Path) -> dict:
-    try:
-        with path.open("rb") as plist:
-            data = plistlib.load(plist)
-    except (OSError, ValueError, plistlib.InvalidFileException, ExpatError) as error:
-        raise BuildError(f"could not read {path}: {error}") from error
-    if not isinstance(data, dict):
-        raise BuildError(f"invalid property list: {path}")
-    return data
-
-
 def archive_info(path: Path) -> dict:
     """Read the actual installed app, including the platform omitted by some archives."""
     path = absolute_path(path)
-    metadata = _read_plist(path / "Info.plist")
+    metadata = read_plist(path / "Info.plist")
     properties = metadata.get("ApplicationProperties")
     if not isinstance(properties, dict):
         raise BuildError(f"not an application archive: {path}")
@@ -58,8 +40,8 @@ def archive_info(path: Path) -> dict:
     if (app.parent != path / "Products/Applications"
             or not app.resolve().is_relative_to(path.resolve())):
         raise BuildError(f"invalid application path in {path}")
-    mac = (app / "Contents/Info.plist").is_file()
-    info = _read_plist(app / ("Contents/Info.plist" if mac else "Info.plist"))
+    mac = is_macos_app(app)
+    info = read_plist(app / ("Contents/Info.plist" if mac else "Info.plist"))
     platform = "macos" if mac else "ios"
     sdk = "macosx" if mac else "iphoneos"
     supported = info.get("CFBundleSupportedPlatforms", [sdk])
@@ -135,15 +117,10 @@ def clean_archives(*, platform: str | None = None, keep: int = 0) -> list[str]:
 
 def authentication_args() -> tuple[str, ...]:
     """Use the Xcode account unless a complete ASC team API key is configured."""
-    keys = ("ASC_KEY_ID", "ASC_ISSUER_ID", "ASC_KEY_PATH")
-    key, issuer, path = (os.environ.get(name, "").strip() for name in keys)
-    if not any((key, issuer, path)):
+    credentials = asc_credentials(required=False)
+    if credentials is None:
         return ()
-    if not all((key, issuer, path)):
-        raise BuildError(f"set {', '.join(keys)} together", exit_code=2)
-    source = absolute_path(path)
-    if not source.is_file():
-        raise BuildError("ASC_KEY_PATH must point to an existing private key file", exit_code=2)
+    key, issuer, source = credentials
     return ("-authenticationKeyPath", str(source), "-authenticationKeyID", key,
             "-authenticationKeyIssuerID", issuer)
 
@@ -173,9 +150,8 @@ def archive(
     team = env["XCODE_DEVELOPMENT_TEAM"].strip()
     if not team:
         raise BuildError("archive requires --team or XCODE_DEVELOPMENT_TEAM", exit_code=2)
-    version, build = env["PROXYCAT_MARKETING_VERSION"], env["PROXYCAT_BUILD_NUMBER"]
-    if not all(re.fullmatch(r"\d+(?:\.\d+){0,2}", v) for v in (version, build)):
-        raise BuildError("invalid marketing version or build number", exit_code=2)
+    version = validate_version_number(env["PROXYCAT_MARKETING_VERSION"], "marketing version")
+    build = validate_version_number(env["PROXYCAT_BUILD_NUMBER"], "build number")
     auth = authentication_args()
     root = absolute_path(output or BUILD_DIR / "archives")
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
@@ -238,7 +214,7 @@ def export_archive(
         raise BuildError(f"unexpected bundle identifier: {info['bundle_id']}")
     if method == "developer-id" and info["platform"] != "macos":
         raise BuildError("Developer ID requires a macOS archive")
-    team = team or os.environ.get("XCODE_DEVELOPMENT_TEAM") or info["team"]
+    team = resolve_team(team, fallback=info["team"])
     if info["team"] and team != info["team"]:
         raise BuildError("archive and export team do not match")
     auth = auth_args or authentication_args()
@@ -303,7 +279,7 @@ def _mac_package(kind: str, info: dict, output: Path, method: str,
 
     if kind not in ("pkg", "dmg") or method not in ("local", "developer-id"):
         raise BuildError(f"unsupported package: {kind} ({method})", exit_code=2)
-    signing_team = team or os.environ.get("XCODE_DEVELOPMENT_TEAM") or info["team"]
+    signing_team = resolve_team(team, fallback=info["team"])
     if method == "local":
         if identity:
             raise BuildError("--identity requires --method developer-id", exit_code=2)
@@ -342,21 +318,21 @@ def create_dmg(app: Path, result: Path, *, name: str = "ProxyCat") -> None:
 
 def register(add, commands) -> None:
     group = commands(add("archive", "Create and manage signed Xcode archives"), "action")
-    for parser in (
+    archives = (
         group("ios", "Archive the iOS device app", archive, platform="ios"),
         group("macos", "Archive the native macOS app", archive, platform="macos"),
         group("all", "Archive both platforms", archive_all),
-    ):
-        parser.add_argument("--team", help="Apple team ID (default: $XCODE_DEVELOPMENT_TEAM)")
-        parser.add_argument("-c", "--configuration", default="Release", help="default: Release")
+    )
+    add_team(*archives)
+    add_configuration(*archives, default="Release", help="default: Release")
+    add_derived_data(*archives)
+    for parser in archives:
         parser.add_argument("--output", type=Path, help="archive directory (default: build/archives)")
-        parser.add_argument("--derived-data", type=Path, help="Xcode DerivedData directory")
     listing = group("list", "List ProxyCat archives, newest first", list_archives)
     listing.add_argument("--output", type=Path, help="directory to inspect (default: build/archives)")
     clean = group("clean", "Remove managed archives in build/archives only", clean_archives)
     clean.add_argument("--keep", type=int, default=0, help="retain N newest per platform")
-    for parser in (listing, clean):
-        parser.add_argument("--platform", choices=tuple(PLATFORMS))
+    add_platform(listing, clean)
 
     group = commands(add("export", "Export packages and debug symbols"), "format")
     ipa = group("ipa", "Export an iOS IPA", export, kind="ipa")
@@ -368,11 +344,10 @@ def register(add, commands) -> None:
     dmg.add_argument("--method", choices=("local", "developer-id"), default="local",
                      help="default: local (unsigned container)")
     symbols = group("symbols", "Zip archive dSYMs", export, kind="symbols")
-    symbols.add_argument("--platform", choices=tuple(PLATFORMS))
+    add_platform(symbols)
     for parser in (ipa, pkg, dmg, symbols):
         parser.add_argument("--archive", type=Path, help="input .xcarchive (default: newest matching)")
         parser.add_argument("--output", type=Path, help="export parent (default: build/exports)")
-    for parser in (ipa, pkg, dmg):
-        parser.add_argument("--team", help="Apple team ID (default: $XCODE_DEVELOPMENT_TEAM or archive)")
+    add_team(ipa, pkg, dmg, help="Apple team ID (default: $XCODE_DEVELOPMENT_TEAM or archive)")
     pkg.add_argument("--identity", help="Developer ID Installer certificate name or SHA-1")
     dmg.add_argument("--identity", help="Developer ID Application certificate name or SHA-1")

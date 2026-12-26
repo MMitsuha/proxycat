@@ -64,9 +64,7 @@ struct SubscriptionFields: View {
                 .labelsHidden()
                 .multilineTextAlignment(.trailing)
                 .accessibilityLabel(Text(title))
-                #if os(iOS)
-                .keyboardType(.decimalPad)
-                #endif
+                .proxyCatKeyboard(.decimalPad)
         }
     }
 

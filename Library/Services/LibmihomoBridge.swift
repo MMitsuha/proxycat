@@ -20,6 +20,14 @@ public enum LibmihomoBridge {
         return result
     }
 
+    static func decodeJSON<T: Decodable>(
+        _ type: T.Type = T.self,
+        _ operation: (inout NSError?) -> Data?
+    ) throws -> T {
+        let data = try call(operation)
+        return try JSONDecoder().decode(type, from: data ?? Data())
+    }
+
     private static func requireSuccess(_ name: String, _ operation: (inout NSError?) -> Bool) throws {
         var error: NSError?
         guard operation(&error) else {
@@ -92,7 +100,7 @@ public enum LibmihomoBridge {
     }
 
     public static func validateMitmRuleScript(_ script: String) throws {
-        guard !script.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        guard !script.trimmed.isEmpty else {
             throw MitmProfileConfigError.missingRuleScript
         }
         _ = try call { LibmihomoValidateMitmRuleScript(script, &$0) }
@@ -202,8 +210,7 @@ public enum LibmihomoBridge {
     /// extension-owned log files because the extension runs in a
     /// separate process.
     public static func currentLogFilePath() -> String? {
-        let s = LibmihomoCurrentLogFilePath()
-        return s.isEmpty ? nil : s
+        LibmihomoCurrentLogFilePath().nonEmpty
     }
 
     public static func trafficNow() -> LibmihomoTraffic? {

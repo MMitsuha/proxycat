@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/url"
 	"path"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -21,26 +20,13 @@ const maxModuleFileSize = 1 << 20
 // Discovery and offline compilation resolve the same cache keys. The tunnel
 // never follows these URLs, and a missing file is not an empty local reply.
 func (m *moduleImporter) cachedModuleFile(raw string) ([]byte, bool) {
-	ref, err := url.Parse(raw)
-	if err != nil || raw == "" || len(raw) > 4096 || strings.ContainsAny(raw, " \r\n\t") {
-		m.warn("invalid module resource URL")
+	ref, ok := m.resolveHTTPSResource(raw, true, "invalid module resource URL", "module resources require HTTPS without credentials")
+	if !ok {
 		return nil, false
 	}
-	if base, err := url.Parse(m.input.URL); err == nil && !ref.IsAbs() && base.IsAbs() {
-		ref = base.ResolveReference(ref)
-	}
-	if ref.Scheme != "https" || ref.Hostname() == "" || ref.User != nil {
-		m.warn("module resources require HTTPS without credentials")
-		return nil, false
-	}
-	ref.Fragment = ""
 	address := ref.String()
-	if !slices.Contains(m.out.FileURLs, address) {
-		if len(m.out.FileURLs) >= 64 {
-			m.err = fmt.Errorf("module exceeds 64 file resources")
-			return nil, false
-		}
-		m.out.FileURLs = append(m.out.FileURLs, address)
+	if !m.registerResourceURL(&m.out.FileURLs, address, "file") {
+		return nil, false
 	}
 	data, found := m.input.Files[address]
 	if !found {
@@ -50,9 +36,7 @@ func (m *moduleImporter) cachedModuleFile(raw string) ([]byte, bool) {
 		m.err = fmt.Errorf("line %d: module file exceeds 1 MiB", m.line)
 		return nil, false
 	}
-	m.size += len(data)
-	if m.size > 4<<20 {
-		m.err = fmt.Errorf("expanded module is too large")
+	if !m.addSize(len(data)) {
 		return nil, false
 	}
 	return data, true
@@ -193,7 +177,7 @@ func (m *moduleImporter) mapLocal(line string) {
 			return
 		}
 	}
-	if kind == "base64" || strings.EqualFold(opts["mock-data-is-base64"], "true") || opts["mock-data-is-base64"] == "1" {
+	if kind == "base64" || isModuleBoolTrue(opts["mock-data-is-base64"]) {
 		data, err := base64.StdEncoding.DecodeString(string(body))
 		if err != nil {
 			m.warn("invalid Base64 response")

@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// HTTP routing for the web editor. Kept separate from `WebConfigServer`
@@ -16,8 +15,7 @@ final class WebConfigRouter {
     // The browser normalizes line endings in a textarea. Keep the revision tied
     // to the exact bytes read from disk, not to the normalized draft.
     private func revision(name: String, yaml: String) -> String {
-        let digest = SHA256.hash(data: Data(name.utf8) + Data([0]) + Data(yaml.utf8))
-        return Data(digest).base64EncodedString()
+        (Data(name.utf8) + Data([0]) + Data(yaml.utf8)).sha256Base64
     }
 
     func respond(to request: WebConfigHTTPRequest, token: String?) async -> WebConfigHTTPResponse {
@@ -88,36 +86,21 @@ final class WebConfigRouter {
     // MARK: - Static assets
 
     private func staticResponse(for request: WebConfigHTTPRequest) -> WebConfigHTTPResponse? {
-        let path = request.path
-        guard path == "/" || path == "/index.html" || path == "/app.css"
-            || path == "/app.js" || path == "/favicon.ico"
-        else { return nil }
-
-        guard request.method == "GET" else {
-            return .empty(status: 405)
-        }
-
-        switch path {
+        let response: () -> WebConfigHTTPResponse
+        switch request.path {
         case "/", "/index.html":
-            guard let html = BundledAssets.webEditorHTML else {
-                return .jsonError("Web editor resource is missing", status: 500)
-            }
-            return .html(html)
+            response = { BundledAssets.webEditorHTML.map(WebConfigHTTPResponse.html) ?? .jsonError("Web editor resource is missing", status: 500) }
         case "/app.css":
-            guard let css = BundledAssets.webEditorCSS else {
-                return .jsonError("Web editor stylesheet is missing", status: 500)
-            }
-            return .css(css)
+            response = { BundledAssets.webEditorCSS.map(WebConfigHTTPResponse.css) ?? .jsonError("Web editor stylesheet is missing", status: 500) }
         case "/app.js":
-            guard let js = BundledAssets.webEditorJS else {
-                return .jsonError("Web editor script is missing", status: 500)
-            }
-            return .javascript(js)
+            response = { BundledAssets.webEditorJS.map(WebConfigHTTPResponse.javascript) ?? .jsonError("Web editor script is missing", status: 500) }
         case "/favicon.ico":
-            return .empty(status: 204)
+            response = { .empty(status: 204) }
         default:
             return nil
         }
+        guard request.method == "GET" else { return .empty(status: 405) }
+        return response()
     }
 
     // MARK: - API handlers
@@ -141,7 +124,7 @@ final class WebConfigRouter {
         guard let body = try? JSONDecoder().decode(ProfileCreateRequest.self, from: request.body) else {
             return .jsonError("Invalid JSON body", status: 400)
         }
-        let name = body.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = body.name.trimmed
         guard !name.isEmpty else {
             return .jsonError("Profile name cannot be empty", status: 400)
         }
@@ -204,14 +187,13 @@ final class WebConfigRouter {
 
     private func authorized(_ request: WebConfigHTTPRequest, token: String?) -> Bool {
         guard let token else { return false }
-        if let authorization = request.headers["authorization"],
-           authorization.hasPrefix("Bearer ") {
-            return Self.secureCompare(String(authorization.dropFirst("Bearer ".count)), token)
+        let candidate: String?
+        if let authorization = request.headers["authorization"], authorization.hasPrefix("Bearer ") {
+            candidate = String(authorization.dropFirst("Bearer ".count))
+        } else {
+            candidate = request.query["token"]
         }
-        if let queryToken = request.query["token"] {
-            return Self.secureCompare(queryToken, token)
-        }
-        return false
+        return candidate.map { Self.secureCompare($0, token) } ?? false
     }
 
     private static func secureCompare(_ lhs: String, _ rhs: String) -> Bool {

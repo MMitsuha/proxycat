@@ -36,9 +36,7 @@ struct RuleMetadataView: View {
         .proxyCatForm()
         .navigationTitle("Connection Details")
         .proxyCatInlineTitle()
-        #if os(iOS)
         .scrollDismissesKeyboard(.interactively)
-        #endif
     }
 
     private func field(_ key: RuleTestCase.Field, _ title: LocalizedStringKey, _ prompt: String) -> some View {
@@ -93,9 +91,10 @@ struct RuleTraceView: View {
             if let rows = result.trace ?? steps {
                 List(rows.indices, id: \.self) { index in
                     let step = rows[index]
+                    let indicator = style(for: step.reason)
                     VStack(alignment: .leading, spacing: 8) {
-                        Label(ruleStepReason(step.reason), systemImage: symbol(step.reason))
-                            .foregroundStyle(color(step.reason))
+                        Label(ruleStepReason(step.reason), systemImage: indicator.symbol)
+                            .foregroundStyle(indicator.color)
                             .font(.subheadline.weight(.medium))
                         RuleSourceView(profile: profile, rule: step.rule, test: test)
                     }
@@ -126,23 +125,19 @@ struct RuleTraceView: View {
         }
     }
 
-    private func symbol(_ reason: String) -> String {
+    private func style(for reason: String) -> (symbol: String, color: Color) {
         switch reason {
-        case "match": "checkmark.circle.fill"
-        case "enter": "arrow.turn.down.right"
-        case "pass", "outsideSet": "arrow.down.circle"
-        default: reason.hasSuffix("Mismatch") ? "minus.circle" : "questionmark.circle"
+        case "match": ("checkmark.circle.fill", .green)
+        case "enter": ("arrow.turn.down.right", .accentColor)
+        case "pass", "outsideSet": ("arrow.down.circle", .secondary)
+        default: reason.hasSuffix("Mismatch") ? ("minus.circle", .secondary) : ("questionmark.circle", .orange)
         }
     }
+}
 
-    private func color(_ reason: String) -> Color {
-        switch reason {
-        case "match": .green
-        case "enter": .accentColor
-        case "pass", "outsideSet": .secondary
-        default: reason.hasSuffix("Mismatch") ? .secondary : .orange
-        }
-    }
+func formattedRuleEndpoint(host: String, port: Int) -> String {
+    let formattedHost = host.contains(":") ? "[\(host)]" : host
+    return "\(formattedHost):\(port)"
 }
 
 func ruleStepReason(_ reason: String) -> LocalizedStringKey {

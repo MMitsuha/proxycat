@@ -224,9 +224,7 @@ private struct ModuleImpactDetail: View {
         }
         .sheet(item: $editing) { module in
             NavigationStack { ModuleEditorView(module: module, remote: !module.url.isEmpty) }
-            #if os(macOS)
-            .frame(minWidth: 580, idealWidth: 680, minHeight: 460, idealHeight: 580)
-            #endif
+                .proxyCatSheetFrame(minWidth: 580, idealWidth: 680, minHeight: 460, idealHeight: 580)
         }
     }
 }

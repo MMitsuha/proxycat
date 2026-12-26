@@ -33,8 +33,7 @@ public struct WebEditorSettings: Codable, Equatable, Sendable {
     /// out-of-range values return nil so the caller can keep the previous
     /// persisted port.
     public static func parsePort(_ text: String) -> Int? {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let port = Int(trimmed), portRange.contains(port) else {
+        guard let port = Int(text.trimmed), portRange.contains(port) else {
             return nil
         }
         return port

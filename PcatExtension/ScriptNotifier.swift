@@ -1,7 +1,6 @@
 import Foundation
 import Libmihomo
 import Library
-import UserNotifications
 
 /// Pass script notifications to the OS without blocking a packet-tunnel VM.
 final class ScriptNotifier: NSObject, LibmihomoRichScriptNotifierProtocol {

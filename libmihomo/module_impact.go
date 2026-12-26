@@ -31,10 +31,7 @@ func describeModuleImpact(modules []config.RawMitm, routes moduleRoutes) *module
 	out := &moduleImpact{
 		Scopes: []impactScope{}, Bypass: []string{},
 		RouteCount:    len(routes.pre) + len(routes.rules),
-		HostOverrides: slices.Sorted(maps.Keys(routes.hosts)),
-	}
-	if out.HostOverrides == nil {
-		out.HostOverrides = []string{}
+		HostOverrides: nonNilSlice(slices.Sorted(maps.Keys(routes.hosts))),
 	}
 	for _, m := range modules {
 		out.Bypass = append(out.Bypass, m.Bypass...)

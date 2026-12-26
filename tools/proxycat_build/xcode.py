@@ -5,21 +5,14 @@ from __future__ import annotations
 import ctypes
 import errno
 import os
-import plistlib
 import tempfile
 from pathlib import Path
-from xml.parsers.expat import ExpatError
 
 from . import project
 from .config import (
-    BUILD_DIR,
-    DEFAULT_CONFIGURATION,
-    DEFAULT_DEVICE_DESTINATION,
-    DEFAULT_SCHEME,
-    DEFAULT_SIM_DESTINATION,
-    ROOT,
-    XCODEPROJ_PATH,
-    BuildError,
+    BUILD_DIR, DEFAULT_DEVICE_DESTINATION, DEFAULT_SCHEME, DEFAULT_SIM_DESTINATION,
+    PREVIEW_BUNDLE_ID, ROOT, XCODEPROJ_PATH, BuildError, app_bundle_id,
+    resolve_configuration, resolve_team,
 )
 from .process import require, run
 
@@ -29,10 +22,11 @@ _PREVIEW_SETTINGS = (
     "PROXYCAT_MAC_BUNDLE_ID_SUFFIX=.Preview",
     "PROXYCAT_VPN_ENABLED=NO",
 )
-
-
-def _configuration(value: str | None) -> str:
-    return value or os.environ.get("CONFIGURATION") or DEFAULT_CONFIGURATION
+_UNSIGNED_IOS_SETTINGS = (
+    "CODE_SIGN_IDENTITY=",
+    "CODE_SIGNING_REQUIRED=NO",
+    "CODE_SIGNING_ALLOWED=NO",
+)
 
 
 def _invoke(action: str, *options: str, scheme: str) -> None:
@@ -65,15 +59,9 @@ def build_ios(
 ) -> None:
     if simulator:
         destination = destination or os.environ.get("SIM_DESTINATION") or DEFAULT_SIM_DESTINATION
-        options = [
-            "-sdk", "iphonesimulator",
-            "-destination", destination,
-            "CODE_SIGN_IDENTITY=",
-            "CODE_SIGNING_REQUIRED=NO",
-            "CODE_SIGNING_ALLOWED=NO",
-        ]
+        options = ["-sdk", "iphonesimulator", "-destination", destination, *_UNSIGNED_IOS_SETTINGS]
     else:
-        team = team or os.environ.get("XCODE_DEVELOPMENT_TEAM")
+        team = resolve_team(team)
         if not team:
             raise BuildError(
                 "XCODE_DEVELOPMENT_TEAM is required for a device build\n"
@@ -90,7 +78,7 @@ def build_ios(
         *options,
         team=team,
         scheme=scheme or os.environ.get("SCHEME") or DEFAULT_SCHEME,
-        configuration=_configuration(configuration),
+        configuration=resolve_configuration(configuration),
     )
 
 
@@ -101,8 +89,7 @@ def archive_unsigned_ios(archive: Path, derived_data: Path) -> None:
         "archive", "-configuration", "Release",
         "-destination", DEFAULT_DEVICE_DESTINATION,
         "-derivedDataPath", str(derived_data), "-archivePath", str(archive),
-        "DEVELOPMENT_TEAM=", "CODE_SIGN_IDENTITY=",
-        "CODE_SIGNING_REQUIRED=NO", "CODE_SIGNING_ALLOWED=NO",
+        "DEVELOPMENT_TEAM=", *_UNSIGNED_IOS_SETTINGS,
         scheme=DEFAULT_SCHEME,
     )
 
@@ -115,8 +102,8 @@ def build_macos(
     unsigned: bool = False,
     derived_data: Path | None = None,
 ) -> Path:
-    resolved_team = "" if adhoc or unsigned else team or os.environ.get("XCODE_DEVELOPMENT_TEAM", "")
-    configuration = _configuration(configuration)
+    resolved_team = "" if adhoc or unsigned else (resolve_team(team) or "")
+    configuration = resolve_configuration(configuration)
     if unsigned:
         signing = ("-parallel-testing-enabled", "NO", "CODE_SIGNING_ALLOWED=NO")
         folder = "macos-unsigned"
@@ -178,17 +165,9 @@ def test(
 
 def install_macos_app(app: Path, applications: Path = Path("/Applications")) -> Path:
     # Route by the actual product, including implicit ad hoc builds without a team.
-    try:
-        with (app / "Contents/Info.plist").open("rb") as plist:
-            identifier = plistlib.load(plist)["CFBundleIdentifier"]
-    except (OSError, plistlib.InvalidFileException, ExpatError, KeyError, TypeError) as error:
-        raise BuildError(f"could not identify {app}: {error}") from error
-    if identifier == "io.proxycat.Pcat.Preview":
-        destination = applications / "ProxyCat Preview.app"
-    elif identifier == "io.proxycat.Pcat":
-        destination = applications / "ProxyCat.app"
-    else:
-        raise BuildError(f"unexpected app identifier: {identifier}")
+    identifier = app_bundle_id(app, macos=True)
+    name = "ProxyCat Preview.app" if identifier == PREVIEW_BUNDLE_ID else "ProxyCat.app"
+    destination = applications / name
     try:
         with tempfile.TemporaryDirectory(dir=applications, prefix=".ProxyCat-") as temp:
             staged = Path(temp) / app.name

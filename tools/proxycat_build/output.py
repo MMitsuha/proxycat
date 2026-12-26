@@ -8,7 +8,6 @@ import sys
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from contextvars import ContextVar
 from dataclasses import dataclass
-from pathlib import Path
 
 from .config import BuildError
 
@@ -25,8 +24,26 @@ _DEFAULT = Display()
 display = ContextVar("build_display", default=_DEFAULT)
 
 
+_STATIC_STEPS: dict[str, list[str]] = {
+    "asc submit": ["Resolve the exact processed build and App Store version",
+                   "Check for unrelated review items", "Select manual release and associate the build",
+                   "Submit this version for review"],
+    "asc release": ["Check for PENDING_DEVELOPER_RELEASE", "Request publication of this approved version"],
+    "release prepare": ["Validate version and release notes",
+                        "Update VERSION and archive the unreleased changelog",
+                        "Regenerate the Xcode project"],
+    "release package": ["Archive an unsigned iOS device app and verify the IPA and extensions",
+                        "Build the isolated macOS preview without VPN and verify the DMG",
+                        "Save both packages locally without publishing"],
+    "release github": ["Verify the release tag and select release files",
+                       "Create the GitHub release and attach files"],
+}
+
+
 def _steps(command: str, args: dict, summary: str) -> list[str]:
     """Describe side effects even on a machine without a toolchain or credentials."""
+    if command in _STATIC_STEPS:
+        return list(_STATIC_STEPS[command])
     platform = args.get("platform") or command.split()[-1]
     if command == "setup":
         return [
@@ -58,21 +75,6 @@ def _steps(command: str, args: dict, summary: str) -> list[str]:
             *(["Check App Store Connect for a duplicate build"] if "upload" in command else []),
             "Run Xcode validation" if "validate" in command else "Upload the archive to App Store Connect",
         ]
-    if command.startswith("asc submit"):
-        return ["Resolve the exact processed build and App Store version",
-                "Check for unrelated review items", "Select manual release and associate the build",
-                "Submit this version for review"]
-    if command.startswith("asc release"):
-        return ["Check for PENDING_DEVELOPER_RELEASE", "Request publication of this approved version"]
-    if command == "release prepare":
-        return ["Validate version and release notes", "Update VERSION and archive the unreleased changelog",
-                "Regenerate the Xcode project"]
-    if command == "release package":
-        return ["Archive an unsigned iOS device app and verify the IPA and extensions",
-                "Build the isolated macOS preview without VPN and verify the DMG",
-                "Save both packages locally without publishing"]
-    if command == "release github":
-        return ["Verify the release tag and select release files", "Create the GitHub release and attach files"]
     if command in ("ci", "release check"):
         steps = ["Check Git, VERSION and CHANGELOG.md"]
         if command == "release check":
@@ -90,11 +92,7 @@ def _steps(command: str, args: dict, summary: str) -> list[str]:
 
 
 def _encode(value):
-    if isinstance(value, Path):
-        return str(value)
-    if isinstance(value, (set, tuple)):
-        return list(value)
-    return str(value)
+    return list(value) if isinstance(value, (set, tuple)) else str(value)
 
 
 def publish(command: str, mode: Display, code: int, result=None, error=None, logs="") -> int:

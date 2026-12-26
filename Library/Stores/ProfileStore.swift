@@ -109,7 +109,7 @@ public final class ProfileStore {
             }
             let entries = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
             return profiles.isEmpty && !entries.contains {
-                $0.lastPathComponent == indexURL.lastPathComponent || ["yaml", "yml"].contains($0.pathExtension.lowercased())
+                $0.lastPathComponent == indexURL.lastPathComponent || $0.isYAMLFile
             }
         } catch {
             return false
@@ -120,7 +120,7 @@ public final class ProfileStore {
         let data: Data
         do {
             data = try Data(contentsOf: indexURL)
-        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+        } catch where error.isFileNotFound {
             return nil
         }
         let catalog = try JSONDecoder().decode([Profile].self, from: data)
@@ -255,9 +255,7 @@ public final class ProfileStore {
               !FileManager.default.fileExists(atPath: indexURL.path) else { return }
         isSeeding = true
         defer { isSeeding = false }
-        guard let template = BundledAssets.defaultProfileYAML,
-              !template.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        else { return }
+        guard let template = BundledAssets.defaultProfileYAML, !template.trimmed.isEmpty else { return }
 
         do {
             _ = try await importYAML(
@@ -385,7 +383,7 @@ public final class ProfileStore {
                 try await saveContent(validated, of: profile, name: nil, generation: generation, subscriptionUsage: usage)
             }
         } catch {
-            if !(error is CancellationError), !Task.isCancelled, (error as? URLError)?.code != .cancelled,
+            if !error.isCancellation, !Task.isCancelled,
                generation == restoreGeneration, profiles.contains(before),
                failedSubscriptionUpdates.insert(profile.id).inserted {
                 subscriptionAlerts?.updateFailed(for: profile.id)
@@ -650,11 +648,8 @@ public final class ProfileStore {
     }
 
     private nonisolated static func isRestorableFileName(_ fileName: String) -> Bool {
-        guard !fileName.isEmpty,
-              fileName == URL(fileURLWithPath: fileName).lastPathComponent
-        else { return false }
-        let ext = URL(fileURLWithPath: fileName).pathExtension.lowercased()
-        return ext == "yaml" || ext == "yml"
+        let url = URL(fileURLWithPath: fileName)
+        return !fileName.isEmpty && fileName == url.lastPathComponent && url.isYAMLFile
     }
 }
 
@@ -747,8 +742,7 @@ enum ProfileStoreDirectoryRecovery {
             } else {
                 // Preserve partially recoverable YAML and metadata at a path outside cleanup.
                 guard entries.contains(where: {
-                    $0.lastPathComponent == AppConfiguration.profileIndexFileName
-                        || ["yaml", "yml"].contains($0.pathExtension.lowercased())
+                    $0.lastPathComponent == AppConfiguration.profileIndexFileName || $0.isYAMLFile
                 }) else { throw CocoaError(.fileWriteFileExists) }
                 let damaged = live.deletingLastPathComponent()
                     .appendingPathComponent("Profiles.damaged-\(UUID().uuidString)", isDirectory: true)

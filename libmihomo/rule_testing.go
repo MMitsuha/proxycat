@@ -81,9 +81,7 @@ func RunRuleTests(profile string, modulesJSON, casesJSON []byte) ([]byte, error)
 		return nil, errors.New("invalid rule test cases")
 	}
 	inputs := batch.Cases
-	startMu.Lock()
-	raw, err := decodeMobileProfile([]byte(profile))
-	startMu.Unlock()
+	raw, err := decodeProfileSnapshot(profile)
 	if err != nil {
 		return nil, err
 	}
@@ -140,8 +138,8 @@ func RunRuleTests(profile string, modulesJSON, casesJSON []byte) ([]byte, error)
 			continue
 		}
 		if len(batch.ResolvedIPs) > 0 && batch.ResolvedIPs[i] != "" {
-			ip, err := netip.ParseAddr(batch.ResolvedIPs[i])
-			if err != nil || ip.Zone() != "" {
+			ip, ok := parsePlainIP(batch.ResolvedIPs[i])
+			if !ok {
 				r.Error = "metadata"
 				continue
 			}
@@ -288,7 +286,7 @@ func (in ruleTestInput) parse(m *C.Metadata) (string, string) {
 			return "", "destination"
 		}
 		if explicit := u.Port(); explicit != "" {
-			if p, err := strconv.ParseUint(explicit, 10, 16); err != nil || p == 0 {
+			if _, ok := parseNonZeroPort(explicit); !ok {
 				return "", "port"
 			}
 			if port == "" {
@@ -309,15 +307,16 @@ func (in ruleTestInput) parse(m *C.Metadata) (string, string) {
 	if port == "" {
 		port = "443"
 	}
-	p, err := strconv.ParseUint(port, 10, 16)
-	if err != nil || p == 0 {
+	p, ok := parseNonZeroPort(port)
+	if !ok {
 		return "", "port"
 	}
-	m.DstPort = uint16(p)
-	if ip, err := netip.ParseAddr(host); err == nil && ip.Zone() == "" {
+	m.DstPort = p
+	if ip, ok := parsePlainIP(host); ok {
 		m.DstIP = ip.Unmap()
 		return m.DstIP.String(), ""
 	}
+	var err error
 	host, err = idna.Lookup.ToASCII(strings.TrimSuffix(host, "."))
 	if err != nil || host == "" || len(host) > 253 || strings.Trim(host, "0123456789.") == "" {
 		return "", "destination"
@@ -461,8 +460,8 @@ func (in simulationCase) applyMetadata(m *C.Metadata) bool {
 	m.DSCP = 255
 	for key, addr := range map[string]*netip.Addr{"sourceIP": &m.SrcIP, "destinationIP": &m.DstIP, "inboundIP": &m.InIP} {
 		if value := v(key); value != "" {
-			ip, err := netip.ParseAddr(value)
-			if err != nil || ip.Zone() != "" || addr.IsValid() && ip.Unmap() != *addr {
+			ip, ok := parsePlainIP(value)
+			if !ok || addr.IsValid() && ip.Unmap() != *addr {
 				return false
 			}
 			*addr = ip.Unmap()
@@ -470,11 +469,11 @@ func (in simulationCase) applyMetadata(m *C.Metadata) bool {
 	}
 	for key, port := range map[string]*uint16{"sourcePort": &m.SrcPort, "inboundPort": &m.InPort} {
 		if value := v(key); value != "" {
-			number, err := strconv.ParseUint(value, 10, 16)
-			if err != nil || number == 0 {
+			number, ok := parseNonZeroPort(value)
+			if !ok {
 				return false
 			}
-			*port = uint16(number)
+			*port = number
 		}
 	}
 	if value := v("inboundType"); value != "" {

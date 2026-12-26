@@ -7,7 +7,6 @@ import AppKit
 #endif
 #if os(iOS)
 import AppIntents
-import NetworkExtension
 
 // iOS 18–25 routing equivalent (deprecated but functional on 26+).
 @available(iOS 18.0, *)

@@ -124,9 +124,7 @@ struct ModuleEditorView: View {
                     }
             }
         }
-        #if os(iOS)
         .scrollDismissesKeyboard(.interactively)
-        #endif
         .disabled(downloading)
         .navigationTitle("Module")
         .proxyCatInlineTitle()
@@ -159,9 +157,7 @@ struct ModuleEditorView: View {
         Section("URL") {
             TextField("URL", text: $address, axis: .vertical)
                 .lineLimit(1...4)
-                #if os(iOS)
-                .keyboardType(.URL)
-                #endif
+                .proxyCatKeyboard(.url)
                 .autocorrectionDisabled()
                 .proxyCatUncapitalizedInput()
                 .accessibilityIdentifier("module.url")
@@ -305,7 +301,12 @@ private struct ModuleParametersView: View {
             if !module.parameters.isEmpty {
                 Section {
                     ForEach(module.parameters) { parameter in
-                        valueField(parameter)
+                        ModuleParameterField(
+                            parameter: parameter,
+                            values: $module.values,
+                            accessibilityPrefix: "module.parameter",
+                            stackedTextLabel: true
+                        )
                     }
                     Button("Reset") { module.values.removeAll() }
                         .disabled(module.values.isEmpty)
@@ -341,35 +342,55 @@ private struct ModuleParametersView: View {
         .navigationTitle("Module Parameters")
         .proxyCatInlineTitle()
     }
+}
 
-    @ViewBuilder
-    private func valueField(_ parameter: ModuleParameter) -> some View {
-        let title = parameter.title.isEmpty ? parameter.key : parameter.title
-        let value = Binding<String>(
-            get: { module.values[parameter.key] ?? parameter.defaultValue },
-            set: { module.values[parameter.key] = $0 }
+/// Shared parameter control used by both `ModuleParametersView` (persistent edits)
+/// and `ModuleDebugView` (ephemeral session overrides).
+struct ModuleParameterField: View {
+    let parameter: ModuleParameter
+    @Binding var values: [String: String]
+    let accessibilityPrefix: String
+    var stackedTextLabel: Bool = false
+
+    private var title: String {
+        parameter.title.isEmpty ? parameter.key : parameter.title
+    }
+
+    private var stringBinding: Binding<String> {
+        Binding(
+            get: { values[parameter.key] ?? parameter.defaultValue },
+            set: { values[parameter.key] = $0 }
         )
+    }
+
+    var body: some View {
         Group {
             switch parameter.kind {
             case "toggle":
                 Toggle(title, isOn: Binding(
-                    get: { ["true", "1", "yes", "on"].contains(value.wrappedValue.lowercased()) },
-                    set: { value.wrappedValue = $0 ? "true" : "false" }
+                    get: { ["true", "1", "yes", "on"].contains(stringBinding.wrappedValue.lowercased()) },
+                    set: { stringBinding.wrappedValue = $0 ? "true" : "false" }
                 ))
             case "choice" where !parameter.choices.isEmpty:
-                Picker(title, selection: value) {
+                Picker(title, selection: stringBinding) {
                     ForEach(parameter.choices, id: \.self) { option in
                         Text(verbatim: option).tag(option)
                     }
                 }
             default:
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(verbatim: title).font(.caption).foregroundStyle(.secondary)
-                    TextField(title, text: value)
-                        .labelsHidden()
+                if stackedTextLabel {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(verbatim: title).font(.caption).foregroundStyle(.secondary)
+                        TextField(title, text: stringBinding)
+                            .labelsHidden()
+                    }
+                } else {
+                    LabeledContent(title) {
+                        TextField(title, text: stringBinding).labelsHidden()
+                    }
                 }
             }
         }
-        .accessibilityIdentifier("module.parameter.\(parameter.key)")
+        .accessibilityIdentifier("\(accessibilityPrefix).\(parameter.key)")
     }
 }

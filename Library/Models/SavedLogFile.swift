@@ -196,13 +196,7 @@ public enum SavedLogFileReader {
     }
 
     static func decodeUTF8(_ data: Data) -> SavedLogDecodeResult {
-        let payload: Data
-        if data.starts(with: Data([0xEF, 0xBB, 0xBF])) {
-            payload = Data(data.dropFirst(3))
-        } else {
-            payload = data
-        }
-
+        let payload = data.starts(with: [0xEF, 0xBB, 0xBF]) ? data.dropFirst(3) : data[...]
         if let exact = String(data: payload, encoding: .utf8) {
             return SavedLogDecodeResult(text: exact, replacedInvalidUTF8: false)
         }

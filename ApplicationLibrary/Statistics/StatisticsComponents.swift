@@ -1,5 +1,22 @@
+import Charts
 import Library
 import SwiftUI
+
+extension View {
+    func proxyCatByteYAxis() -> some View {
+        chartYAxis {
+            AxisMarks(position: .leading) { value in
+                AxisGridLine()
+                AxisValueLabel {
+                    if let bytes = value.as(Int64.self) {
+                        Text(ByteFormatter.string(bytes))
+                            .font(.caption2)
+                    }
+                }
+            }
+        }
+    }
+}
 
 struct DailyUsageRow: View {
     let entry: DailyUsageEntry

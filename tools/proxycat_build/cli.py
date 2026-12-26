@@ -28,7 +28,7 @@ from . import (
 )
 from .app_icon import OUT as ICON_OUTPUT
 from .app_icon import write as write_app_icon
-from .config import absolute_path
+from .config import absolute_path, add_configuration, add_derived_data, add_team
 from .output import Display, execute, publish
 
 _EXAMPLES = """\
@@ -81,12 +81,17 @@ class _BuildParser(argparse.ArgumentParser):
         self.set_defaults(_route=self.prog.removeprefix("build.py "), _summary=self.description)
 
 
+def _split_passthrough(argv: list[str]) -> tuple[list[str], list[str]]:
+    end = argv.index("--") if "--" in argv else len(argv)
+    return argv[:end], argv[end:]
+
+
 def _parse_args(parser: argparse.ArgumentParser, argv: list[str]) -> argparse.Namespace:
     # Extract output flags before legacy-prefix translation. Everything after --
     # belongs to XcodeGen or to a positional argument, even a literal --dry-run.
-    end = argv.index("--") if "--" in argv else len(argv)
-    prefix = [arg for arg in argv[:end] if arg in _OUTPUT_FLAGS]
-    argv = [arg for arg in argv[:end] if arg not in _OUTPUT_FLAGS] + argv[end:]
+    head, tail = _split_passthrough(argv)
+    prefix = [arg for arg in head if arg in _OUTPUT_FLAGS]
+    argv = [arg for arg in head if arg not in _OUTPUT_FLAGS] + tail
     if not argv:
         return parser.parse_args(prefix)
     name, *rest = argv
@@ -150,24 +155,19 @@ def _core_commands(parser: argparse.ArgumentParser) -> None:
     checkout.add_argument("ref", help="tag, commit or branch in the mihomo submodule")
 
 
-def _derived_data(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--derived-data", type=absolute_path, help="Xcode DerivedData directory")
-
-
 def _build_commands(parser: argparse.ArgumentParser) -> None:
     add = _commands(parser, "platform")
     sim = add("sim", "Build for the iOS Simulator without signing", xcode.build_ios, simulator=True)
     device = add("device", "Build for a signed iOS device", xcode.build_ios, simulator=False)
     mac = add("macos", "Build the native macOS app and tunnel", workflows.build_macos)
-    for platform in (sim, device, mac):
-        platform.add_argument("-c", "--configuration", help="Xcode configuration (default: Debug)")
-        _derived_data(platform)
+    add_configuration(sim, device, mac, help="Xcode configuration (default: Debug)")
+    add_derived_data(sim, device, mac)
     for ios in (sim, device):
         ios.add_argument("--scheme", help="Xcode scheme (default: Pcat)")
         ios.add_argument("--destination", help="xcodebuild destination")
-    device.add_argument("--team", help="Apple team ID (default: $XCODE_DEVELOPMENT_TEAM)")
+    add_team(device)
     signing = mac.add_mutually_exclusive_group()
-    signing.add_argument("--team", help="Apple team ID for VPN-enabled signing")
+    add_team(signing, help="Apple team ID for VPN-enabled signing")
     signing.add_argument("--adhoc", action="store_true", help="build an isolated UI preview")
     signing.add_argument("--unsigned", action="store_true", help="compile only, without signing (CI)")
     mac.add_argument("--install", action="store_true", help="install Release in /Applications")
@@ -187,13 +187,12 @@ def _test_commands(parser: argparse.ArgumentParser) -> None:
             "--only", action="append", metavar="SUITE[/TEST]",
             help="restrict the selected target to a suite or test (repeatable)",
         )
-        _derived_data(platform)
         platform.add_argument("--result-bundle", type=absolute_path, help="output .xcresult path")
     snapshots = add("snapshots", "Compare iOS snapshots in all languages", workflows.test_snapshots)
     snapshots.add_argument(
         "--device", help="simulator name or UDID (default: $SIMULATOR_UDID or iPhone 17 Pro)"
     )
-    _derived_data(snapshots)
+    add_derived_data(sim, mac, snapshots)
 
 
 def _asset_commands(parser: argparse.ArgumentParser) -> None:
@@ -227,11 +226,10 @@ def _parser() -> argparse.ArgumentParser:
     setup.add_argument(
         "--assets", dest="fetch_assets", action="store_true", help="also fetch geo and UI assets"
     )
-    setup.add_argument("--team", help="Apple team ID (default: $XCODE_DEVELOPMENT_TEAM)")
     _build_commands(add("build", "Build the app for sim, device or macOS"))
     _core_commands(add("core", "Manage mihomo and build the XCFramework"))
     generate = add("project", "Generate ProxyCat.xcodeproj with XcodeGen", _generate_project)
-    generate.add_argument("--team", help="Apple team ID (default: $XCODE_DEVELOPMENT_TEAM)")
+    add_team(setup, generate)
     generate.add_argument(
         "xcodegen_args", nargs=argparse.REMAINDER, help="forward arguments after --"
     )
@@ -254,7 +252,7 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = _parser()
     argv = sys.argv[1:] if argv is None else argv
-    flags = argv[:argv.index("--")] if "--" in argv else argv
+    flags, _ = _split_passthrough(argv)
     if "--json" in flags:
         messages = StringIO()
         try:

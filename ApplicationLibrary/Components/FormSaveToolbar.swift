@@ -15,14 +15,16 @@ struct FormSaveToolbar: ToolbarContent {
             Button("Cancel", action: onCancel)
                 .disabled(isWorking)
         }
+        ToolbarItem(placement: Self.savePlacement) {
+            saveControl
+        }
+    }
+
+    private static var savePlacement: ToolbarItemPlacement {
         #if os(macOS)
-        ToolbarItem(placement: .confirmationAction) {
-            saveControl
-        }
+        .confirmationAction
         #else
-        ToolbarItem(placement: .proxyCatTrailing) {
-            saveControl
-        }
+        .proxyCatTrailing
         #endif
     }
 

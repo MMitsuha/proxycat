@@ -53,23 +53,6 @@ type CommandClientConfig struct {
 	StatusIntervalMs int64
 }
 
-type commandClientConfig struct {
-	subscribeStatus  bool
-	subscribeLogs    bool
-	statusIntervalMs int64
-}
-
-func normalizeCommandClientConfig(config *CommandClientConfig) commandClientConfig {
-	if config == nil {
-		return commandClientConfig{}
-	}
-	return commandClientConfig{
-		subscribeStatus:  config.SubscribeStatus,
-		subscribeLogs:    config.SubscribeLogs,
-		statusIntervalMs: config.StatusIntervalMs,
-	}
-}
-
 // CommandStatus mirrors the gRPC StatusMessage but uses a gomobile-friendly
 // shape with flat exported fields and no protobuf runtime state.
 type CommandStatus struct {
@@ -86,7 +69,7 @@ type CommandStatus struct {
 // CommandClient is the host-app-side counterpart to CommandServer.
 type CommandClient struct {
 	delegate CommandClientDelegate
-	config   commandClientConfig
+	config   CommandClientConfig
 
 	mu      sync.Mutex
 	session *commandClientSession
@@ -126,10 +109,11 @@ type ControllerResponse struct {
 // NewCommandClient builds a client. Call Connect to dial the socket and start
 // the configured streams.
 func NewCommandClient(delegate CommandClientDelegate, config *CommandClientConfig) *CommandClient {
-	return &CommandClient{
-		delegate: delegate,
-		config:   normalizeCommandClientConfig(config),
+	var cfg CommandClientConfig
+	if config != nil {
+		cfg = *config
 	}
+	return &CommandClient{delegate: delegate, config: cfg}
 }
 
 // Connect creates the gRPC-over-Unix-socket client and starts the configured
@@ -147,7 +131,7 @@ func (c *CommandClient) Connect(socketPath string) error {
 		return nil
 	}
 
-	target := commandSocketTarget(socketPath)
+	target := "unix://" + socketPath
 	conn, err := grpc.NewClient(
 		target,
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
@@ -201,12 +185,12 @@ func (c *CommandClient) Disconnect() {
 	c.Close()
 }
 
-func (s *commandClientSession) start(config commandClientConfig) {
+func (s *commandClientSession) start(config CommandClientConfig) {
 	defer s.wg.Done()
 	subscribed := false
-	if config.subscribeStatus {
+	if config.SubscribeStatus {
 		stream, err := s.client.SubscribeStatus(s.ctx, &pb.StatusRequest{
-			IntervalMs: config.statusIntervalMs,
+			IntervalMs: config.StatusIntervalMs,
 		})
 		// Read headers after the first frame, on the stream goroutine. Older
 		// servers send no epoch and continue to use counter-decrease detection.
@@ -235,7 +219,7 @@ func (s *commandClientSession) start(config commandClientConfig) {
 		})
 		subscribed = true
 	}
-	if config.subscribeLogs {
+	if config.SubscribeLogs {
 		stream, err := s.client.SubscribeLogs(s.ctx, &pb.LogRequest{})
 		s.wg.Add(1)
 		go runCommandStream(s, stream, err, func(msg *pb.LogMessage) {
@@ -346,15 +330,23 @@ func (c *CommandClient) Reload() error {
 	return nil
 }
 
-// RefreshLogLevel applies the latest stored log level in the tunnel process.
-func (c *CommandClient) RefreshLogLevel() error {
+func (c *CommandClient) unaryContext(timeout time.Duration) (pb.CommandClient, context.Context, context.CancelFunc, error) {
 	cli := c.grpcClient()
 	if cli == nil {
-		return errCommandDisconnected
+		return nil, nil, nil, errCommandDisconnected
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	return cli, ctx, cancel, nil
+}
+
+// RefreshLogLevel applies the latest stored log level in the tunnel process.
+func (c *CommandClient) RefreshLogLevel() error {
+	cli, ctx, cancel, err := c.unaryContext(5 * time.Second)
+	if err != nil {
+		return err
+	}
 	defer cancel()
-	_, err := cli.RefreshLogLevel(ctx, &pb.RefreshLogLevelRequest{})
+	_, err = cli.RefreshLogLevel(ctx, &pb.RefreshLogLevelRequest{})
 	return commandError(err)
 }
 
@@ -377,14 +369,13 @@ func (c *CommandClient) ControllerRequest(
 	body []byte,
 	timeoutMs int64,
 ) (*ControllerResponse, error) {
-	cli := c.grpcClient()
-	if cli == nil {
-		return nil, errCommandDisconnected
-	}
 	if timeoutMs <= 0 {
 		timeoutMs = 5000
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutMs)*time.Millisecond)
+	cli, ctx, cancel, err := c.unaryContext(time.Duration(timeoutMs) * time.Millisecond)
+	if err != nil {
+		return nil, err
+	}
 	defer cancel()
 	resp, err := cli.ControllerRequest(ctx, &pb.ControllerRequestRequest{
 		Method:      method,
@@ -408,10 +399,6 @@ func (c *CommandClient) grpcClient() pb.CommandClient {
 		return nil
 	}
 	return c.session.client
-}
-
-func commandSocketTarget(socketPath string) string {
-	return "unix://" + socketPath
 }
 
 // commandError strips the verbose "rpc error: code = X desc =" prefix gRPC adds

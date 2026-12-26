@@ -124,7 +124,6 @@ public struct ModuleAuthorizationChanges: Sendable {
             result += scope.domains.map { .traffic(scope.endpoint($0)) }
             result += scope.exclude.map { .excluded(scope.endpoint($0)) }
         }
-        var seen = Set<Item>()
-        return result.filter { seen.insert($0).inserted }
+        return result.uniqued()
     }
 }

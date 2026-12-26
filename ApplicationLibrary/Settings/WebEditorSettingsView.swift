@@ -65,10 +65,7 @@ struct WebEditorSettingsView: View {
     private var enableSection: some View {
         Section {
             Toggle(isOn: enabledBinding) {
-                HStack(spacing: 12) {
-                    ProxyCatIconTile(systemImage: "network", tint: .cyan)
-                    Text("Enable Web Editor")
-                }
+                ProxyCatRowLabel(title: "Enable Web Editor", systemImage: "network", tint: .cyan)
             }
             .accessibilityIdentifier("webEditor.enable")
         } footer: {
@@ -188,9 +185,7 @@ struct WebEditorSettingsView: View {
         Section {
             LabeledContent("Port") {
                 TextField("Port", text: $portText)
-                    #if os(iOS)
-                    .keyboardType(.numberPad)
-                    #endif
+                    .proxyCatKeyboard(.numberPad)
                     .multilineTextAlignment(.trailing)
                     .font(.body.monospacedDigit())
                     .focused($portFieldFocused)

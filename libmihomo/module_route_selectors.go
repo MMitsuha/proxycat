@@ -107,7 +107,7 @@ func moduleSelector(kind, value string, noResolve bool, depth int, budget *int) 
 		}
 		return result, true
 	case "DST-PORT", "DEST-PORT":
-		if port, err := strconv.ParseUint(value, 10, 16); err == nil && port > 0 {
+		if port, ok := parseNonZeroPort(value); ok {
 			return "DST-PORT," + strconv.Itoa(int(port)), false
 		}
 	case "NETWORK", "PROTOCOL":

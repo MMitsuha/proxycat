@@ -164,12 +164,10 @@ public enum StorageMaintenance {
     ) -> Bool {
         guard !protected.isEmpty else { return false }
         let entryPath = url.standardizedFileURL.path
-        guard entryPath.hasPrefix(workingPath) else { return false }
-        var relative = String(entryPath.dropFirst(workingPath.count))
-        while relative.hasPrefix("/") { relative.removeFirst() }
-        guard let firstComponent = relative.split(separator: "/").first.map(String.init) else {
-            return false
-        }
-        return protected.contains(firstComponent)
+        let prefix = workingPath.hasSuffix("/") ? workingPath : workingPath + "/"
+        guard entryPath.hasPrefix(prefix),
+              let firstComponent = entryPath.dropFirst(prefix.count).split(separator: "/").first
+        else { return false }
+        return protected.contains(String(firstComponent))
     }
 }

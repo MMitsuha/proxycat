@@ -60,7 +60,7 @@ public final class ModuleStore {
                 pausedRevisions = paused
             }
             loadError = nil
-        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+        } catch where error.isFileNotFound {
             modules = []
             loadError = nil
         } catch {
@@ -99,8 +99,8 @@ public final class ModuleStore {
         guard let format = compiled.format, !format.isEmpty else { throw ModuleStoreError.invalid }
         var draft = module
         draft.format = format
-        if draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            draft.name = compiled.name.flatMap { $0.isEmpty ? nil : $0 } ?? format
+        if draft.name.trimmed.isEmpty {
+            draft.name = compiled.name?.nonEmpty ?? format
         }
         draft.description = compiled.description ?? ""
         draft.parameters = compiled.parameters ?? []
@@ -210,7 +210,7 @@ public final class ModuleStore {
                 try save(draft)
             } catch {
                 guard !Task.isCancelled else { return }
-                if error is CancellationError || (error as? URLError)?.code == .cancelled { continue }
+                if error.isCancellation { continue }
                 if modules.first(where: { $0.id == id })?.revision == saved.revision {
                     lastAttempt[id] = now
                     if let review = error as? ReviewRequired {
@@ -250,9 +250,7 @@ public final class ModuleStore {
         draft.revision = UUID()
         if let index { next[index] = draft } else { next.append(draft) }
         try publish(next, checkRoutes: draft.enabled && draft.allowPolicy)
-        refreshErrors[module.id] = nil
-        pendingReviews[module.id] = nil
-        lastAttempt[module.id] = nil
+        clearTracking(for: module.id)
     }
 
     public var pausedModuleIDs: Set<UUID> {
@@ -278,7 +276,7 @@ public final class ModuleStore {
             receipt[next[index].id] = revision
         }
         // Write first. If publication fails, the new revisions never match.
-        try JSONEncoder().encode(receipt).write(to: pauseFile, options: .atomic)
+        try JSONFileStore.save(receipt, to: pauseFile.path)
         try publish(next)
         pausedRevisions = receipt
     }
@@ -319,6 +317,10 @@ public final class ModuleStore {
 
     public func remove(id: UUID) throws {
         try publish(modules.filter { $0.id != id })
+        clearTracking(for: id)
+    }
+
+    private func clearTracking(for id: UUID) {
         refreshErrors[id] = nil
         pendingReviews[id] = nil
         lastAttempt[id] = nil

@@ -9,13 +9,8 @@ public enum TrafficAnalysisCollector {
     }
 
     private static func prepareDirectory() throws -> URL {
-        var url = directory
-        try FileManager.default.createDirectory(
-            at: url, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
-        )
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        try url.setResourceValues(values)
+        let url = directory
+        try FileManager.default.createPrivateDirectory(at: url)
         return url
     }
 

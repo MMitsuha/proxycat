@@ -10,13 +10,7 @@ public extension View {
         title: LocalizedStringKey = "Error",
         hapticFeedback: Bool = false
     ) -> some View {
-        alert(
-            title,
-            isPresented: Binding(
-                get: { message.wrappedValue != nil },
-                set: { if !$0 { message.wrappedValue = nil } }
-            )
-        ) {
+        alert(title, isPresented: .isPresent(message)) {
             Button("OK", role: .cancel) { message.wrappedValue = nil }
         } message: {
             Text(message.wrappedValue ?? "")
@@ -26,5 +20,18 @@ public extension View {
                 HapticFeedback.error.play()
             }
         }
+    }
+
+    func errorAlert(
+        _ message: String?,
+        title: LocalizedStringKey = "Error",
+        hapticFeedback: Bool = false,
+        onDismiss: @escaping () -> Void
+    ) -> some View {
+        errorAlert(
+            Binding(get: { message }, set: { if $0 == nil { onDismiss() } }),
+            title: title,
+            hapticFeedback: hapticFeedback
+        )
     }
 }

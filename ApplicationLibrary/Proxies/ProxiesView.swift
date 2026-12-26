@@ -22,8 +22,8 @@ public struct ProxiesView: View {
         let revision = profile.isConnected ? environment.configurationRevision : nil
         Group {
             if !profile.isConnected {
-                ContentUnavailableView(
-                    localizedTitle: "Connect first to manage proxies", systemImage: "powerplug.portrait"
+                ProxyCatEmptyState(
+                    title: "Connect first to manage proxies", systemImage: "powerplug.portrait"
                 )
             } else if store.hasLoaded {
                 proxyBrowser
@@ -51,13 +51,9 @@ public struct ProxiesView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active, profile.isConnected { Task { await store.refresh() } }
         }
-        .errorAlert(
-            Binding(
-                get: { store.hasLoaded ? store.loadError : nil },
-                set: { if $0 == nil { store.clearLoadError() } }
-            ),
-            title: "Action failed"
-        )
+        .errorAlert(store.hasLoaded ? store.loadError : nil, title: "Action failed") {
+            store.clearLoadError()
+        }
         .alert("Clear all quality history?", isPresented: $confirmClearQuality) {
             Button("Clear", role: .destructive) { store.clearAllQualityHistory() }
             Button("Cancel", role: .cancel) {}
@@ -82,7 +78,7 @@ public struct ProxiesView: View {
                         switch tab {
                         case .groups:
                             if store.groups.isEmpty {
-                                ContentUnavailableView(localizedTitle: "No proxy groups", systemImage: "point.3.connected.trianglepath.dotted")
+                                ProxyCatEmptyState(title: "No proxy groups", systemImage: "point.3.connected.trianglepath.dotted")
                             }
                             ForEach(store.groups, id: \.name) { group in
                                 ProxyGroupCard(
@@ -92,7 +88,7 @@ public struct ProxiesView: View {
                             }
                         case .providers:
                             if store.providers.isEmpty {
-                                ContentUnavailableView(localizedTitle: "No proxy providers", systemImage: "tray")
+                                ProxyCatEmptyState(title: "No proxy providers", systemImage: "tray")
                             }
                             ForEach(store.providers, id: \.name) { provider in
                                 ProxyProviderCard(

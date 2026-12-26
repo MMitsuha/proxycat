@@ -82,21 +82,15 @@ struct StorageSettingsView: View {
         // button shows a spinner via `isClearing` while the work runs.
         isClearing = true
         Task {
-            let result: Result<Void, Error> = await Task.detached(priority: .userInitiated) {
-                do {
+            defer { isClearing = false }
+            do {
+                try await Task.detached(priority: .userInitiated) {
                     try StorageMaintenance.clearCache()
-                    return .success(())
-                } catch {
-                    return .failure(error)
-                }
-            }.value
-            switch result {
-            case .success:
+                }.value
                 await refreshCacheSize()
-            case let .failure(error):
+            } catch {
                 clearError = error.localizedDescription
             }
-            isClearing = false
         }
     }
 }

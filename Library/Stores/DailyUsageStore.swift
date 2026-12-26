@@ -177,12 +177,8 @@ public final class DailyUsageStore {
             )
             guard !ok else { return }
             Task { @MainActor in
-                self?.markDirty()
+                self?.dirty = true
             }
         }
-    }
-
-    private func markDirty() {
-        dirty = true
     }
 }

@@ -28,7 +28,7 @@ public struct SubscriptionValues: Codable, Hashable, Sendable {
     /// Parse ungrouped decimal GB exactly, including localized keypad input.
     /// Reject partial conversions such as "10GB", exponents and byte overflow.
     public static func bytes(fromGigabytes input: String, locale: Locale = .current) -> Int64? {
-        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = input.trimmed
         let decimal = locale.decimalSeparator ?? "."
         var digits = ""
         var fractionLength: Int?
@@ -80,8 +80,8 @@ public struct SubscriptionUsage: Codable, Hashable, Sendable {
         for field in header.split(whereSeparator: { $0 == ";" || $0 == "," }) {
             let pair = field.split(separator: "=", maxSplits: 1)
             guard pair.count == 2 else { continue }
-            let key = pair[0].trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            let raw = pair[1].trimmingCharacters(in: .whitespacesAndNewlines)
+            let key = pair[0].trimmed.lowercased()
+            let raw = pair[1].trimmed
             guard raw.utf8.allSatisfy({ (48...57).contains($0) }), let value = Int64(raw) else { continue }
             switch key {
             case "upload": uploadBytes = value

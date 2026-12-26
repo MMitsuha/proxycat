@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import Libmihomo
 import Observation
@@ -39,7 +38,7 @@ public struct RuleTestCase: Codable, Equatable, Identifiable, Sendable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         let data = (try? encoder.encode(metadata)) ?? Data()
-        return endpoint + "|" + Data(SHA256.hash(data: data)).base64EncodedString()
+        return endpoint + "|" + data.sha256Base64
     }
 
     public init(destination: String = "", network: Network = .tcp, port: String = "", expectedPolicy: String = "") {
@@ -100,7 +99,7 @@ public struct RuleTestResult: Decodable, Sendable {
 
     public func verdict(expectedPolicy: String) -> Verdict {
         guard isConclusive else { return .inconclusive }
-        let expected = expectedPolicy.trimmingCharacters(in: .whitespacesAndNewlines)
+        let expected = expectedPolicy.trimmed
         guard !expected.isEmpty else { return .noExpectation }
         return expected == policy ? .passed : .failed
     }
@@ -174,7 +173,7 @@ public enum RuleTester {
             let catalog = try Data(contentsOf: FilePath.moduleFilePath)
             guard !catalog.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
             return catalog
-        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+        } catch where error.isFileNotFound {
             return Data()
         }
     }
@@ -267,18 +266,16 @@ public final class RuleTestCaseStore {
 
     init(defaults: UserDefaults) {
         self.defaults = defaults
-        cases = defaults.data(forKey: Self.key).flatMap {
-            try? JSONDecoder().decode([RuleTestCase].self, from: $0)
-        } ?? []
+        cases = defaults.decodeJSON([RuleTestCase].self, forKey: Self.key, default: [])
     }
 
     private func normalized(_ test: RuleTestCase, result: RuleTestResult) -> RuleTestCase {
         var saved = test
         saved.destination = result.host
         saved.port = String(result.port)
-        saved.expectedPolicy = test.expectedPolicy.trimmingCharacters(in: .whitespacesAndNewlines)
+        saved.expectedPolicy = test.expectedPolicy.trimmed
         for field in RuleTestCase.Field.allCases {
-            saved[field] = test[field].trimmingCharacters(in: .whitespacesAndNewlines)
+            saved[field] = test[field].trimmed
         }
         return saved
     }
@@ -304,8 +301,6 @@ public final class RuleTestCaseStore {
     }
 
     private func persist() {
-        if let data = try? JSONEncoder().encode(cases) {
-            defaults.set(data, forKey: Self.key)
-        }
+        defaults.encodeJSON(cases, forKey: Self.key)
     }
 }

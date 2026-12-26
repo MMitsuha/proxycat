@@ -4,7 +4,6 @@ import (
 	"net/netip"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/metacubex/mihomo/config"
@@ -19,8 +18,8 @@ func splitModuleHost(host string, standard uint16) (string, uint16, bool) {
 			if !strings.HasPrefix(name, "[") || !strings.HasSuffix(name, "]") {
 				return "", 0, false
 			}
-			ip, err := netip.ParseAddr(name[1 : len(name)-1])
-			if err != nil || !ip.Is6() || ip.Zone() != "" {
+			ip, ok := parsePlainIP(name[1 : len(name)-1])
+			if !ok || !ip.Is6() {
 				return "", 0, false
 			}
 			name = ip.String()
@@ -34,12 +33,12 @@ func splitModuleHost(host string, standard uint16) (string, uint16, bool) {
 		if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
 			host = host[1 : len(host)-1]
 		}
-		ip, err := netip.ParseAddr(host)
-		return ip.String(), standard, err == nil && ip.Zone() == ""
+		ip, ok := parsePlainIP(host)
+		return ip.String(), standard, ok
 	}
 	if name, number, hasPort := strings.Cut(host, ":"); hasPort {
-		p, err := strconv.ParseUint(number, 10, 16)
-		return name, uint16(p), err == nil && p != 0
+		p, ok := parseNonZeroPort(number)
+		return name, p, ok
 	}
 	return host, standard, true
 }
@@ -98,8 +97,8 @@ func validModuleHost(host string) bool {
 		return false
 	}
 	if strings.Contains(host, ":") {
-		ip, err := netip.ParseAddr(host)
-		return err == nil && ip.Is6() && ip.Zone() == ""
+		ip, ok := parsePlainIP(host)
+		return ok && ip.Is6()
 	}
 	if name, ok := strings.CutSuffix(host, ".*"); ok {
 		return !strings.ContainsAny(name, "+*") && externalHost.MatchString(name)

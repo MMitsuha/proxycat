@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/metacubex/mihomo/common/structure"
 	"github.com/metacubex/mihomo/config"
 	C "github.com/metacubex/mihomo/constant"
 )
@@ -24,11 +23,10 @@ type providerSource struct {
 // before consulting the URL, so a template's path alone cannot identify a
 // download. Change only the decoded runtime config, before memory preflight.
 func scopeProviderCaches(raw *config.RawConfig, profileID string) {
-	decoder := structure.NewDecoder(structure.Option{TagName: "provider", WeaklyTypedInput: true})
 	scope := func(kind string, providers map[string]map[string]any) {
 		for name, provider := range providers {
 			var source providerSource
-			if decoder.Decode(provider, &source) != nil || source.Type != "http" {
+			if providerStructureDecoder.Decode(provider, &source) != nil || source.Type != "http" {
 				continue
 			}
 			if source.Path == "" && len(source.Header) == 0 {

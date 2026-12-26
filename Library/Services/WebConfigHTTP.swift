@@ -5,6 +5,14 @@ enum WebConfigHTTPError: Error {
     case badRequest(String)
     case tooLarge
     case timedOut
+
+    var response: WebConfigHTTPResponse {
+        switch self {
+        case .tooLarge: .jsonError("Request body is too large", status: 413)
+        case .badRequest(let message): .jsonError(message, status: 400)
+        case .timedOut: .jsonError("Request timed out", status: 408)
+        }
+    }
 }
 
 struct WebConfigHTTPRequest: Sendable {
@@ -22,11 +30,10 @@ struct WebConfigHTTPResponse: Sendable {
 
     static func json<T: Encodable>(_ value: T, status: Int = 200) -> Self {
         do {
-            let data = try JSONEncoder().encode(value)
             return Self(
                 status: status,
                 headers: ["Content-Type": "application/json; charset=utf-8"],
-                body: data
+                body: try JSONEncoder().encode(value)
             )
         } catch {
             return Self.jsonError("Could not encode response", status: 500)
@@ -34,39 +41,39 @@ struct WebConfigHTTPResponse: Sendable {
     }
 
     static func jsonError(_ message: String, status: Int) -> Self {
-        let body = (try? JSONEncoder().encode(["error": message])) ?? Data()
-        return Self(
+        Self(
             status: status,
             headers: ["Content-Type": "application/json; charset=utf-8"],
-            body: body
+            body: (try? JSONEncoder().encode(["error": message])) ?? Data()
         )
     }
 
+    private static func text(
+        _ body: String,
+        contentType: String,
+        extraHeaders: [String: String] = [:]
+    ) -> Self {
+        var headers = extraHeaders
+        headers["Content-Type"] = "\(contentType); charset=utf-8"
+        return Self(status: 200, headers: headers, body: Data(body.utf8))
+    }
+
     static func html(_ text: String) -> Self {
-        Self(
-            status: 200,
-            headers: [
-                "Content-Type": "text/html; charset=utf-8",
+        self.text(
+            text,
+            contentType: "text/html",
+            extraHeaders: [
                 "Content-Security-Policy": "default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'",
-            ],
-            body: Data(text.utf8)
+            ]
         )
     }
 
     static func css(_ text: String) -> Self {
-        Self(
-            status: 200,
-            headers: ["Content-Type": "text/css; charset=utf-8"],
-            body: Data(text.utf8)
-        )
+        self.text(text, contentType: "text/css")
     }
 
     static func javascript(_ text: String) -> Self {
-        Self(
-            status: 200,
-            headers: ["Content-Type": "text/javascript; charset=utf-8"],
-            body: Data(text.utf8)
-        )
+        self.text(text, contentType: "text/javascript")
     }
 
     static func empty(status: Int) -> Self {
@@ -115,10 +122,11 @@ enum WebConfigHTTP {
         let deadline = DispatchTime.now()
             + .seconds(WebConfigHTTPServerLimits.requestTimeoutSeconds)
         let headerLimit = WebConfigHTTPServerLimits.maxHeaderBytes
+        let headerDelimiter = Data("\r\n\r\n".utf8)
         var buffer = Data()
-        var headerEnd: Range<Data.Index>?
+        let headerEnd: Range<Data.Index>
 
-        while headerEnd == nil {
+        while true {
             guard buffer.count <= headerLimit else {
                 throw WebConfigHTTPError.tooLarge
             }
@@ -127,11 +135,10 @@ enum WebConfigHTTP {
                 throw WebConfigHTTPError.badRequest("Connection closed before headers")
             }
             buffer.append(chunk)
-            headerEnd = buffer.range(of: Data("\r\n\r\n".utf8))
-        }
-
-        guard let headerEnd else {
-            throw WebConfigHTTPError.badRequest("Malformed request")
+            if let range = buffer.range(of: headerDelimiter) {
+                headerEnd = range
+                break
+            }
         }
         guard let headerText = String(data: buffer[..<headerEnd.lowerBound], encoding: .utf8) else {
             throw WebConfigHTTPError.badRequest("Headers are not UTF-8")
@@ -234,15 +241,11 @@ enum WebConfigHTTP {
                 }
             }
 
-            let now = DispatchTime.now()
-            guard deadline.uptimeNanoseconds > now.uptimeNanoseconds else {
+            guard deadline > .now() else {
                 attempt.finish(.failure(WebConfigHTTPError.timedOut))
                 return
             }
-            let remaining = deadline.uptimeNanoseconds - now.uptimeNanoseconds
-            DispatchQueue.global(qos: .userInitiated).asyncAfter(
-                deadline: .now() + .nanoseconds(Int(remaining))
-            ) {
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: deadline) {
                 attempt.finish(.failure(WebConfigHTTPError.timedOut))
             }
         }
@@ -260,10 +263,10 @@ private final class ReceiveAttempt: @unchecked Sendable {
     }
 
     func finish(_ result: Result<Data, Error>) {
-        lock.lock()
-        let continuation = continuation
-        self.continuation = nil
-        lock.unlock()
+        let continuation = lock.withLock {
+            defer { self.continuation = nil }
+            return self.continuation
+        }
         continuation?.resume(with: result)
     }
 }

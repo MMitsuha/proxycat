@@ -71,7 +71,6 @@ public final class ICloudBackupStore {
         var runtime: RuntimeSettings.Snapshot
         var host: HostSettings
     }
-    @ObservationIgnored private let logger = ProxyCatLogger(subsystem: "io.proxycat.Library", category: "ICloudBackupStore")
 
     init(
         statePath: String = FilePath.iCloudSyncStateFilePath,
@@ -161,12 +160,7 @@ public final class ICloudBackupStore {
         }
         var requestedConfirmation: BackupConfirmation?
         await runSync {
-            try ensureEnabled()
-            let url = try await backupURL()
-            try ensureEnabled()
-            let cloud = try await readSnapshot(url)
-            try ensureEnabled()
-            lastBackup = cloud.map(ICloudBackupSummary.init(snapshot:))
+            let (url, cloud) = try await loadCloudSnapshot()
             let local = localState
             let content = try await currentContent(basedOn: local)
             let checksum = try ICloudBackupSnapshot.checksum(for: content)
@@ -202,15 +196,11 @@ public final class ICloudBackupStore {
         await runSync {
             try self.ensureEnabled()
             let local = self.localState
-            let url = try await self.backupURL()
-            try self.ensureEnabled()
-            let snapshot = try await self.readSnapshot(url)
-            try self.ensureEnabled()
+            let (_, snapshot) = try await self.loadCloudSnapshot()
             guard let snapshot else {
                 throw ICloudBackupError.missingBackup
             }
             let cloudChecksum = try ICloudBackupSnapshot.checksum(for: snapshot.content)
-            self.lastBackup = ICloudBackupSummary(snapshot: snapshot)
             try await self.apply(snapshot, replacing: local)
             self.updateSyncedState(
                 snapshot: snapshot,
@@ -219,13 +209,18 @@ public final class ICloudBackupStore {
         }
     }
 
-    private func reconcile() async throws {
+    private func loadCloudSnapshot() async throws -> (url: URL, snapshot: ICloudBackupSnapshot?) {
         try ensureEnabled()
         let url = try await backupURL()
         try ensureEnabled()
-        let cloudSnapshot = try await readSnapshot(url)
+        let snapshot = try await readSnapshot(url)
         try ensureEnabled()
-        lastBackup = cloudSnapshot.map(ICloudBackupSummary.init(snapshot:))
+        lastBackup = snapshot.map(ICloudBackupSummary.init(snapshot:))
+        return (url, snapshot)
+    }
+
+    private func reconcile() async throws {
+        let (url, cloudSnapshot) = try await loadCloudSnapshot()
         let local = localState
         let localContent = try await currentContent(basedOn: local)
         let localChecksum = try ICloudBackupSnapshot.checksum(for: localContent)
@@ -410,14 +405,7 @@ public final class ICloudBackupStore {
     }
 
     private func persistState() {
-        guard JSONFileStore.saveOrLog(
-            state,
-            to: statePath,
-            category: "ICloudBackupStore"
-        ) else {
-            logger.error("Failed to persist iCloud sync state")
-            return
-        }
+        JSONFileStore.saveOrLog(state, to: statePath, category: "ICloudBackupStore")
     }
 
     private func installObserversIfNeeded() {
@@ -451,12 +439,10 @@ public final class ICloudBackupStore {
     }
 
     private func setFailure(_ error: Error) {
-        if error as? ICloudBackupError == .conflict {
-            phase = .conflict
-        } else if error as? ICloudBackupError == .unavailable {
-            phase = .unavailable
-        } else {
-            phase = .error(error.localizedDescription)
+        switch error as? ICloudBackupError {
+        case .conflict: phase = .conflict
+        case .unavailable: phase = .unavailable
+        default: phase = .error(error.localizedDescription)
         }
         lastError = error.localizedDescription
     }
@@ -505,15 +491,9 @@ public final class ICloudBackupStore {
         try await Task.detached(priority: .userInitiated) {
             // A cloud-only item may have no local file until a coordinated read
             // downloads it. Only confirmed absence may trigger a first upload.
-            var coordinationError: NSError?
-            var read = Result<ICloudBackupSnapshot?, Error>.failure(CocoaError(.fileReadUnknown))
-            NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { locatedURL in
-                read = Result { try readSnapshot(at: locatedURL) }
-            }
             do {
-                if let coordinationError { throw coordinationError }
-                return try read.get()
-            } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+                return try NSFileCoordinator.coordinateRead(at: url) { try readSnapshot(at: $0) }
+            } catch where error.isFileNotFound {
                 return nil
             }
         }.value
@@ -523,7 +503,7 @@ public final class ICloudBackupStore {
         let data: Data
         do {
             data = try Data(contentsOf: url)
-        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+        } catch where error.isFileNotFound {
             return nil
         }
         let snapshot = try ICloudBackupSnapshot.decoder.decode(ICloudBackupSnapshot.self, from: data)
@@ -539,17 +519,11 @@ public final class ICloudBackupStore {
         try await Task.detached(priority: .userInitiated) {
             _ = try validatedContents(of: snapshot)
             let data = try ICloudBackupSnapshot.fileEncoder.encode(snapshot)
-            var coordinationError: NSError?
-            var write = Result<Void, Error>.failure(CocoaError(.fileWriteUnknown))
-            NSFileCoordinator().coordinate(writingItemAt: url, options: [], error: &coordinationError) { locatedURL in
-                write = Result {
-                    let current = try readSnapshot(at: locatedURL)
-                    guard current == expected else { throw SyncInterruption.cloudBackupChanged(current) }
-                    try data.write(to: locatedURL, options: .atomic)
-                }
+            try NSFileCoordinator.coordinateWrite(at: url) { locatedURL in
+                let current = try readSnapshot(at: locatedURL)
+                guard current == expected else { throw SyncInterruption.cloudBackupChanged(current) }
+                try data.write(to: locatedURL, options: .atomic)
             }
-            if let coordinationError { throw coordinationError }
-            try write.get()
         }.value
     }
 }

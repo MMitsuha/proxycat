@@ -22,9 +22,7 @@ public struct ProfileDownloadView: View {
         ) {
             Section("URL") {
                 TextField("https://example.com/sub", text: $urlText)
-                    #if os(iOS)
-                    .keyboardType(.URL)
-                    #endif
+                    .proxyCatKeyboard(.url)
                     .autocorrectionDisabled()
                     .proxyCatUncapitalizedInput()
                     .onChange(of: urlText) { _, newValue in

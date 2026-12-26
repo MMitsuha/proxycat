@@ -114,12 +114,7 @@ struct MitmProfileConfigView: View {
                     Text("MITM Certificate")
                     Spacer(minLength: 8)
                     if let certificateStatus {
-                        HStack(spacing: 4) {
-                            Image(systemName: certificateStatus.systemImage)
-                                .accessibilityHidden(true)
-                            Text(certificateStatus.title)
-                        }
-                        .foregroundStyle(certificateStatus.tint)
+                        MitmCertificateStatusLabel(status: certificateStatus)
                     } else if certificateError != nil {
                         Text("Unavailable").foregroundStyle(.secondary)
                     } else {
@@ -296,9 +291,7 @@ struct MitmProfileConfigView: View {
 
     private func refreshCertificateStatus() async {
         do {
-            let status = try await Task.detached(priority: .utility) {
-                try MitmCertificateInspector.status(createIfNeeded: false)
-            }.value
+            let status = try await MitmCertificateInspector.loadStatus(createIfNeeded: false, priority: .utility)
             guard !Task.isCancelled else { return }
             certificateStatus = status
             certificateError = nil

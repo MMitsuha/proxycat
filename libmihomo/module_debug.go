@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"reflect"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -109,8 +108,8 @@ func (r *moduleDebugResult) run(ctx context.Context, data string) error {
 	if err != nil {
 		return err
 	}
-	if !debugMethod(s.Method) || s.Status < 200 || s.Status > 599 {
-		return errors.New("Check the HTTP method and response status.")
+	if err := validateDebugMethodStatus(s.Method, s.Status); err != nil {
+		return err
 	}
 	if len(s.RequestBody) > debugBodyLimit || len(s.ResponseBody) > debugBodyLimit {
 		return errors.New("Each sample body is limited to 128 KiB.")
@@ -134,55 +133,8 @@ func (r *moduleDebugResult) run(ctx context.Context, data string) error {
 		r.PatternMatched = &ok
 	}
 
-	// Whitelist compiler inputs. The supplied values are temporary test
-	// overrides, never the saved module's parameter values.
-	module := moduleInput{Source: in.Module.Source, ID: "offline-debug", URL: in.Module.URL,
-		Values: in.Module.Values, Scripts: in.Module.Scripts, Files: in.Module.Files, ScriptRefs: in.Module.ScriptRefs}
-	if err := module.resolveScripts(map[int]moduleInput{0: module}); err != nil {
-		return err
-	}
-	output, scopes, err := compileModule(module)
+	cfg, scopes, err := r.compileOfflineModule(in.Module)
 	if err != nil {
-		return fmt.Errorf("module: %w", err)
-	}
-	for _, address := range output.ScriptURLs {
-		if module.Scripts[address] == "" {
-			return errors.New("A required script is not cached. Offline tests cannot download it.")
-		}
-	}
-	for _, address := range output.FileURLs {
-		if _, ok := module.Files[address]; !ok {
-			return errors.New("A required file is not cached. Offline tests cannot download it.")
-		}
-	}
-	r.Warnings = append(r.Warnings, output.Warnings...)
-	// Geosite matchers may load external data during config parsing. Jobs
-	// and panels must never be registered, scheduled, or run by the preview.
-	ruleCount := 0
-	for i := range scopes {
-		m := &scopes[i]
-		if !debugDomains(m.Domain, m.ExcludeDomain, m.Bypass) {
-			return errors.New("External domain lists are unavailable offline.")
-		}
-		for _, extra := range m.AdditionalScopes {
-			if !debugDomains(extra.Domains, extra.Exclude) {
-				return errors.New("External domain lists are unavailable offline.")
-			}
-		}
-		if len(m.Jobs) != 0 {
-			r.Warnings = append(r.Warnings, "Jobs and panels are skipped in offline tests.")
-			m.Jobs = nil
-		}
-		ruleCount += len(m.Rules)
-	}
-	if ruleCount == 0 {
-		return errors.New("This module has no HTTP rules to test.")
-	}
-	if ruleCount > 1024 {
-		return errors.New("Offline tests support up to 1024 HTTP rules.")
-	}
-	cfg := new(config.Config)
-	if err := cfg.ApplyMitmModules(scopes); err != nil {
 		return err
 	}
 	r.Before = &debugExchange{
@@ -194,8 +146,66 @@ func (r *moduleDebugResult) run(ctx context.Context, data string) error {
 	after.Response.Headers = res.Clone()
 	r.After = &after
 
-	// An additional port scope shares its parent's compiled rule list.
-	// Select each parent once, preserving order across request/response.
+	selected := r.selectDebugRules(cfg, scopes, u, port)
+	return r.executeDebugRules(ctx, selected)
+}
+
+func (r *moduleDebugResult) compileOfflineModule(raw moduleInput) (*config.Config, []config.RawMitm, error) {
+	// Whitelist compiler inputs. The supplied values are temporary test
+	// overrides, never the saved module's parameter values.
+	module := moduleInput{
+		Source: raw.Source, ID: "offline-debug", URL: raw.URL,
+		Values: raw.Values, Scripts: raw.Scripts, Files: raw.Files, ScriptRefs: raw.ScriptRefs,
+	}
+	if err := module.resolveScripts(map[int]moduleInput{0: module}); err != nil {
+		return nil, nil, err
+	}
+	output, scopes, err := compileModule(module)
+	if err != nil {
+		return nil, nil, fmt.Errorf("module: %w", err)
+	}
+	switch missingModuleResource(module, output) {
+	case "script":
+		return nil, nil, errors.New("A required script is not cached. Offline tests cannot download it.")
+	case "file":
+		return nil, nil, errors.New("A required file is not cached. Offline tests cannot download it.")
+	}
+	r.Warnings = append(r.Warnings, output.Warnings...)
+	// Geosite matchers may load external data during config parsing. Jobs
+	// and panels must never be registered, scheduled, or run by the preview.
+	ruleCount := 0
+	for i := range scopes {
+		m := &scopes[i]
+		if !debugDomains(m.Domain, m.ExcludeDomain, m.Bypass) {
+			return nil, nil, errors.New("External domain lists are unavailable offline.")
+		}
+		for _, extra := range m.AdditionalScopes {
+			if !debugDomains(extra.Domains, extra.Exclude) {
+				return nil, nil, errors.New("External domain lists are unavailable offline.")
+			}
+		}
+		if len(m.Jobs) != 0 {
+			r.Warnings = append(r.Warnings, "Jobs and panels are skipped in offline tests.")
+			m.Jobs = nil
+		}
+		ruleCount += len(m.Rules)
+	}
+	if ruleCount == 0 {
+		return nil, nil, errors.New("This module has no HTTP rules to test.")
+	}
+	if ruleCount > 1024 {
+		return nil, nil, errors.New("Offline tests support up to 1024 HTTP rules.")
+	}
+	cfg := new(config.Config)
+	if err := cfg.ApplyMitmModules(scopes); err != nil {
+		return nil, nil, err
+	}
+	return cfg, scopes, nil
+}
+
+// An additional port scope shares its parent's compiled rule list.
+// Select each parent once, preserving order across request/response.
+func (r *moduleDebugResult) selectDebugRules(cfg *config.Config, scopes []config.RawMitm, u *url.URL, port uint16) []debugRule {
 	var selected []debugRule
 	layers := cfg.Mitm.Layers
 	for _, scope := range scopes {
@@ -232,6 +242,10 @@ func (r *moduleDebugResult) run(ctx context.Context, data string) error {
 		}
 		layers = layers[n:]
 	}
+	return selected
+}
+
+func (r *moduleDebugResult) executeDebugRules(ctx context.Context, selected []debugRule) error {
 	for _, phase := range []string{"request", "response"} {
 		for _, rule := range selected {
 			if rule.phase != phase {
@@ -310,6 +324,13 @@ func debugMethod(method string) bool {
 	return false
 }
 
+func validateDebugMethodStatus(method string, status int) error {
+	if !debugMethod(method) || status < 200 || status > 599 {
+		return errors.New("Check the HTTP method and response status.")
+	}
+	return nil
+}
+
 // Catch common accidental pastes in URLs, headers, JSON and form bodies.
 // This is a guardrail for synthetic input, not a general secret detector.
 const debugSecretName = `(?:cookie|set-cookie|authorization|proxy-authorization|(?:x[-_])?(?:(?:access|refresh|auth|id)[-_]?)?token|(?:x[-_])?api[-_]?key|password|secret|session(?:id)?)`
@@ -339,11 +360,11 @@ func debugURL(raw string) (*url.URL, uint16, error) {
 		port = 80
 	}
 	if u.Port() != "" {
-		p, err := strconv.ParseUint(u.Port(), 10, 16)
-		if err != nil || p == 0 {
+		p, ok := parseNonZeroPort(u.Port())
+		if !ok {
 			return nil, 0, errDebugURL
 		}
-		port = uint16(p)
+		port = p
 	}
 	return u, port, nil
 }
@@ -374,8 +395,8 @@ func (e *debugExchange) validate(previous *debugExchange) error {
 	if _, _, err := debugURL(e.Request.URL); err != nil {
 		return err
 	}
-	if !debugMethod(e.Request.Method) || e.Response.Status < 200 || e.Response.Status > 599 {
-		return errors.New("Check the HTTP method and response status.")
+	if err := validateDebugMethodStatus(e.Request.Method, e.Response.Status); err != nil {
+		return err
 	}
 	if (e.Request.Body != previous.Request.Body && debugSecretText.MatchString(e.Request.Body)) ||
 		(e.Response.Body != previous.Response.Body && debugSecretText.MatchString(e.Response.Body)) {

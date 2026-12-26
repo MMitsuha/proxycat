@@ -1,9 +1,8 @@
-import CryptoKit
 import Foundation
 import Observation
 
 private func digest(_ text: String) -> Data {
-    Data(SHA256.hash(data: Data(text.utf8)))
+    Data(text.utf8).sha256Data
 }
 
 /// A projection of a test run. Rule payloads, source metadata and parser
@@ -115,9 +114,7 @@ public final class RuleComparisonStore {
         self.defaults = defaults
         self.saved = saved
         self.compare = compare
-        reports = defaults.data(forKey: Self.key).flatMap {
-            try? JSONDecoder().decode([RuleComparison].self, from: $0)
-        } ?? []
+        reports = defaults.decodeJSON([RuleComparison].self, forKey: Self.key, default: [])
     }
 
     @discardableResult
@@ -184,6 +181,6 @@ public final class RuleComparisonStore {
     }
 
     private func persist() {
-        defaults.set(try? JSONEncoder().encode(reports), forKey: Self.key)
+        defaults.encodeJSON(reports, forKey: Self.key)
     }
 }

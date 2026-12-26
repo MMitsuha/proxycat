@@ -14,12 +14,9 @@ public final class ProxyCatLogPersistence: @unchecked Sendable {
 
     @discardableResult
     public func start(directory: URL = FilePath.logsDirectory) throws -> String {
-        lock.lock()
-        if let path = refreshActiveMarkerLocked() {
-            lock.unlock()
+        if let path = lock.withLock({ refreshActiveMarkerLocked() }) {
             return path
         }
-        lock.unlock()
 
         let file = try PersistentLogFile(
             directory: directory,
@@ -28,26 +25,25 @@ public final class ProxyCatLogPersistence: @unchecked Sendable {
         )
         let marker = directory.appendingPathComponent(AppConfiguration.activeProxyCatLogMarkerFileName)
 
-        lock.lock()
-        if let path = refreshActiveMarkerLocked() {
-            lock.unlock()
+        let existingPath: String? = lock.withLock {
+            if let path = refreshActiveMarkerLocked() {
+                return path
+            }
+            current = file
+            markerURL = marker
+            Self.writeActiveMarker(marker, path: file.url.path)
+            return nil
+        }
+        if let existingPath {
             file.close(sessionName: "proxycat")
             try? FileManager.default.removeItem(at: file.url)
-            return path
+            return existingPath
         }
-
-        current = file
-        markerURL = marker
-        Self.writeActiveMarker(marker, path: file.url.path)
-        lock.unlock()
-
         return file.url.path
     }
 
     public func append(level: LogLevel, category: String, message: String) {
-        lock.lock()
-        let file = current
-        lock.unlock()
+        let file = lock.withLock { current }
         guard let file, level.rawValue >= minimumLevel().rawValue else { return }
         let label: String
         switch level {
@@ -61,12 +57,13 @@ public final class ProxyCatLogPersistence: @unchecked Sendable {
     }
 
     public func stop() {
-        lock.lock()
-        let file = current
-        let marker = markerURL
-        current = nil
-        markerURL = nil
-        lock.unlock()
+        let (file, marker): (PersistentLogFile?, URL?) = lock.withLock {
+            defer {
+                current = nil
+                markerURL = nil
+            }
+            return (current, markerURL)
+        }
 
         guard let file else { return }
         if let marker {

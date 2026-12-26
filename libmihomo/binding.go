@@ -34,7 +34,6 @@ import (
 	"github.com/dlclark/regexp2"
 	"github.com/metacubex/mihomo/adapter/outboundgroup"
 	"github.com/metacubex/mihomo/adapter/provider"
-	"github.com/metacubex/mihomo/common/structure"
 	"github.com/metacubex/mihomo/component/ca"
 	"github.com/metacubex/mihomo/component/geodata"
 	"github.com/metacubex/mihomo/config"
@@ -119,12 +118,8 @@ func EnsureMitmCertificate() (string, error) {
 
 	caPath := C.Path.RootCA()
 	keyPath := C.Path.CAKey()
-	if _, certErr := os.Stat(caPath); certErr == nil {
-		if _, keyErr := os.Stat(keyPath); keyErr == nil {
-			if _, loadErr := ca.LoadMitmAuthority(caPath, keyPath); loadErr == nil {
-				return caPath, nil
-			}
-		}
+	if _, err := ca.LoadMitmAuthority(caPath, keyPath); err == nil {
+		return caPath, nil
 	}
 
 	if err := ca.GenerateAndSaveMitmCA(caPath, keyPath); err != nil {
@@ -555,46 +550,47 @@ func applyControllerPolicy(cfg *config.Config, disabled bool) {
 // PacketTunnelProvider.configureNetworkSettings installs, otherwise the
 // kernel utun delivers packets the virtual stack rejects.
 func applyTunFd(cfg *config.Config, fd int) {
-	cfg.General.Tun.Enable = true
-	cfg.General.Tun.FileDescriptor = fd
-	cfg.General.Tun.Device = "" // don't try to open by name
-	cfg.General.Tun.Stack = C.TunGvisor
-	cfg.General.Tun.MTU = TunnelMTU
+	t := &cfg.General.Tun
+	t.Enable = true
+	t.FileDescriptor = fd
+	t.Device = "" // don't try to open by name
+	t.Stack = C.TunGvisor
+	t.MTU = TunnelMTU
 	// The Darwin batch reader holds a 512 KiB batch plus per-packet storage.
 	// One read and inline delivery keep bursts out of userspace worker queues.
-	cfg.General.Tun.RecvMsgX = false
-	cfg.General.Tun.ProcessorsPerChannel = 1
-	cfg.General.Tun.AutoRoute = false
-	cfg.General.Tun.AutoDetectInterface = false
-	cfg.General.Tun.AutoRedirect = false
-	cfg.General.Tun.StrictRoute = false
+	t.RecvMsgX = false
+	t.ProcessorsPerChannel = 1
+	t.AutoRoute = false
+	t.AutoDetectInterface = false
+	t.AutoRedirect = false
+	t.StrictRoute = false
 	cfg.General.Interface = ""
 	cfg.General.RoutingMark = 0
-	cfg.General.Tun.Inet4Address = []netip.Prefix{tunInet4}
-	cfg.General.Tun.Inet6Address = []netip.Prefix{tunInet6}
+	t.Inet4Address = []netip.Prefix{tunInet4}
+	t.Inet6Address = []netip.Prefix{tunInet6}
 	if plan := runningSession; plan != nil {
-		cfg.General.Tun.LoopbackAddress = plan.loopback
+		t.LoopbackAddress = plan.loopback
 		if plan.Scoped {
-			cfg.General.Tun.Inet4Address = nil
-			cfg.General.Tun.Inet6Address = nil
+			t.Inet4Address = nil
+			t.Inet6Address = nil
 			if len(plan.IPv4) > 0 {
-				cfg.General.Tun.Inet4Address = []netip.Prefix{netip.PrefixFrom(tunInet4.Addr(), 32)}
+				t.Inet4Address = []netip.Prefix{netip.PrefixFrom(tunInet4.Addr(), 32)}
 			}
 			if len(plan.IPv6) > 0 {
-				cfg.General.Tun.Inet6Address = []netip.Prefix{netip.PrefixFrom(tunInet6.Addr(), 128)}
+				t.Inet6Address = []netip.Prefix{netip.PrefixFrom(tunInet6.Addr(), 128)}
 			}
 		}
 	}
 	// User-supplied route filters from the YAML are usually about
 	// kernel routing on Linux/macOS — irrelevant in fd-mode.
-	cfg.General.Tun.Inet4RouteAddress = nil
-	cfg.General.Tun.Inet6RouteAddress = nil
-	cfg.General.Tun.Inet4RouteExcludeAddress = nil
-	cfg.General.Tun.Inet6RouteExcludeAddress = nil
-	cfg.General.Tun.RouteAddress = nil
-	cfg.General.Tun.RouteAddressSet = nil
-	cfg.General.Tun.RouteExcludeAddress = nil
-	cfg.General.Tun.RouteExcludeAddressSet = nil
+	t.Inet4RouteAddress = nil
+	t.Inet6RouteAddress = nil
+	t.Inet4RouteExcludeAddress = nil
+	t.Inet6RouteExcludeAddress = nil
+	t.RouteAddress = nil
+	t.RouteAddressSet = nil
+	t.RouteExcludeAddress = nil
+	t.RouteExcludeAddressSet = nil
 }
 
 // Stop halts mihomo cleanly. Safe to call multiple times.
@@ -644,8 +640,13 @@ func Stop() {
 
 func shutdownCore() {
 	route.CloseServers()
-	// Clear the last TUN options as well as the listener. The next utun may
+	// Close inbound listeners and clear the last TUN options. The next utun may
 	// reuse the same fd number and would otherwise look like an unchanged reload.
+	listener.ReCreateHTTP(0, tunnel.Tunnel)
+	listener.ReCreateSocks(0, tunnel.Tunnel)
+	listener.ReCreateMixed(0, tunnel.Tunnel)
+	listener.PatchTunnel(nil, tunnel.Tunnel)
+	listener.PatchInboundListeners(nil, tunnel.Tunnel, true)
 	listener.ReCreateTun(listenerConfig.Tun{}, tunnel.Tunnel)
 	executor.Shutdown()
 	geodata.ClearGeoSiteCache()
@@ -711,10 +712,9 @@ func Validate(yamlConfig []byte) error {
 // The core uses MustCompile for every backtick-separated filter, including
 // for groups with no matching proxies. Reject bad patterns before it can panic.
 func parseMobileConfig(raw *config.RawConfig) (*config.Config, error) {
-	decoder := structure.NewDecoder(structure.Option{TagName: "group", WeaklyTypedInput: true})
 	for index, group := range raw.ProxyGroup {
 		var filters outboundgroup.GroupCommonOption
-		if err := decoder.Decode(group, &filters); err != nil {
+		if err := groupStructureDecoder.Decode(group, &filters); err != nil {
 			return nil, fmt.Errorf("proxy group[%d]: %w", index, err)
 		}
 		for _, field := range []struct{ name, value string }{

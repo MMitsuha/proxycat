@@ -28,13 +28,7 @@ final class ModuleResourceFetcher: NSObject, URLSessionTaskDelegate {
     }
 
     static func fetch(_ url: URL, limit: Int, automatic: Bool) async throws -> Data {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.httpCookieStorage = nil
-        configuration.urlCredentialStorage = nil
-        configuration.urlCache = nil
-        configuration.timeoutIntervalForRequest = 30
-        configuration.timeoutIntervalForResource = 60
-        let session = URLSession(configuration: configuration)
+        let session = URLSession(configuration: .ephemeralNoStorage(requestTimeout: 30, resourceTimeout: 60))
         defer { session.invalidateAndCancel() }
         let policy = ModuleResourceFetcher(pinnedURL: automatic ? url : nil)
         let (bytes, response) = try await session.bytes(from: url, delegate: policy)

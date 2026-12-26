@@ -1,7 +1,6 @@
 package libmihomo
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -162,17 +161,8 @@ func persistCapture(dir string, event rewrite.CaptureEvent) error {
 		return err
 	}
 	temp := f.Name()
-	defer os.Remove(temp)
-	err = json.NewEncoder(f).Encode(event)
-	closeErr := f.Close()
-	if err != nil {
-		return err
-	}
-	if closeErr != nil {
-		return closeErr
-	}
 	name := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(temp), "."), ".tmp") + ".json"
-	return os.Rename(temp, filepath.Join(dir, name))
+	return commitJSONFile(f, temp, filepath.Join(dir, name), event)
 }
 
 // ReadDir returns entries in lexical (here chronological) order. Reread the

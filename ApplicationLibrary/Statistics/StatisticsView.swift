@@ -223,17 +223,7 @@ public struct StatisticsView: View {
                 ChartDirection.down.localizedTitle: Color.green,
             ])
             .chartLegend(.hidden)
-            .chartYAxis {
-                AxisMarks(position: .leading) { value in
-                    AxisGridLine()
-                    AxisValueLabel {
-                        if let bytes = value.as(Int64.self) {
-                            Text(ByteFormatter.string(bytes))
-                                .font(.caption2)
-                        }
-                    }
-                }
-            }
+            .proxyCatByteYAxis()
             .chartXAxis {
                 // Striding by N days keeps the label count fixed even
                 // when the bar count grows: 7d → daily, 14d → every 2nd

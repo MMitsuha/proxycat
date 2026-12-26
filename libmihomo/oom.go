@@ -108,10 +108,7 @@ func MemoryUsage() int64 {
 // immediately when the OS delivers a warning or critical pressure event.
 func NotifyMemoryPressure() {
 	if watchdog := killer.Load(); watchdog != nil {
-		select {
-		case watchdog.wake <- struct{}{}:
-		default:
-		}
+		watchdog.nudge()
 	}
 }
 
@@ -125,12 +122,26 @@ func resetOOMPoll() {
 	}
 }
 
-func (w *oomWatchdog) resetPollInterval() {
-	w.resetPoll.Store(true)
+func (w *oomWatchdog) nudge() {
 	select {
 	case w.wake <- struct{}{}:
 	default:
 	}
+}
+
+func (w *oomWatchdog) resetPollInterval() {
+	w.resetPoll.Store(true)
+	w.nudge()
+}
+
+func logOOMBudget(event string, policy oomPolicy, goLimit int64) {
+	log.Infoln("[OOM] watchdog %s: limit=%dMB warn=%dMB trigger=%dMB Go=%dMB",
+		event,
+		policy.limit/1024/1024,
+		policy.warnAt/1024/1024,
+		policy.triggerAt/1024/1024,
+		goLimit/1024/1024,
+	)
 }
 
 func startOOMKiller() {
@@ -147,12 +158,7 @@ func startOOMKiller() {
 	watchdog.previousGCPercent = runtimeDebug.SetGCPercent(tunnelGCPercent)
 	killer.Store(watchdog)
 	memBudget.Store(int64(policy.limit))
-	log.Infoln("[OOM] watchdog armed: limit=%dMB warn=%dMB trigger=%dMB Go=%dMB",
-		policy.limit/1024/1024,
-		policy.warnAt/1024/1024,
-		policy.triggerAt/1024/1024,
-		goLimit/1024/1024,
-	)
+	logOOMBudget("armed", policy, goLimit)
 
 	go watchdog.run()
 }
@@ -193,12 +199,7 @@ func (w *oomWatchdog) updatePolicy(policy oomPolicy) {
 	w.policyMu.Unlock()
 	goLimit := policy.goMemoryLimit(smemory.Total(), goMemoryUsage())
 	runtimeDebug.SetMemoryLimit(goLimit)
-	log.Infoln("[OOM] watchdog budget updated: limit=%dMB warn=%dMB trigger=%dMB Go=%dMB",
-		policy.limit/1024/1024,
-		policy.warnAt/1024/1024,
-		policy.triggerAt/1024/1024,
-		goLimit/1024/1024,
-	)
+	logOOMBudget("budget updated", policy, goLimit)
 }
 
 func (w *oomWatchdog) currentPolicy() oomPolicy {
@@ -314,14 +315,7 @@ func nextOOMInterval(current time.Duration, pressure oomPressure) time.Duration 
 	case oomPressureWarning:
 		return oomWarnPoll
 	default:
-		if current < oomFastPoll {
-			current = oomFastPoll
-		}
-		next := current * 2
-		if next > oomSlowPoll {
-			next = oomSlowPoll
-		}
-		return next
+		return min(max(current, oomFastPoll)*2, oomSlowPoll)
 	}
 }
 

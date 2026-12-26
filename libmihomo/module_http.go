@@ -2,7 +2,6 @@ package libmihomo
 
 import (
 	"regexp"
-	"strconv"
 	"strings"
 )
 
@@ -23,8 +22,8 @@ func literalHTTPHost(pattern string) (string, bool) {
 		return "", false
 	}
 	if match[2] != "" {
-		port, err := strconv.ParseUint(match[2], 10, 16)
-		if err != nil || port == 443 {
+		port, ok := parseNonZeroPort(match[2])
+		if !ok || port == 443 {
 			return "", false
 		}
 		host += ":" + match[2]

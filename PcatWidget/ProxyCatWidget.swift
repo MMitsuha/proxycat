@@ -241,26 +241,24 @@ struct ProxyCatWidgetView: View {
     /// Small family: rates and metrics collapse into single compact rows.
     private var compactSpeedRow: some View {
         HStack(spacing: 8) {
-            HStack(spacing: 2) {
-                Image(systemName: "arrow.down.circle.fill")
-                    .foregroundStyle(.green)
-                    .accessibilityHidden(true)
-                Text(ByteFormatter.rate(snapshot.downloadSpeed))
-                    .foregroundStyle(snapshot.isLive ? .primary : .secondary)
-            }
-            HStack(spacing: 2) {
-                Image(systemName: "arrow.up.circle.fill")
-                    .foregroundStyle(.blue)
-                    .accessibilityHidden(true)
-                Text(ByteFormatter.rate(snapshot.uploadSpeed))
-                    .foregroundStyle(snapshot.isLive ? .primary : .secondary)
-            }
+            compactRate(symbol: "arrow.down.circle.fill", tint: .green, rate: snapshot.downloadSpeed)
+            compactRate(symbol: "arrow.up.circle.fill", tint: .blue, rate: snapshot.uploadSpeed)
             Spacer(minLength: 0)
         }
         .font(.caption2.weight(.medium))
         .monospacedDigit()
         .lineLimit(1)
         .minimumScaleFactor(0.7)
+    }
+
+    private func compactRate(symbol: String, tint: Color, rate: Int64) -> some View {
+        HStack(spacing: 2) {
+            Image(systemName: symbol)
+                .foregroundStyle(tint)
+                .accessibilityHidden(true)
+            Text(ByteFormatter.rate(rate))
+                .foregroundStyle(snapshot.isLive ? .primary : .secondary)
+        }
     }
 
     private var compactMetricsRow: some View {

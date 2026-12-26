@@ -82,9 +82,7 @@ struct ProxyOptionValueEditor: View {
                     }
                 }
             }
-            #if os(macOS)
-            .frame(minWidth: 400, minHeight: 300)
-            #endif
+            .proxyCatSheetFrame(minWidth: 400, minHeight: 300)
         }
     }
 

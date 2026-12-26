@@ -69,9 +69,7 @@ struct ProxyQualityView: View {
                 Text("This removes all saved tests for this node with the current profile and test settings.")
             }
         }
-        #if os(macOS)
-        .frame(minWidth: 440, idealWidth: 500, minHeight: 500, idealHeight: 660)
-        #endif
+        .proxyCatSheetFrame(minWidth: 440, idealWidth: 500, minHeight: 500, idealHeight: 660)
     }
 
     private func header(_ latest: ProxyQualitySample?) -> some View {

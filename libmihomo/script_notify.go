@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"slices"
 	"sync"
 	"time"
 
@@ -83,15 +84,9 @@ func SetRichScriptNotifier(notifier RichScriptNotifier) {
 func consumeNotificationTap(ctx context.Context, id string) error {
 	notificationTaps.Lock()
 	var tap notificationTap
-	q := notificationTaps.entries
-	for i, item := range q {
-		if item.id == id {
-			tap = item
-			copy(q[i:], q[i+1:])
-			q[len(q)-1] = notificationTap{}
-			notificationTaps.entries = q[:len(q)-1]
-			break
-		}
+	if i := slices.IndexFunc(notificationTaps.entries, func(item notificationTap) bool { return item.id == id }); i >= 0 {
+		tap = notificationTaps.entries[i]
+		notificationTaps.entries = slices.Delete(notificationTaps.entries, i, i+1)
 	}
 	notificationTaps.Unlock()
 	if tap.module == "" || time.Now().After(tap.expires) {

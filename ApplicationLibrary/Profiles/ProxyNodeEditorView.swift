@@ -91,9 +91,7 @@ struct ProxyNodeEditorView: View {
                 }
             }
         }
-        #if os(iOS)
-        .listSectionSpacing(.compact)
-        #endif
+        .proxyCatCompactSectionSpacing()
         .environment(\.defaultMinListRowHeight, 44)
         .proxyCatForm()
         .autocorrectionDisabled()
@@ -114,9 +112,7 @@ struct ProxyNodeEditorView: View {
                     ProxyOptionValueEditor(option: option, initialValue: fields[option.key]) { fields[option.key] = $0 }
                 }
             }
-            #if os(macOS)
-            .frame(minWidth: 440, minHeight: 380)
-            #endif
+            .proxyCatSheetFrame(minWidth: 440, minHeight: 380)
         }
         .errorAlert($error, hapticFeedback: true)
     }
@@ -159,17 +155,20 @@ struct ProxyNodeEditorView: View {
         }
     }
 
+    private var primaryKeys: Set<String> {
+        Set(mainOptions.map(\.key) + ["name", "type"])
+    }
+
     private var otherOptions: [ProxyNodeOption] {
-        let primary = Set(mainOptions.map(\.key) + ["name", "type"])
+        let primary = primaryKeys
+        let knownKeys = Set(options.map(\.key))
         let known = options.filter { !primary.contains($0.key) && fields[$0.key] != nil }
-        let extra = fields.keys.filter { key in
-            !primary.contains(key) && !options.contains { $0.key == key }
-        }
+        let extra = fields.keys.filter { !primary.contains($0) && !knownKeys.contains($0) }
         return known + extra.sorted().map { ProxyNodeOption(key: $0, kind: .any) }
     }
 
     private var availableOptions: [ProxyNodeOption] {
-        let primary = Set(mainOptions.map(\.key) + ["name", "type"])
+        let primary = primaryKeys
         return options.filter { !primary.contains($0.key) && fields[$0.key] == nil }
     }
 
@@ -205,9 +204,7 @@ struct ProxyNodeEditorView: View {
     private func optionInput(_ option: ProxyNodeOption) -> some View {
         switch option.kind {
         case .bool:
-            HStack {
-                optionLabel(option.key).accessibilityHidden(true)
-                Spacer(minLength: 8)
+            optionControlRow(for: option.key) {
                 Toggle(isOn: Binding(get: { fields[option.key] == "true" }, set: { fields[option.key] = String($0) })) {
                     optionLabel(option.key)
                 }
@@ -215,9 +212,7 @@ struct ProxyNodeEditorView: View {
                 .accessibilityIdentifier("node.field.\(option.key)")
             }
         case .object, .array, .any:
-            HStack {
-                optionLabel(option.key).accessibilityHidden(true)
-                Spacer(minLength: 8)
+            optionControlRow(for: option.key) {
                 Button {
                     sheet = .edit(option)
                 } label: {
@@ -232,9 +227,7 @@ struct ProxyNodeEditorView: View {
         case .string where !option.choices.isEmpty:
             let value = fields[option.key] ?? option.choices[0]
             let values = option.choices.contains(value) ? option.choices : [value] + option.choices
-            HStack {
-                optionLabel(option.key).accessibilityHidden(true)
-                Spacer(minLength: 8)
+            optionControlRow(for: option.key) {
                 Picker(selection: Binding(get: { value }, set: { fields[option.key] = $0 })) {
                     ForEach(values, id: \.self) { Text(verbatim: $0).tag($0) }
                 } label: {
@@ -247,6 +240,17 @@ struct ProxyNodeEditorView: View {
             }
         default:
             scalarInput(option)
+        }
+    }
+
+    private func optionControlRow<Control: View>(
+        for key: String,
+        @ViewBuilder control: () -> Control
+    ) -> some View {
+        HStack {
+            optionLabel(key).accessibilityHidden(true)
+            Spacer(minLength: 8)
+            control()
         }
     }
 

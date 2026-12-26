@@ -43,8 +43,6 @@ struct ScriptNotificationView: View {
                 }
             }
         }
-        #if os(macOS)
-        .frame(minWidth: 440, idealWidth: 540, minHeight: 320, idealHeight: 430)
-        #endif
+        .proxyCatSheetFrame(minWidth: 440, idealWidth: 540, minHeight: 320, idealHeight: 430)
     }
 }

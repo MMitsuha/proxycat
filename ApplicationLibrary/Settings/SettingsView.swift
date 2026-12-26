@@ -37,9 +37,7 @@ public struct SettingsView: View {
             }
         }
         .proxyCatForm()
-        #if os(iOS)
-        .listSectionSpacing(14)
-        #endif
+        .proxyCatSectionSpacing(14)
         .overlay {
             if sections.isEmpty { ContentUnavailableView.search(text: searchText) }
         }
@@ -52,7 +50,9 @@ public struct SettingsView: View {
             guard phase == .active else { return }
             loginItems.refresh()
         }
-        .errorAlert(loginItemErrorBinding, title: "Launch at Login")
+        .errorAlert(loginItems.lastError, title: "Launch at Login") {
+            loginItems.clearError()
+        }
         #endif
     }
 
@@ -157,13 +157,6 @@ public struct SettingsView: View {
             set: { loginItems.setEnabled($0) }
         )
     }
-
-    private var loginItemErrorBinding: Binding<String?> {
-        Binding(
-            get: { loginItems.lastError },
-            set: { if $0 == nil { loginItems.clearError() } }
-        )
-    }
     #endif
 }
 
@@ -181,7 +174,7 @@ private struct AppearanceSettingsView: View {
         return Form {
             Section {
                 ColorPicker(selection: selectedColor, supportsOpacity: false) {
-                    settingsRowLabel(title: "Theme Color", systemImage: "paintpalette", tint: .accentColor)
+                    ProxyCatRowLabel(title: "Theme Color", systemImage: "paintpalette", tint: .accentColor)
                 }
                 .accessibilityIdentifier("settings.themeColor")
 
@@ -195,7 +188,7 @@ private struct AppearanceSettingsView: View {
             #if os(iOS)
             Section {
                 Toggle(isOn: $settings.hideVPNIcon) {
-                    settingsRowLabel(
+                    ProxyCatRowLabel(
                         title: "Hide VPN Icon",
                         systemImage: "eye.slash",
                         tint: .indigo
@@ -233,7 +226,7 @@ private struct ProfilePreferencesView: View {
         return Form {
             Section {
                 Toggle(isOn: $showProfileTips) {
-                    settingsRowLabel(
+                    ProxyCatRowLabel(
                         title: "Show Profile Tips",
                         systemImage: "lightbulb",
                         tint: .orange
@@ -241,7 +234,7 @@ private struct ProfilePreferencesView: View {
                 }
                 .accessibilityIdentifier("settings.showProfileTips")
                 Toggle(isOn: $hostSettings.automaticallyUpdatesProfiles) {
-                    settingsRowLabel(
+                    ProxyCatRowLabel(
                         title: "Automatic Updates",
                         systemImage: "arrow.clockwise.circle",
                         tint: .blue
@@ -266,7 +259,7 @@ private struct LatencySettingsView: View {
         return Form {
             Section {
                 Toggle(isOn: $settings.enableAutoLatencyTest) {
-                    settingsRowLabel(
+                    ProxyCatRowLabel(
                         title: "Auto Latency Test",
                         systemImage: "stopwatch",
                         tint: .green
@@ -279,7 +272,7 @@ private struct LatencySettingsView: View {
 
             Section {
                 Toggle(isOn: $showWebsiteLatency) {
-                    settingsRowLabel(
+                    ProxyCatRowLabel(
                         title: "Website Latency Test",
                         systemImage: "globe",
                         tint: .cyan
@@ -292,17 +285,6 @@ private struct LatencySettingsView: View {
         }
         .proxyCatForm()
         .navigationTitle("Latency Test")
-    }
-}
-
-private func settingsRowLabel(
-    title: LocalizedStringKey,
-    systemImage: String,
-    tint: Color
-) -> some View {
-    HStack(spacing: 12) {
-        ProxyCatIconTile(systemImage: systemImage, tint: tint)
-        Text(title)
     }
 }
 

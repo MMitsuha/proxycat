@@ -135,22 +135,12 @@ public struct MihomoController: @unchecked Sendable {
     /// `GET /proxies` → `{ "proxies": { name: Proxy } }`.
     @MainActor
     public func proxies() async throws(MihomoControllerError) -> [String: Proxy] {
-        let data = try await perform(method: "GET", path: Self.makePath("proxies"), timeout: 5)
-        do {
-            return try decoder.decode(ProxiesResponse.self, from: data).proxies
-        } catch {
-            throw MihomoControllerError.decoding(error)
-        }
+        try await get(ProxiesResponse.self, path: Self.makePath("proxies")).proxies
     }
 
     @MainActor
     public func proxyProviders() async throws(MihomoControllerError) -> [String: ProxyProvider] {
-        let data = try await perform(method: "GET", path: "/providers/proxies", timeout: 5)
-        do {
-            return try connectionsDecoder.decode(ProxyProvidersResponse.self, from: data).providers
-        } catch {
-            throw MihomoControllerError.decoding(error)
-        }
+        try await get(ProxyProvidersResponse.self, path: "/providers/proxies", using: connectionsDecoder).providers
     }
 
     /// The core lists group members by name. Ask the private command service
@@ -158,12 +148,7 @@ public struct MihomoController: @unchecked Sendable {
     @MainActor
     func groupMemberSources(_ names: Set<String>) async throws(MihomoControllerError) -> [String: [String: [String]]] {
         guard !names.isEmpty else { return [:] }
-        let body: Data
-        do {
-            body = try JSONEncoder().encode(names)
-        } catch {
-            throw .encoding(error)
-        }
+        let body = try encode(names)
         let data: Data
         do {
             data = try await perform(method: "POST", path: "/proxycat/group-members", body: body, timeout: 5)
@@ -172,27 +157,18 @@ public struct MihomoController: @unchecked Sendable {
             return [:]
         }
         guard !data.isEmpty else { return [:] }
-        do {
-            return try decoder.decode([String: [String: [String]]].self, from: data)
-        } catch {
-            throw .decoding(error)
-        }
+        return try decode([String: [String: [String]]].self, from: data)
     }
 
     /// `PUT /proxies/{group}` body `{"name": <node>}`. 204 on success.
     @MainActor
     public func select(group: String, name: String) async throws(MihomoControllerError) {
-        let body: Data
-        do {
-            body = try JSONEncoder().encode(ProxySelectionRequest(name: name))
-        } catch {
-            throw MihomoControllerError.encoding(error)
-        }
+        let body = try encode(ProxySelectionRequest(name: name))
         let path = Self.makePath("proxies/\(Self.percentEncodeSegment(group))")
         _ = try await perform(
             method: "PUT",
             path: path,
-            headers: [("Content-Type", "application/json")],
+            contentType: "application/json",
             body: body,
             timeout: 5
         )
@@ -218,14 +194,11 @@ public struct MihomoController: @unchecked Sendable {
         let path = Self.makePath(
             route, queryItems: Self.delayQuery(url: url, timeout: timeoutMs, expected: expectedStatus)
         )
-        let data = try await perform(
-            method: "GET", path: path, timeout: max(20, TimeInterval(timeoutMs) / 1000 + 10)
-        )
-        do {
-            return try decoder.decode(DelayResponse.self, from: data).delay
-        } catch {
-            throw MihomoControllerError.decoding(error)
-        }
+        return try await get(
+            DelayResponse.self,
+            path: path,
+            timeout: max(20, TimeInterval(timeoutMs) / 1000 + 10)
+        ).delay
     }
 
     @MainActor
@@ -247,24 +220,14 @@ public struct MihomoController: @unchecked Sendable {
         timeoutMs: Int? = nil,
         expectedStatus: String? = nil
     ) async throws(MihomoControllerError) -> [String: Int] {
-        let resolvedURL: String
-        if let url, !url.isEmpty {
-            resolvedURL = url
-        } else {
-            resolvedURL = Self.defaultTestURL
-        }
+        let resolvedURL = url?.nonEmpty ?? Self.defaultTestURL
         let resolvedTimeout = timeoutMs ?? Self.defaultTimeoutMs
         let path = Self.makePath(
             "group/\(Self.percentEncodeSegment(name))/delay",
             queryItems: Self.delayQuery(url: resolvedURL, timeout: resolvedTimeout, expected: expectedStatus)
         )
         let timeout = max(30, TimeInterval(resolvedTimeout) / 500 + 10)
-        let data = try await perform(method: "GET", path: path, timeout: timeout)
-        do {
-            return try decoder.decode([String: Int].self, from: data)
-        } catch {
-            throw MihomoControllerError.decoding(error)
-        }
+        return try await get([String: Int].self, path: path, timeout: timeout)
     }
 
     /// `GET /connections?interval=1000` → the live connection snapshot.
@@ -277,12 +240,7 @@ public struct MihomoController: @unchecked Sendable {
             "connections",
             queryItems: [URLQueryItem(name: "interval", value: String(Self.connectionsPollIntervalMs))]
         )
-        let data = try await perform(method: "GET", path: path, timeout: timeout)
-        do {
-            return try connectionsDecoder.decode(ConnectionsSnapshot.self, from: data)
-        } catch {
-            throw MihomoControllerError.decoding(error)
-        }
+        return try await get(ConnectionsSnapshot.self, path: path, timeout: timeout, using: connectionsDecoder)
     }
 
     /// `DELETE /connections/{id}`. 204 on success.
@@ -349,17 +307,13 @@ public struct MihomoController: @unchecked Sendable {
     /// The fractional-seconds formatter handles today's payloads; the
     /// plain formatter is the rare whole-second fallback.
     private struct DateParsers: @unchecked Sendable {
-        let withFraction: ISO8601DateFormatter
-        let plain: ISO8601DateFormatter
+        let withFraction = makeFormatter([.withInternetDateTime, .withFractionalSeconds])
+        let plain = makeFormatter([.withInternetDateTime])
 
-        init() {
-            let withFraction = ISO8601DateFormatter()
-            withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            self.withFraction = withFraction
-
-            let plain = ISO8601DateFormatter()
-            plain.formatOptions = [.withInternetDateTime]
-            self.plain = plain
+        private static func makeFormatter(_ options: ISO8601DateFormatter.Options) -> ISO8601DateFormatter {
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = options
+            return formatter
         }
 
         func parse(_ value: String) -> Date? {
@@ -367,13 +321,14 @@ public struct MihomoController: @unchecked Sendable {
         }
     }
 
+    private static let dateParsers = DateParsers()
+
     private static func makeConnectionsDecoder() -> JSONDecoder {
-        let parsers = DateParsers()
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .custom { decoder in
             let container = try decoder.singleValueContainer()
             let value = try container.decode(String.self)
-            if let date = parsers.parse(value) { return date }
+            if let date = dateParsers.parse(value) { return date }
             throw DecodingError.dataCorruptedError(
                 in: container,
                 debugDescription: "unexpected date format: \(value)"
@@ -382,17 +337,45 @@ public struct MihomoController: @unchecked Sendable {
         return decoder
     }
 
+    private func decode<T: Decodable>(
+        _ type: T.Type,
+        from data: Data,
+        using decoder: JSONDecoder? = nil
+    ) throws(MihomoControllerError) -> T {
+        do {
+            return try (decoder ?? self.decoder).decode(type, from: data)
+        } catch {
+            throw .decoding(error)
+        }
+    }
+
+    private func encode<T: Encodable>(_ value: T) throws(MihomoControllerError) -> Data {
+        do {
+            return try JSONEncoder().encode(value)
+        } catch {
+            throw .encoding(error)
+        }
+    }
+
+    @MainActor
+    private func get<T: Decodable>(
+        _ type: T.Type,
+        path: String,
+        timeout: TimeInterval = 5,
+        using decoder: JSONDecoder? = nil
+    ) async throws(MihomoControllerError) -> T {
+        let data = try await perform(method: "GET", path: path, timeout: timeout)
+        return try decode(type, from: data, using: decoder)
+    }
+
     @MainActor
     func perform(
         method: String,
         path: String,
-        headers: [(String, String)] = [],
+        contentType: String? = nil,
         body: Data? = nil,
         timeout: TimeInterval
     ) async throws(MihomoControllerError) -> Data {
-        let contentType = headers.first {
-            $0.0.caseInsensitiveCompare("Content-Type") == .orderedSame
-        }?.1
         let request = ControllerHTTPRequest(
             method: method,
             path: path,

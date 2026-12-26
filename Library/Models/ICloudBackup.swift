@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 public struct ICloudBackupProfile: Codable, Equatable, Sendable {
@@ -105,8 +104,7 @@ public struct ICloudBackupSnapshot: Codable, Equatable, Sendable {
     }
 
     private static func digest(_ content: ICloudBackupContent, encoder: JSONEncoder) throws -> String {
-        let digest = try SHA256.hash(data: encoder.encode(content))
-        return digest.map { String(format: "%02x", $0) }.joined()
+        try encoder.encode(content).sha256Hex
     }
 
     nonisolated static var canonicalEncoder: JSONEncoder {

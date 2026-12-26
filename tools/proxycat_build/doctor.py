@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import mihomo
-from .config import GEO_DIR, GEO_FILES, ROOT, UI_DIR, XCODEPROJ_PATH, BuildError
+from .config import GEO_DIR, GEO_FILES, ROOT, UI_DIR, XCODEPROJ_PATH, BuildError, nonempty_file
 from .process import require
 
 
@@ -34,17 +34,10 @@ def _product(name: str, present: bool, detail: str | Path, command: str) -> Chec
     return Check(name, present, message)
 
 
-def _nonempty(path: Path) -> bool:
-    try:
-        return path.is_file() and path.stat().st_size > 0
-    except OSError:
-        return False
-
-
 def doctor() -> int:
     slices = mihomo.available_slices()
     project_exists = (XCODEPROJ_PATH / "project.pbxproj").is_file()
-    geo_complete = all(_nonempty(GEO_DIR / local) for _, local in GEO_FILES)
+    geo_complete = all(nonempty_file(GEO_DIR / local) for _, local in GEO_FILES)
     checks = [
         Check("python3", True, sys.executable),
         *(_tool(name) for name in ("go", "git", "xcodegen", "xcodebuild", "gomobile", "gobind")),
@@ -54,22 +47,16 @@ def doctor() -> int:
         _product("Libmihomo.xcframework", bool(slices), ", ".join(sorted(slices)), "core build"),
         _product("Xcode project", project_exists, XCODEPROJ_PATH, "project"),
         _product("geo assets", geo_complete, GEO_DIR, "assets fetch geo"),
-        _product("external UI", _nonempty(UI_DIR / "index.html"), UI_DIR, "assets fetch ui"),
+        _product("external UI", nonempty_file(UI_DIR / "index.html"), UI_DIR, "assets fetch ui"),
     ]
 
     print(f"ProxyCat build doctor ({sys.platform}, Python {sys.version.split()[0]})")
     print(f"repo: {ROOT}")
-    failures = 0
     for check in checks:
-        if check.present:
-            marker = "✓"
-        elif check.required:
-            marker = "✗"
-            failures += 1
-        else:
-            marker = "·"
+        marker = "✓" if check.present else "✗" if check.required else "·"
         print(f"  {marker} {check.name:<22} {check.detail}")
 
+    failures = sum(1 for check in checks if check.required and not check.present)
     if failures:
         print(f"\n{failures} required prerequisite(s) missing.")
         return 1

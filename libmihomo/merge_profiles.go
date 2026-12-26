@@ -102,28 +102,18 @@ type profileMerger struct {
 }
 
 func parseMergeSource(index int, source string) (*yaml.Node, error) {
-	reader := yaml.NewDecoder(strings.NewReader(source))
-	var doc yaml.Node
-	if err := reader.Decode(&doc); err != nil {
+	doc, _, err := decodeSingleYAML(source)
+	if err != nil {
 		if errors.Is(err, io.EOF) {
 			return nil, fmt.Errorf("profile %d is empty", index+1)
 		}
 		return nil, fmt.Errorf("profile %d: %w", index+1, err)
 	}
-	var extra yaml.Node
-	if err := reader.Decode(&extra); err == nil {
-		return nil, fmt.Errorf("profile %d: expected a single YAML document", index+1)
-	} else if !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("profile %d: %w", index+1, err)
-	}
 	root := &doc
 	if doc.Kind == yaml.DocumentNode {
-		if len(doc.Content) != 1 {
-			return nil, fmt.Errorf("profile %d: expected a single YAML document", index+1)
-		}
 		root = doc.Content[0]
 	}
-	if root.Kind == yaml.ScalarNode && root.ShortTag() == "!!null" {
+	if isNullYAML(root) {
 		return nil, fmt.Errorf("profile %d is empty", index+1)
 	}
 	if root.Kind != yaml.MappingNode {
@@ -181,26 +171,26 @@ func mappingValue(mapping *yaml.Node, key string) *yaml.Node {
 // An explicit null contributes nothing, but still occupies its key in the base.
 func sectionValue(root *yaml.Node, key string) *yaml.Node {
 	v := mappingValue(root, key)
-	if v != nil && v.Kind == yaml.ScalarNode && v.ShortTag() == "!!null" {
+	if isNullYAML(v) {
 		return nil
 	}
 	return v
 }
 
-func sourceSequence(root *yaml.Node, key string, index int) (*yaml.Node, error) {
+func sourceSection(root *yaml.Node, key string, index int, kind yaml.Kind, label string) (*yaml.Node, error) {
 	v := sectionValue(root, key)
-	if v != nil && v.Kind != yaml.SequenceNode {
-		return nil, fmt.Errorf("profile %d: %s must be a list", index+1, key)
+	if v != nil && v.Kind != kind {
+		return nil, fmt.Errorf("profile %d: %s must be a %s", index+1, key, label)
 	}
 	return v, nil
 }
 
+func sourceSequence(root *yaml.Node, key string, index int) (*yaml.Node, error) {
+	return sourceSection(root, key, index, yaml.SequenceNode, "list")
+}
+
 func sourceMapping(root *yaml.Node, key string, index int) (*yaml.Node, error) {
-	v := sectionValue(root, key)
-	if v != nil && v.Kind != yaml.MappingNode {
-		return nil, fmt.Errorf("profile %d: %s must be a mapping", index+1, key)
-	}
-	return v, nil
+	return sourceSection(root, key, index, yaml.MappingNode, "mapping")
 }
 
 // checkMergeable rejects anchors and aliases in content that is about to
@@ -630,7 +620,7 @@ func ensureCollection(parent *yaml.Node, key string, kind yaml.Kind) *yaml.Node 
 	if value == nil {
 		value = &yaml.Node{}
 		parent.Content = append(parent.Content, proxyString(key), value)
-	} else if value.Kind != yaml.ScalarNode || value.ShortTag() != "!!null" {
+	} else if !isNullYAML(value) {
 		return value
 	}
 	tag := "!!seq"
@@ -649,43 +639,39 @@ func listInSection(parent *yaml.Node, key, path string) (*yaml.Node, error) {
 	return list, nil
 }
 
+func (m *profileMerger) baseCollection(key string, kind yaml.Kind, label string) (*yaml.Node, error) {
+	node := ensureCollection(m.base, key, kind)
+	if node.Anchor != "" {
+		return nil, fmt.Errorf("the first profile's %s uses a YAML anchor", key)
+	}
+	if node.Kind != kind {
+		return nil, fmt.Errorf("the first profile's %s is not a %s", key, label)
+	}
+	return node, nil
+}
+
 func (m *profileMerger) appendSequence(key string, additions []*yaml.Node) error {
 	if len(additions) == 0 {
 		return nil
 	}
-	list := ensureCollection(m.base, key, yaml.SequenceNode)
-	if list.Anchor != "" {
-		return fmt.Errorf("the first profile's %s uses a YAML anchor", key)
-	}
-	if list.Kind != yaml.SequenceNode {
-		return fmt.Errorf("the first profile's %s is not a list", key)
+	list, err := m.baseCollection(key, yaml.SequenceNode, "list")
+	if err != nil {
+		return err
 	}
 	list.Content = append(list.Content, additions...)
 	return nil
 }
 
 func (m *profileMerger) baseMapping(key string) (*yaml.Node, error) {
-	block := ensureCollection(m.base, key, yaml.MappingNode)
-	if block.Anchor != "" {
-		return nil, fmt.Errorf("the first profile's %s uses a YAML anchor", key)
-	}
-	if block.Kind != yaml.MappingNode {
-		return nil, fmt.Errorf("the first profile's %s is not a mapping", key)
-	}
-	return block, nil
+	return m.baseCollection(key, yaml.MappingNode, "mapping")
 }
 
 func (m *profileMerger) encode() ([]byte, error) {
-	var out strings.Builder
-	enc := yaml.NewEncoder(&out)
-	enc.SetIndent(2)
-	if err := enc.Encode(m.base); err != nil {
+	encoded, err := encodeYAML2(m.base)
+	if err != nil {
 		return nil, fmt.Errorf("could not encode the merged profile: %w", err)
 	}
-	if err := enc.Close(); err != nil {
-		return nil, fmt.Errorf("could not encode the merged profile: %w", err)
-	}
-	result := []byte(out.String())
+	result := []byte(encoded)
 	var check yaml.Node
 	if err := yaml.Unmarshal(result, &check); err != nil {
 		return nil, fmt.Errorf("the merged profile could not be re-parsed: %w", err)

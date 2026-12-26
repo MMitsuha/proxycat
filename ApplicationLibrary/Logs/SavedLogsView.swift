@@ -174,8 +174,7 @@ private struct SavedLogFileView: View {
                     ProxyCatLoadFailureView(message: error)
                 }
             } else {
-                ProgressView()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                ProxyCatLoadingView()
             }
         }
         // Title is the parsed session-start date, not the raw filename

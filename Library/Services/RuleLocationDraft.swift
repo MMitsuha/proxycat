@@ -23,8 +23,7 @@ public struct RuleLocationDraft: Sendable {
         self.rule = rule
         self.yaml = yaml
         policy = options.policy
-        var seen = Set<String>()
-        choices = options.choices.filter { seen.insert($0).inserted }
+        choices = options.choices.uniqued()
     }
 
     func replacingPolicy(with target: String) throws -> String {

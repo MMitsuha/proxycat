@@ -60,7 +60,29 @@ struct MitmCertificateStatus: Equatable, Sendable {
     }
 }
 
+struct MitmCertificateStatusLabel: View {
+    let status: MitmCertificateStatus
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: status.systemImage)
+                .accessibilityHidden(true)
+            Text(status.title)
+        }
+        .foregroundStyle(status.tint)
+    }
+}
+
 enum MitmCertificateInspector {
+    static func loadStatus(
+        createIfNeeded: Bool,
+        priority: TaskPriority = .userInitiated
+    ) async throws -> MitmCertificateStatus {
+        try await Task.detached(priority: priority) {
+            try status(createIfNeeded: createIfNeeded)
+        }.value
+    }
+
     static func status(createIfNeeded: Bool) throws -> MitmCertificateStatus {
         let url = try certificateURL(createIfNeeded: createIfNeeded)
         guard FileManager.default.fileExists(atPath: url.path) else {

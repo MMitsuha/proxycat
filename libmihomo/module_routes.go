@@ -123,8 +123,8 @@ func moduleRouteName(value string) (string, bool) {
 
 func (m *moduleImporter) routeHost(name, value string) {
 	domain, valid := moduleRouteName(name)
-	ip, err := netip.ParseAddr(unquoteModule(value))
-	if !valid || err != nil || ip.Zone() != "" {
+	ip, ok := parsePlainIP(unquoteModule(value))
+	if !valid || !ok {
 		m.warn("a host override requires an exact domain and one IP address")
 		return
 	}
@@ -201,7 +201,7 @@ func (m *moduleImporter) routeRule(line, template string) {
 	}
 	if kind == "RULE-SET" || kind == "DOMAIN-SET" {
 		ref, err := url.Parse(value)
-		if err != nil || ref.Scheme != "https" || ref.Hostname() == "" || ref.User != nil {
+		if err != nil || !isValidHTTPSURL(ref) {
 			m.warn("rule sets require an HTTPS URL")
 			return
 		}

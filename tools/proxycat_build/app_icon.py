@@ -96,12 +96,10 @@ def dot(
     outline: Color | None = None,
     outline_width: int = 0,
 ) -> None:
-    cx, cy = center
-    draw.ellipse(scaled_box(cx, cy, radius), fill=fill)
+    box = scaled_box(*center, radius)
+    draw.ellipse(box, fill=fill)
     if outline and outline_width:
-        draw.ellipse(
-            scaled_box(cx, cy, radius), outline=outline, width=scale(outline_width)
-        )
+        draw.ellipse(box, outline=outline, width=scale(outline_width))
 
 
 def render():
@@ -163,9 +161,6 @@ def write(output: Path = OUT) -> Path:
     img = render()
     output.parent.mkdir(parents=True, exist_ok=True)
     img.save(output, "PNG", optimize=True)
-    try:
-        display: Path | str = output.relative_to(ROOT)
-    except ValueError:
-        display = output
+    display = output.relative_to(ROOT) if output.is_relative_to(ROOT) else output
     print(f"wrote {display} ({SIZE}x{SIZE})", flush=True)
     return output

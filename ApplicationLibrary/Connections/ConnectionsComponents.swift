@@ -231,13 +231,9 @@ struct ConnectionDetailSheet: View {
                     Button("Done") { dismiss() }
                 }
             }
-            .errorAlert(
-                Binding(
-                    get: { store.actionError },
-                    set: { if $0 == nil { store.clearActionError() } }
-                ),
-                title: "Action failed"
-            )
+            .errorAlert(store.actionError, title: "Action failed") {
+                store.clearActionError()
+            }
         }
         .onChange(of: current, initial: true) { _, connection in
             if let connection { lastConnection = connection }

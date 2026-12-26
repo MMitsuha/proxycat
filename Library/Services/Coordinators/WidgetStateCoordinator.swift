@@ -1,5 +1,4 @@
 import Foundation
-import Observation
 #if os(iOS)
 // NetworkExtension types crossing into observation closures are
 // demoted to warnings by @preconcurrency, matching ExtensionProfile.
@@ -24,15 +23,15 @@ import WidgetKit
 /// `reloadInterval` because the system budgets `reloadTimelines` calls.
 @MainActor
 public final class WidgetStateCoordinator {
-    @ObservationIgnored private static let logger = ProxyCatLogger(
+    private static let logger = ProxyCatLogger(
         subsystem: "io.proxycat.Library",
         category: "WidgetStateCoordinator"
     )
 
     /// Minimum spacing between state-file writes while traffic streams.
-    @ObservationIgnored private static let publishInterval: TimeInterval = 2
+    private static let publishInterval: TimeInterval = 2
     /// Minimum spacing between traffic-driven WidgetKit reloads.
-    @ObservationIgnored private static let reloadInterval: TimeInterval = 45
+    private static let reloadInterval: TimeInterval = 45
 
     private let profile: ExtensionProfile
     private let commandClient: CommandClient
@@ -42,15 +41,15 @@ public final class WidgetStateCoordinator {
     /// throttle/serialization path as sample-driven publishes.
     static weak var current: WidgetStateCoordinator?
 
-    @ObservationIgnored private var tasks: [Task<Void, Never>] = []
-    @ObservationIgnored private var pendingPublish: Task<Void, Never>?
+    private var tasks: [Task<Void, Never>] = []
+    private var pendingPublish: Task<Void, Never>?
     // Notification tokens are not Sendable; `nonisolated(unsafe)` lets
     // deinit remove them (same escape hatch ByteFormatter uses for its
     // shared formatters).
-    @ObservationIgnored nonisolated(unsafe) private var observerTokens: [NSObjectProtocol] = []
-    @ObservationIgnored private var lastReload = Date.distantPast
-    @ObservationIgnored private var stateChangedAt = Date()
-    @ObservationIgnored private var lastPublishedState: WidgetVPNState? {
+    nonisolated(unsafe) private var observerTokens: [NSObjectProtocol] = []
+    private var lastReload = Date.distantPast
+    private var stateChangedAt = Date()
+    private var lastPublishedState: WidgetVPNState? {
         didSet {
             if lastPublishedState != oldValue { stateChangedAt = Date() }
         }

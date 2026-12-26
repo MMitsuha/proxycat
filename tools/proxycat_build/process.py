@@ -76,10 +76,9 @@ def run(
                 print(output[-8000:], file=sys.stderr)
     if check and result.returncode != 0:
         if capture:
-            if result.stdout:
-                print(result.stdout, file=sys.stderr, end="")
-            if result.stderr:
-                print(result.stderr, file=sys.stderr, end="")
+            for output in (result.stdout, result.stderr):
+                if output:
+                    print(output, file=sys.stderr, end="")
         raise BuildError(
             f"command failed with exit code {result.returncode}: {shlex.join(argv)}"
         )
@@ -99,6 +98,10 @@ def capture(
         return None
     output = result.stdout.strip()
     return output or None
+
+
+def git_capture(directory: Path, *args: str) -> str | None:
+    return capture(["git", "-C", str(directory), *args])
 
 
 def git_succeeds(directory: Path, *args: str) -> bool:

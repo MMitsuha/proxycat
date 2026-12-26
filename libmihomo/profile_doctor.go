@@ -2,7 +2,7 @@ package libmihomo
 
 import (
 	"encoding/json"
-	"io"
+	"errors"
 	"net/url"
 	"regexp"
 	"slices"
@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/metacubex/mihomo/adapter/outboundgroup"
-	"github.com/metacubex/mihomo/common/structure"
 	"github.com/metacubex/mihomo/rules"
 	"github.com/metacubex/mihomo/rules/common"
 	"go.yaml.in/yaml/v3"
@@ -48,29 +47,28 @@ func DiagnoseProfile(source string, settingsJSON []byte) ([]byte, error) {
 }
 
 func diagnoseProfile(source string, settings RuntimeSettings) []doctorFinding {
-	// DefaultRawConfig reads process-wide defaults which Validate can
-	// temporarily change. Release the lock before inspecting the snapshot.
-	startMu.Lock()
-	profile, err := decodeMobileProfile([]byte(source))
-	startMu.Unlock()
+	profile, err := decodeProfileSnapshot(source)
 	if err != nil {
 		return []doctorFinding{doctorYAMLError(err)}
 	}
 	// Keep the source tree for line numbers. Use the core's decoded values
 	// for semantics, including YAML anchors, merge keys and typed fields.
-	reader := yaml.NewDecoder(strings.NewReader(source))
-	var doc, extra yaml.Node
-	if err := reader.Decode(&doc); err != nil {
+	doc, extra, err := decodeSingleYAML(source)
+	if err != nil && !errors.Is(err, errMultipleYAMLDocs) {
 		return []doctorFinding{doctorYAMLError(err)}
+	}
+	if len(doc.Content) == 0 {
+		return []doctorFinding{{Code: "invalidYAML", Line: doc.Line}}
 	}
 	if doc.Content[0].Kind != yaml.MappingNode {
 		return []doctorFinding{{Code: "invalidYAML", Line: doc.Content[0].Line}}
 	}
-	if err := reader.Decode(&extra); err != io.EOF {
-		if err != nil {
-			return []doctorFinding{doctorYAMLError(err)}
+	if errors.Is(err, errMultipleYAMLDocs) {
+		line := doc.Line
+		if extra != nil {
+			line = extra.Line
 		}
-		return []doctorFinding{{Code: "invalidYAML", Line: extra.Line}}
+		return []doctorFinding{{Code: "invalidYAML", Line: line}}
 	}
 
 	d := profileDoctor{
@@ -164,14 +162,13 @@ func (d *profileDoctor) checkReferences() {
 
 	includeAll := false
 	groups := sectionValue(d.root, "proxy-groups")
-	decoder := structure.NewDecoder(structure.Option{TagName: "group", WeaklyTypedInput: true})
 	for i, entry := range d.ProxyGroup {
 		item := doctorItem(groups, i)
 		if proxyName(entry) == "" {
 			continue
 		}
 		var group outboundgroup.GroupCommonOption
-		err := decoder.Decode(entry, &group)
+		err := groupStructureDecoder.Decode(entry, &group)
 		_, stringName := entry["name"].(string)
 		if err != nil || !stringName || group.Type == "" || (len(group.Proxies) == 0 && len(group.Use) == 0 &&
 			!group.IncludeAll && !group.IncludeAllProxies && !group.IncludeAllProviders) {

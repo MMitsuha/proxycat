@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import Observation
 
@@ -446,7 +445,7 @@ public final class ProxiesStore {
     }
 
     private func searchTerms(_ searches: String...) -> [String] {
-        searches.compactMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().nonEmpty }
+        searches.compactMap { $0.trimmed.lowercased().nonEmpty }
     }
 
     private func matches(_ name: String, _ queries: [String]) -> Bool {
@@ -509,7 +508,7 @@ public final class ProxiesStore {
             options.url, String(options.timeout), options.expected
         ]
         guard let encoded = try? JSONEncoder().encode(fields) else { return nil }
-        let key = Data(SHA256.hash(data: encoded)).base64EncodedString()
+        let key = encoded.sha256Base64
         qualityKeys[request] = key
         return key
     }
@@ -785,8 +784,4 @@ private enum ManualProbeSlots {
             waiting.removeFirst().resume()
         }
     }
-}
-
-private extension String {
-    var nonEmpty: String? { isEmpty ? nil : self }
 }

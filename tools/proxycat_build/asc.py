@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import os
-import re
 from pathlib import Path
 
 from . import distribution, versions
-from .config import BUILD_DIR, BuildError
+from .config import (
+    BUILD_DIR, BuildError, add_configuration, add_platform, add_team, validate_version_number,
+)
 from .connect import Client
 
 PLATFORMS = {"ios": "IOS", "macos": "MAC_OS"}
@@ -25,12 +26,6 @@ def _one(rows: list, description: str) -> dict:
     if len(rows) != 1:
         raise BuildError(f"expected one {description}, found {len(rows)}")
     return rows[0]
-
-
-def _number(value: str) -> str:
-    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,2}", value):
-        raise BuildError(f"invalid version or build number: {value!r}", exit_code=2)
-    return value
 
 
 def _state(item: dict) -> str:
@@ -61,9 +56,9 @@ class Store:
         if platform:
             filters["filter[preReleaseVersion.platform]"] = PLATFORMS[platform]
         if version is not None:
-            filters["filter[preReleaseVersion.version]"] = _number(version)
+            filters["filter[preReleaseVersion.version]"] = validate_version_number(version)
         if build is not None:
-            filters["filter[version]"] = _number(build)
+            filters["filter[version]"] = validate_version_number(build)
         page = self.client.request("GET", "builds", params=filters)
         refs = {(r["type"], r["id"]): r["attributes"] for r in page.get("included", [])}
         result = []
@@ -98,7 +93,7 @@ class Store:
         if platform:
             params["filter[platform]"] = PLATFORMS[platform]
         if version is not None:
-            params["filter[versionString]"] = _number(version)
+            params["filter[versionString]"] = validate_version_number(version)
         return self.client.list(f"apps/{self.id}/appStoreVersions", params, limit=limit)
 
     def version(self, platform: str, version: str) -> dict:
@@ -110,7 +105,8 @@ class Store:
 
 
 def check_version(platform="ios") -> dict:
-    version, build = _number(versions.marketing_version()), _number(versions.build_number())
+    version = validate_version_number(versions.marketing_version())
+    build = validate_version_number(versions.build_number())
     store = Store()
     store.check_unused(platform, version, build)
     latest = store.builds(platform, limit=1)
@@ -171,8 +167,8 @@ def _deliver(platform, *, send, archive=None, output=None, team=None, configurat
     info = distribution.archive_info(archive)
     if info["platform"] != platform or info["bundle_id"] != distribution.BUNDLE_ID:
         raise BuildError(f"expected a production {platform} archive for {distribution.BUNDLE_ID}")
-    version = _number(info["version"])
-    build = _number(info["build_number"])
+    version = validate_version_number(info["version"])
+    build = validate_version_number(info["build_number"])
     if send:
         (store or Store()).check_unused(platform, version, build)
     directory = distribution.export_archive(
@@ -263,17 +259,17 @@ def release(platform: str, *, version=None) -> dict:
 
 
 def listing_options(parser):
-    parser.add_argument("--platform", choices=tuple(PLATFORMS))
+    add_platform(parser)
     parser.add_argument("--version", help="marketing version filter")
     parser.add_argument("--limit", type=int, default=20, help="1 to 200 (default: 20)")
 
 
 def upload_options(parser):
-    parser.add_argument("platform", choices=tuple(PLATFORMS))
+    add_platform(parser, positional=True)
     parser.add_argument("--archive", type=Path, help="use this archive instead of building one")
     parser.add_argument("--output", type=Path, help="export or upload logs directory")
-    parser.add_argument("--team", help="Apple team ID")
-    parser.add_argument("-c", "--configuration", default="Release")
+    add_team(parser, help="Apple team ID")
+    add_configuration(parser, default="Release")
 
 
 def register(add, commands):
@@ -286,6 +282,6 @@ def register(add, commands):
     review = group("submit", "Submit an existing store version for review with manual release", submit)
     review.add_argument("--build", help="build number (default: local build number)")
     publish = group("release", "Request publication of an approved version", release)
+    add_platform(review, publish, positional=True)
     for parser in (review, publish):
-        parser.add_argument("platform", choices=tuple(PLATFORMS))
         parser.add_argument("--version", help="marketing version (default: local version)")

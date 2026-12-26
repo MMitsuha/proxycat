@@ -32,7 +32,7 @@ func assertDataRule(t *testing.T, d *ruleTestData, m C.Metadata, kind, key strin
 
 func TestRuleTestDataBundled(t *testing.T) {
 	home := "../BundledAssets/geo"
-	if _, err := os.Stat(home); os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(home, "geosite.dat")); os.IsNotExist(err) {
 		t.Skip("bundled assets not installed")
 	}
 	ruleDataHome(t, home)

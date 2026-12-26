@@ -16,16 +16,17 @@ struct ICloudBackupSettingsView: View {
                 Toggle("iCloud Sync", isOn: $iCloudBackup.isEnabled)
 
                 LabeledContent("Status") {
+                    let status = iCloudBackup.phase.presentation
                     HStack(spacing: 6) {
                         if iCloudBackup.isSyncing {
                             ProgressView()
                         } else {
-                            Image(systemName: iCloudStatusImage(iCloudBackup.phase))
+                            Image(systemName: status.image)
                         }
-                        Text(iCloudStatusTitle(iCloudBackup.phase))
+                        Text(status.title)
                     }
                     .font(.caption.weight(.medium))
-                    .foregroundStyle(iCloudStatusTint(iCloudBackup.phase))
+                    .foregroundStyle(status.tint)
                 }
 
                 if let lastBackup = iCloudBackup.lastBackup {
@@ -128,37 +129,17 @@ struct ICloudBackupSettingsView: View {
         backupConfirmation = await iCloudBackupStore.backUpNow(replacing: confirmation)
         showBackupConfirm = backupConfirmation != nil
     }
+}
 
-    private func iCloudStatusTitle(_ phase: ICloudBackupPhase) -> LocalizedStringKey {
-        switch phase {
-        case .disabled: return "Off"
-        case .unavailable: return "Unavailable"
-        case .ready: return "Ready"
-        case .syncing: return "Syncing"
-        case .conflict: return "Conflict"
-        case .error: return "Error"
-        }
-    }
-
-    private func iCloudStatusImage(_ phase: ICloudBackupPhase) -> String {
-        switch phase {
-        case .disabled: "icloud.slash"
-        case .unavailable: "exclamationmark.icloud"
-        case .ready: "checkmark.icloud"
-        case .syncing: "arrow.triangle.2.circlepath.icloud"
-        case .conflict: "exclamationmark.triangle"
-        case .error: "xmark.icloud"
-        }
-    }
-
-    private func iCloudStatusTint(_ phase: ICloudBackupPhase) -> Color {
-        switch phase {
-        case .disabled: .secondary
-        case .unavailable: .orange
-        case .ready: .green
-        case .syncing: .secondary
-        case .conflict: .orange
-        case .error: .red
+private extension ICloudBackupPhase {
+    var presentation: (title: LocalizedStringKey, image: String, tint: Color) {
+        switch self {
+        case .disabled: ("Off", "icloud.slash", .secondary)
+        case .unavailable: ("Unavailable", "exclamationmark.icloud", .orange)
+        case .ready: ("Ready", "checkmark.icloud", .green)
+        case .syncing: ("Syncing", "arrow.triangle.2.circlepath.icloud", .secondary)
+        case .conflict: ("Conflict", "exclamationmark.triangle", .orange)
+        case .error: ("Error", "xmark.icloud", .red)
         }
     }
 }
