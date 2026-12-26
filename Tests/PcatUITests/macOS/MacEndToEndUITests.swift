@@ -318,7 +318,14 @@ final class MacEndToEndUITests: XCTestCase {
         XCTAssertTrue(runDebug.waitForExistence(timeout: 5))
         runDebug.click()
         XCTAssertTrue(main.staticTexts["Test completed"].waitForExistence(timeout: 8))
-        main.sheets.buttons["Close"].firstMatch.click()
+        // Test Results is pushed onto the workbench sheet's navigation stack.
+        let backToWorkbench = main.sheets.buttons["Back"].firstMatch
+        XCTAssertTrue(backToWorkbench.waitForExistence(timeout: 5))
+        backToWorkbench.click()
+        let closeWorkbench = main.sheets.buttons["Close"].firstMatch
+        XCTAssertTrue(closeWorkbench.waitForExistence(timeout: 5))
+        closeWorkbench.click()
+        XCTAssertTrue(main.sheets.firstMatch.waitForNonExistence(timeout: 5))
 
         // Relaunch and confirm both MITM settings and enabled module persisted.
         app.terminate()
