@@ -169,7 +169,7 @@ final class MacEndToEndUITests: XCTestCase {
         let editButton = main.buttons["profile.quick.edit"]
         XCTAssertTrue(editButton.waitForExistence(timeout: 5))
         editButton.click()
-        let yamlEditor = main.textViews["profileEditor.yaml"]
+        let yamlEditor = profileYAMLEditor(in: main)
         XCTAssertTrue(yamlEditor.waitForExistence(timeout: 10))
         let hasBoth = expectation(
             for: NSPredicate(format: "value CONTAINS %@ AND value CONTAINS %@", "alpha.example", "beta.example"),
@@ -428,7 +428,7 @@ final class MacEndToEndUITests: XCTestCase {
         window.menuButtons["profiles.add"].click()
         app.menuItems["New / Paste YAML"].firstMatch.click()
         replaceText(in: window.textFields["profileEditor.name"], with: name)
-        replaceText(in: window.textViews["profileEditor.yaml"], with: yaml)
+        replaceText(in: profileYAMLEditor(in: window), with: yaml)
         window.sheets.buttons["Save"].firstMatch.click()
         let row = window.descendants(matching: .any).matching(
             NSPredicate(format: "identifier BEGINSWITH 'profile.row.' AND label CONTAINS %@", name)
@@ -437,8 +437,18 @@ final class MacEndToEndUITests: XCTestCase {
         return row
     }
 
-    private func replaceText(in field: XCUIElement, with value: String) {
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
+    private func profileYAMLEditor(in window: XCUIElement) -> XCUIElement {
+        // SwiftUI identifies the enclosing NSScrollView. The sheet has one editable NSTextView.
+        window.sheets.containing(.textField, identifier: "profileEditor.name").textViews.element
+    }
+
+    private func replaceText(
+        in field: XCUIElement,
+        with value: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "Missing input: \(field)", file: file, line: line)
         field.click()
         field.typeKey("a", modifierFlags: .command)
         field.typeText(value)
