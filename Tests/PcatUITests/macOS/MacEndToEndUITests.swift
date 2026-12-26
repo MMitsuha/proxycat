@@ -41,6 +41,10 @@ final class MacEndToEndUITests: XCTestCase {
         XCTAssertTrue(main.buttons["diagnostics.rules"].exists)
         XCTAssertTrue(main.buttons["diagnostics.modules"].exists)
 
+        // Keep Settings in front while toggling and observe the dashboard behind it.
+        main.staticTexts["tab.dashboard"].click()
+        XCTAssertTrue(main.descendants(matching: .any)["dashboard.status"].waitForExistence(timeout: 5))
+
         // Open Settings window, record initial toggles, and verify cross-view reactivity + persistence.
         let settings = openSettingsWindow(in: app)
         let disableWeb = toggleControl("settings.disableExternalController", in: settings)
@@ -76,7 +80,6 @@ final class MacEndToEndUITests: XCTestCase {
         }
 
         // Turning Website Latency Test off removes the card from Dashboard immediately.
-        main.staticTexts["tab.dashboard"].click()
         let latencyCard = main.descendants(matching: .any)["dashboard.latency"].firstMatch
         Self.setToggle(websiteLatency, to: false)
         XCTAssertTrue(latencyCard.waitForNonExistence(timeout: 5))
