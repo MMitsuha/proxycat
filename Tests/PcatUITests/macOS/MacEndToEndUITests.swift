@@ -50,7 +50,9 @@ final class MacEndToEndUITests: XCTestCase {
         let latencyRow = settings.buttons["settings.latency"]
         XCTAssertTrue(latencyRow.waitForExistence(timeout: 5))
         latencyRow.click()
-        let websiteLatency = toggleControl("settings.websiteLatencyTest", in: settings)
+        // The root window query depends on the Appearance button, which disappears on navigation.
+        let latencySettings = Self.latencySettingsWindow(in: app)
+        let websiteLatency = toggleControl("settings.websiteLatencyTest", in: latencySettings)
         XCTAssertTrue(websiteLatency.waitForExistence(timeout: 5))
         let originalWebsiteLatency = boolValue(websiteLatency)
 
@@ -66,7 +68,7 @@ final class MacEndToEndUITests: XCTestCase {
             let latButton = settingsWindow.buttons["settings.latency"]
             if latButton.waitForExistence(timeout: 5) {
                 latButton.click()
-                let siteToggle = Self.toggleControl("settings.websiteLatencyTest", in: settingsWindow)
+                let siteToggle = Self.toggleControl("settings.websiteLatencyTest", in: Self.latencySettingsWindow(in: app))
                 if siteToggle.waitForExistence(timeout: 5) {
                     Self.setToggle(siteToggle, to: originalWebsiteLatency)
                 }
@@ -83,7 +85,7 @@ final class MacEndToEndUITests: XCTestCase {
         XCTAssertTrue(latencyCard.waitForExistence(timeout: 5))
 
         // Return to Settings root, toggle Disable Web Controller, and confirm persistence across relaunch.
-        let back = settings.toolbars.buttons.firstMatch
+        let back = latencySettings.toolbars.buttons["Back"].firstMatch
         XCTAssertTrue(back.waitForExistence(timeout: 5))
         back.click()
         XCTAssertTrue(disableWeb.waitForExistence(timeout: 5))
@@ -354,6 +356,10 @@ final class MacEndToEndUITests: XCTestCase {
         let window = app.windows.containing(.button, identifier: "settings.appearance").firstMatch
         XCTAssertTrue(window.waitForExistence(timeout: 5))
         return window
+    }
+
+    private static func latencySettingsWindow(in app: XCUIApplication) -> XCUIElement {
+        app.windows.containing(.any, identifier: "settings.websiteLatencyTest").firstMatch
     }
 
     private func toggleControl(_ id: String, in container: XCUIElement) -> XCUIElement {
