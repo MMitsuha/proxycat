@@ -205,6 +205,7 @@ struct MitmRewriteRuleEditor: View {
                 canSave: (!rule.isEnabled || currentValidation != nil) && urlError == nil
                     && currentValidation?.oldError == nil && currentValidation?.scriptError == nil
                     && replacementError == nil,
+                saveIdentifier: "mitm.rule.save",
                 onCancel: { dismiss() },
                 onSave: {
                     var saved = rule

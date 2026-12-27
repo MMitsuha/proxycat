@@ -339,7 +339,7 @@ final class EndToEndJourneyUITests: XCTestCase {
         app.buttons["profiles.modules"].tap()
         app.chooseModuleAction("Local Response")
 
-        replaceText(in: app.textFields["module.name"], with: moduleName)
+        app.textFields["module.name"].enterFixtureText(moduleName)
         let validateButton = app.buttons["module.validate"]
         scrollTo(validateButton, in: app)
         validateButton.tap()
@@ -448,15 +448,13 @@ final class EndToEndJourneyUITests: XCTestCase {
     }
 
     private func createProfile(named name: String, yaml: String, in app: XCUIApplication) -> XCUIElement {
-        app.navigationBars.buttons["Add"].tap()
-        app.buttons["New / Paste YAML"].tap()
-        replaceText(in: app.textFields["profileEditor.name"], with: name)
-        replaceText(in: app.textViews["profileEditor.yaml"], with: yaml)
-        app.navigationBars.buttons["Save"].tap()
+        app.saveNewProfile(named: name, yaml: yaml)
         let row = app.descendants(matching: .any).matching(
             NSPredicate(format: "identifier BEGINSWITH 'profile.row.' AND label CONTAINS %@", name)
         ).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 15))
+        // The list creates rows lazily when other profiles fill the screen.
+        scrollTo(row, in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 15), "Missing saved profile: \(name)")
         return row
     }
 

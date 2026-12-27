@@ -14,9 +14,17 @@ extension XCUIApplication {
     }
 
     func deleteTestModule(_ row: XCUIElement, named name: String) {
-        row.swipeLeft()
-        buttons["Delete"].tap()
         let alert = alerts["Delete Module?"]
+        let delete = buttons["Delete"]
+        row.swipeLeft()
+        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        delete.tap()
+        // A tap during the swipe animation can close the row without opening the alert.
+        if !alert.waitForExistence(timeout: 3), !alerts.firstMatch.exists, !delete.exists {
+            row.swipeLeft()
+            XCTAssertTrue(delete.waitForExistence(timeout: 5))
+            delete.tap()
+        }
         guard alert.staticTexts[name].waitForExistence(timeout: 5) else {
             return XCTFail("Could not confirm deletion of the test module \(name)")
         }
@@ -55,7 +63,7 @@ final class ModulesUITests: XCTestCase {
         app.chooseModuleAction("Local Response")
 
         let name = "Module UI " + UUID().uuidString.prefix(8)
-        replace(app.textFields["module.name"], with: name)
+        app.textFields["module.name"].enterFixtureText(name)
         let parameters = app.buttons["module.parameters"]
         parameters.tap()
         let message = app.textFields["module.parameter.message"]
@@ -200,7 +208,7 @@ final class ModulesUITests: XCTestCase {
 
     private func pasteModule(named name: String, source: String, in app: XCUIApplication) {
         app.chooseModuleAction("New / Paste Module")
-        replace(app.textFields["module.name"], with: name)
+        app.textFields["module.name"].enterFixtureText(name)
         replace(app.textViews["module.source"], with: source)
     }
 
