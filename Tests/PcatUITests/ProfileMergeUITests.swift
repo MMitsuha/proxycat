@@ -94,11 +94,7 @@ final class ProfileMergeUITests: XCTestCase {
         XCTAssertTrue(merge.isEnabled, "Merge must enable once two profiles are selected")
 
         merge.tap()
-        let nameField = app.textFields["profile.merge.name"]
-        XCTAssertTrue(nameField.waitForExistence(timeout: 5))
-        nameField.tap()
-        nameField.typeKey("a", modifierFlags: .command)
-        nameField.typeText(nameMerged)
+        app.textFields["profile.merge.name"].enterFixtureText(nameMerged)
         app.navigationBars.buttons["Save"].tap()
 
         let mergedRow = row(named: nameMerged, in: app)
@@ -126,19 +122,7 @@ final class ProfileMergeUITests: XCTestCase {
     }
 
     private func createProfile(named name: String, yaml: String, in app: XCUIApplication) {
-        app.navigationBars.buttons["Add"].tap()
-        app.buttons["New / Paste YAML"].tap()
-        let nameField = app.textFields["profileEditor.name"]
-        XCTAssertTrue(nameField.waitForExistence(timeout: 5))
-        nameField.tap()
-        nameField.typeKey("a", modifierFlags: .command)
-        nameField.typeText(name)
-        let editor = app.textViews["profileEditor.yaml"]
-        XCTAssertTrue(editor.waitForExistence(timeout: 5))
-        editor.tap()
-        editor.typeKey("a", modifierFlags: .command)
-        editor.typeText(yaml)
-        app.navigationBars.buttons["Save"].tap()
+        app.saveNewProfile(named: name, yaml: yaml)
         XCTAssertTrue(row(named: name, in: app).waitForExistence(timeout: 15))
     }
 }

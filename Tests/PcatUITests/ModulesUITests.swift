@@ -63,7 +63,7 @@ final class ModulesUITests: XCTestCase {
         app.chooseModuleAction("Local Response")
 
         let name = "Module UI " + UUID().uuidString.prefix(8)
-        replace(app.textFields["module.name"], with: name)
+        app.textFields["module.name"].enterFixtureText(name)
         let parameters = app.buttons["module.parameters"]
         parameters.tap()
         let message = app.textFields["module.parameter.message"]
@@ -208,7 +208,7 @@ final class ModulesUITests: XCTestCase {
 
     private func pasteModule(named name: String, source: String, in app: XCUIApplication) {
         app.chooseModuleAction("New / Paste Module")
-        replace(app.textFields["module.name"], with: name)
+        app.textFields["module.name"].enterFixtureText(name)
         replace(app.textViews["module.source"], with: source)
     }
 
