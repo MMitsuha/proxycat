@@ -55,9 +55,15 @@ final class MitmProfileConfigUITests: XCTestCase {
 
         let handles = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Reorder"))
         XCTAssertEqual(handles.count, 2)
-        handles.element(boundBy: 1).press(forDuration: 0.5, thenDragTo: handles.element(boundBy: 0))
+        // Drag past the first row's midpoint so the drop clearly inserts above it.
+        let source = handles.element(boundBy: 1).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let destination = handles.element(boundBy: 0).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+        source.press(forDuration: 0.5, thenDragTo: destination)
         order.tap()
-        XCTAssertTrue(first.label.contains("second-path"))
+        let reordered = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label CONTAINS %@", "second-path"), object: first
+        )
+        wait(for: [reordered], timeout: 5)
         first.tap()
         let enabled = app.switches["mitm.rule.enabled"]
         XCTAssertTrue(enabled.waitForExistence(timeout: 5))
