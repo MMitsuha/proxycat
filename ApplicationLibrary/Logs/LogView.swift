@@ -298,6 +298,7 @@ struct LogStreamList: View {
             .scrollTargetLayout()
             .padding(.horizontal, 16)
         }
+        .initialLogAnchor(following: isFollowing && !isPaused && query.isEmpty)
         .accessibilityIdentifier("logs.list")
         .scrollPosition(id: $bottomVisibleID, anchor: .bottom)
         .onChange(of: bottomVisibleID) { _, newID in
@@ -372,6 +373,17 @@ struct LogStreamList: View {
             ProxyCatEmptyState(title: "Logs paused", systemImage: "pause.circle")
         } else {
             ProxyCatEmptyState(title: "No logs yet", systemImage: "doc.text")
+        }
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func initialLogAnchor(following: Bool) -> some View {
+        if #available(iOS 18, macOS 15, *) {
+            defaultScrollAnchor(following ? .bottom : nil, for: .initialOffset)
+        } else {
+            self
         }
     }
 }
