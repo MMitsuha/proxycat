@@ -95,11 +95,16 @@ final class ProfileMergeUITests: XCTestCase {
 
         merge.tap()
         app.textFields["profile.merge.name"].enterFixtureText(nameMerged)
-        app.navigationBars.buttons["Save"].tap()
+        app.navigationBars["Merge Profiles"].dismissUsingButton("Save")
 
         let mergedRow = row(named: nameMerged, in: app)
-        XCTAssertTrue(mergedRow.waitForExistence(timeout: 15))
         XCTAssertTrue(merge.waitForNonExistence(timeout: 5), "Saving a merge should leave selection mode")
+        // Existing profiles can push the newly appended row below the visible list.
+        for _ in 0..<5 {
+            if mergedRow.waitForExistence(timeout: 3) && mergedRow.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(mergedRow.isHittable)
 
         // The merged profile carries both nodes and the union of the
         // identically named groups' members.
