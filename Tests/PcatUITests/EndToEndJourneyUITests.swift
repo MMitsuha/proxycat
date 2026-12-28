@@ -339,9 +339,17 @@ final class EndToEndJourneyUITests: XCTestCase {
         app.buttons["profiles.modules"].tap()
         app.chooseModuleAction("Local Response")
 
-        app.textFields["module.name"].enterFixtureText(moduleName)
+        let nameField = app.textFields["module.name"]
+        nameField.enterFixtureText(moduleName)
+        // The window-level scroll gesture starts inside the software keyboard.
+        let keyboard = app.keyboards.firstMatch
+        if keyboard.exists {
+            nameField.typeText("\n")
+            XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+        }
         let validateButton = app.buttons["module.validate"]
         scrollTo(validateButton, in: app)
+        XCTAssertTrue(validateButton.isHittable)
         validateButton.tap()
 
         let impactLink = app.buttons["module.impact"]
