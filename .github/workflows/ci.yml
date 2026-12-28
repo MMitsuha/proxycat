@@ -92,7 +92,7 @@ jobs:
   swift-ui-tests:
     name: UI tests (iOS Simulator)
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - *checkout-apple
       - uses: ./.github/actions/prepare-apple

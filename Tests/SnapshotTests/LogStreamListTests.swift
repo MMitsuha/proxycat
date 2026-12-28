@@ -35,7 +35,7 @@ import Library
         for _ in 0 ..< 100 {
             try await Task.sleep(for: .milliseconds(20))
             if let scroll = scrollView(in: host.view), scroll.contentSize.height > scroll.bounds.height,
-               scroll.contentOffset.y + scroll.bounds.height >= scroll.contentSize.height - 2 {
+               scroll.bounds.maxY - scroll.adjustedContentInset.bottom >= scroll.contentSize.height - 2 {
                 return
             }
         }

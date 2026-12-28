@@ -60,9 +60,9 @@ final class EndToEndJourneyUITests: XCTestCase {
         XCTAssertTrue(app.buttons["profileNode.Alpha"].waitForExistence(timeout: 10))
 
         app.buttons["Add Node"].tap()
-        replaceText(in: app.textFields["node.field.name"], with: "Beta")
-        replaceText(in: app.textFields["node.field.server"], with: "beta.example")
-        replaceText(in: app.textFields["node.field.port"], with: "443")
+        app.textFields["node.field.name"].enterFixtureText("Beta")
+        app.textFields["node.field.server"].enterFixtureText("beta.example")
+        app.textFields["node.field.port"].enterFixtureText("443")
         replaceText(in: app.secureTextFields["node.field.password"], with: "pass2")
         let saveNode = app.navigationBars.buttons["Save"]
         XCTAssertTrue(saveNode.isEnabled)
@@ -339,9 +339,17 @@ final class EndToEndJourneyUITests: XCTestCase {
         app.buttons["profiles.modules"].tap()
         app.chooseModuleAction("Local Response")
 
-        app.textFields["module.name"].enterFixtureText(moduleName)
+        let nameField = app.textFields["module.name"]
+        nameField.enterFixtureText(moduleName)
+        // The window-level scroll gesture starts inside the software keyboard.
+        let keyboard = app.keyboards.firstMatch
+        if keyboard.exists {
+            nameField.typeText("\n")
+            XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+        }
         let validateButton = app.buttons["module.validate"]
         scrollTo(validateButton, in: app)
+        XCTAssertTrue(validateButton.isHittable)
         validateButton.tap()
 
         let impactLink = app.buttons["module.impact"]
