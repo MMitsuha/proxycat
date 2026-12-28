@@ -29,8 +29,8 @@ github.com/dlclark/regexp2 v1.12.0 h1:0j4c5qQmnC6XOWNjP3PIXURXN2gWx76rd3KvgdPkCz
 github.com/dlclark/regexp2 v1.12.0/go.mod h1:DHkYz0B9wPfa6wondMfaivmHpzrQ3v9q8cnmRbL6yW8=
 github.com/dunglas/httpsfv v1.1.2 h1:432E+FKy2DLMbVcZeAnOuM7nhyJ4vTiH7b9iXJ/Dkmc=
 github.com/dunglas/httpsfv v1.1.2/go.mod h1:zID2mqw9mFsnt7YC3vYQ9/cjq30q41W+1AnDwH8TiMg=
-github.com/easytier/easytier/easytier-go v0.0.0-20261227070125-1c42815d230c h1:FD/nLFAOsh8zxNIevCI/UH2gYurRuMnJh9hufGke8lo=
-github.com/easytier/easytier/easytier-go v0.0.0-20261227070125-1c42815d230c/go.mod h1:fCEi5+K2yt+sPDONSWO1uNpOifrwPgFGvm3J0YrFRvk=
+github.com/easytier/easytier/easytier-go v0.0.0-20261228164945-2a1d058095a2 h1:gV9XMlKmiLgksDF92TOlr6YXIzQQx+ypz9IcNduBBVM=
+github.com/easytier/easytier/easytier-go v0.0.0-20261228164945-2a1d058095a2/go.mod h1:fCEi5+K2yt+sPDONSWO1uNpOifrwPgFGvm3J0YrFRvk=
 github.com/enfein/mieru/v3 v3.41.0 h1:B3+ZC2Hy0MoUmBvHlXOHz6REkYMRrYxEahaMg1nYhVY=
 github.com/enfein/mieru/v3 v3.41.0/go.mod h1:zJBUCsi5rxyvHM8fjFf+GLaEl4OEjjBXr1s5F6Qd3hM=
 github.com/ericlagergren/aegis v0.0.0-20261226003530-0cee7297acbf h1:bmo3pisPuiw3ESHG/infhxSt2ILyYlfH9pqcykKysZ8=
