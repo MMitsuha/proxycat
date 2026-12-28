@@ -67,7 +67,7 @@ final class ModulesUITests: XCTestCase {
         let parameters = app.buttons["module.parameters"]
         parameters.tap()
         let message = app.textFields["module.parameter.message"]
-        replace(message, with: "Test response")
+        message.enterFixtureText("Test response")
         let fallback = app.switches["module.autoQUIC"]
         XCTAssertEqual(fallback.value as? String, "1")
         fallback.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
