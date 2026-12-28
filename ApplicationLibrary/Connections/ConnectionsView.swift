@@ -77,7 +77,7 @@ public struct ConnectionsView: View {
         .listStyle(.proxyCatGrouped)
         .proxyCatForm()
         .accessibilityIdentifier("connections.list")
-        .searchable(text: $store.searchQuery, placement: .proxyCatSearch, prompt: "Search connections")
+        .proxyCatSearchable(text: $store.searchQuery, prompt: "Search connections", alwaysVisible: true)
         .toolbar {
             ToolbarItemGroup(placement: .proxyCatTrailing) {
                 Menu {

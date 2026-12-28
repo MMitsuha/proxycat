@@ -23,7 +23,7 @@ struct MitmLogsView: View {
         }
         .navigationTitle("MITM Logs")
         .proxyCatInlineTitle()
-        .searchable(text: $query, prompt: "Search logs")
+        .proxyCatSearchable(text: $query, prompt: "Search logs")
         .toolbar {
             ToolbarItem(placement: .proxyCatTrailing) {
                 Button {

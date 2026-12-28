@@ -16,6 +16,26 @@ final class MainWindowUITests: XCTestCase {
         XCTAssertEqual(main.textFields["diagnostics.host"].value as? String, "www.apple.com")
     }
 
+    func testToolbarSearchFiltersAndClearsAfterSidebarNavigation() {
+        let app = launchInChinese()
+        let main = app.windows["main"]
+        main.staticTexts["tab.profiles"].click()
+        let edit = main.buttons["profile.quick.edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        let search = main.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.click()
+        search.typeText("9174362590")
+        XCTAssertTrue(edit.waitForNonExistence(timeout: 5))
+        search.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        main.staticTexts["tab.logs"].click()
+        XCTAssertTrue(main.buttons["logs.pause"].waitForExistence(timeout: 5))
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        main.staticTexts["tab.dashboard"].click()
+        XCTAssertTrue(search.waitForNonExistence(timeout: 5))
+    }
+
     func testNewProfileUsesLocalizedDefaultName() {
         let app = launchInChinese()
         let main = app.windows["main"]

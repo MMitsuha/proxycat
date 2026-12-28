@@ -52,14 +52,22 @@ public enum StorageMaintenance {
         return entries.sorted(by: orderByStartedAtDesc)
     }
 
+    private static let logPruningQueue = DispatchQueue(label: "io.proxycat.log-pruning", qos: .utility)
+
+    /// Activation and Settings callbacks run on the main thread. Read the live
+    /// session markers on the worker, immediately before scanning the directory.
+    public static func scheduleLogPruning(policy: LogRetention) {
+        guard policy != .keepAll else { return }
+        logPruningQueue.async { pruneSavedLogs(policy: policy) }
+    }
+
     /// Enforce the user's saved-log retention policy. Counts only
     /// managed per-session log files in `logsDirectory`, grouping
     /// mihomo and proxycat logs separately so "last 10" keeps both
     /// sides of roughly the last 10 sessions.
     /// Files the extension is currently writing to are always
     /// preserved — deleting an open inode silently keeps growing it.
-    /// Idempotent and cheap; safe to call from app foreground, view
-    /// reload, and settings-change sinks.
+    /// This performs synchronous file I/O. UI callers use scheduleLogPruning.
     public static func pruneSavedLogs(
         policy: LogRetention,
         activePaths: Set<String> = FilePath.activeLogFilePaths()

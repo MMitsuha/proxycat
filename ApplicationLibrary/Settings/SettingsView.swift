@@ -41,7 +41,7 @@ public struct SettingsView: View {
         .overlay {
             if sections.isEmpty { ContentUnavailableView.search(text: searchText) }
         }
-        .searchable(text: $searchText, prompt: "Search settings")
+        .proxyCatSearchable(text: $searchText, prompt: "Search settings")
         .navigationTitle("Settings")
         .accessibilityIdentifier("screen.settings.root")
         #if os(macOS)
@@ -253,6 +253,7 @@ private struct ProfilePreferencesView: View {
 private struct LatencySettingsView: View {
     @Environment(RuntimeSettings.self) private var settings
     @AppStorage(DashboardLatencyView.visibilityKey) private var showWebsiteLatency = true
+    @AppStorage(DashboardLatencyView.intervalKey) private var interval = WebsiteLatency.Interval.thirtySeconds
 
     var body: some View {
         @Bindable var settings = settings
@@ -279,8 +280,19 @@ private struct LatencySettingsView: View {
                     )
                 }
                 .accessibilityIdentifier("settings.websiteLatencyTest")
+                if showWebsiteLatency {
+                    Picker("Website test interval", selection: $interval) {
+                        ForEach(WebsiteLatency.Interval.allCases, id: \.self) { choice in
+                            Text(verbatim: Duration.seconds(choice.rawValue).formatted(
+                                .units(allowed: [.minutes, .seconds], width: .wide)
+                            ))
+                            .tag(choice)
+                        }
+                    }
+                    .accessibilityIdentifier("settings.websiteLatencyInterval")
+                }
             } footer: {
-                Text("Show the latency card on the dashboard and periodically test websites while it is visible.")
+                Text("Test websites automatically while the VPN is connected and the dashboard is visible. You can still run a single test when disconnected.")
             }
         }
         .proxyCatForm()
@@ -372,7 +384,7 @@ private enum SettingsItem: String {
             #endif
         case .profiles: titles += ["Show Profile Tips", "Automatic Updates"]
         case .autoConnect: titles.append("SSID")
-        case .latency: titles += ["Auto Latency Test", "Website Latency Test"]
+        case .latency: titles += ["Auto Latency Test", "Website Latency Test", "Website test interval"]
         case .scriptJobs: titles.append("Allow Script Notifications")
         case .webEditor: titles.append("Port")
         default: break

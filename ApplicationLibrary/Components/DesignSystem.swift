@@ -212,16 +212,6 @@ extension ToolbarItemPlacement {
     }
 }
 
-extension SearchFieldPlacement {
-    static var proxyCatSearch: Self {
-        #if os(macOS)
-        .toolbar
-        #else
-        .navigationBarDrawer(displayMode: .always)
-        #endif
-    }
-}
-
 #if os(macOS)
 extension ListStyle where Self == InsetListStyle {
     static var proxyCatGrouped: Self { .inset }

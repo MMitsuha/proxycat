@@ -24,7 +24,7 @@ struct ModuleImpactView: View {
         .listStyle(.proxyCatGrouped)
         .navigationTitle("Module Permissions & Impact")
         .proxyCatInlineTitle()
-        .searchable(text: $query, prompt: "Search modules or hosts")
+        .proxyCatSearchable(text: $query, prompt: "Search modules or hosts")
         .task(id: store.modules) { await analyze() }
         .errorAlert($error, title: "Action failed", hapticFeedback: true)
     }

@@ -52,7 +52,7 @@ struct ProxyCatApp: App {
         mainWindow
             .onChange(of: scenePhase) { _, phase in
                 guard phase == .active else { return }
-                StorageMaintenance.pruneSavedLogs(policy: HostSettingsStore.shared.logRetention)
+                StorageMaintenance.scheduleLogPruning(policy: HostSettingsStore.shared.logRetention)
             }
 
         #if os(macOS)

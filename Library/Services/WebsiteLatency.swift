@@ -26,6 +26,38 @@ public enum WebsiteLatency {
         case unavailable
     }
 
+    public enum Interval: Int, CaseIterable, Sendable {
+        case thirtySeconds = 30
+        case oneMinute = 60
+        case fiveMinutes = 300
+    }
+
+    /// One dashboard task owns one schedule. A manual check while disconnected
+    /// must not start a polling loop or survive a visibility/route change.
+    public struct Schedule: Sendable {
+        public let shouldMeasure: Bool
+        private let interval: Interval?
+        private var delaySeconds: Int
+
+        public init(canMeasure: Bool, connected: Bool, manual: Bool, interval: Interval) {
+            shouldMeasure = canMeasure && (connected || manual)
+            self.interval = canMeasure && connected ? interval : nil
+            delaySeconds = interval.rawValue
+        }
+
+        public mutating func nextDelay(after samples: [Site: Sample]) -> Duration? {
+            guard let interval else { return nil }
+            // One blocked site shouldn't slow down healthy sites. Back off only
+            // on complete outages and reset as soon as a probe succeeds.
+            if samples.values.contains(where: { $0 != .unavailable }) {
+                delaySeconds = interval.rawValue
+            } else {
+                delaySeconds = min(delaySeconds * 2, 600)
+            }
+            return .seconds(delaySeconds)
+        }
+    }
+
     public static func measureAll() async throws -> [Site: Sample] {
         // A new session keeps each round on the current network route.
         let session = URLSession(configuration: .ephemeralNoStorage(requestTimeout: 5))

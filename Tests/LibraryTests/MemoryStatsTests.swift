@@ -58,6 +58,15 @@ import Testing
         let snapshot = MemoryMonitor.Snapshot(resident: 5, available: 0, pressure: .normal)
         #expect(snapshot.estimatedLimit == 0)
     }
+
+    @Test func logsDistinguishAnUnsupportedAllowanceFromExhaustedMemory() {
+        let snapshot = MemoryMonitor.Snapshot(resident: 42, available: 0, pressure: .warning)
+        #if os(macOS)
+        #expect(snapshot.logFields == "resident=42 available=N/A")
+        #else
+        #expect(snapshot.logFields == "resident=42 available=0")
+        #endif
+    }
 }
 
 @Suite struct TrafficSnapshotTests {

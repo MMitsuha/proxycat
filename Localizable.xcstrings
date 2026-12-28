@@ -24087,35 +24087,6 @@
         }
       }
     },
-    "Show the latency card on the dashboard and periodically test websites while it is visible." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "اعرض بطاقة زمن الاستجابة على لوحة المعلومات واختبر مواقع الويب دوريًا أثناء ظهورها."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ダッシュボードに遅延カードを表示し、表示中はウェブサイトの応答時間を定期的に測定します。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Показывать карточку задержки на панели управления и периодически проверять сайты, пока она видна."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在仪表盘显示延迟卡片，显示期间定期测量网站延迟。"
-          }
-        }
-      }
-    },
     "Show value" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -25651,6 +25622,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "测试 URL 正则表达式（可选）"
+          }
+        }
+      }
+    },
+    "Test websites automatically while the VPN is connected and the dashboard is visible. You can still run a single test when disconnected." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تُختبر المواقع تلقائيًا عند اتصال VPN وظهور لوحة المعلومات. يمكنك إجراء اختبار واحد يدويًا عند انقطاع الاتصال."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VPN に接続してダッシュボードを表示している間、ウェブサイトの応答時間を自動で測定します。未接続時も手動で 1 回ずつ測定できます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сайты проверяются автоматически, когда VPN подключён и панель управления видна. При отключённом VPN можно запустить разовую проверку вручную."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VPN 已连接且仪表盘可见时，自动测量网站延迟。断开后仍可手动测量一次。"
           }
         }
       }
@@ -30261,6 +30261,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "网站域名"
+          }
+        }
+      }
+    },
+    "Website test interval" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الفاصل بين اختبارات المواقع"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ウェブサイトの測定間隔"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Интервал проверки сайтов"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网站测速间隔"
           }
         }
       }

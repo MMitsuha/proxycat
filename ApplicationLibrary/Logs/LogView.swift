@@ -64,7 +64,7 @@ public struct LogView: View {
         .navigationDestination(isPresented: $showMitmLogs) {
             MitmLogsView()
         }
-        .searchable(text: $model.searchText, prompt: "Search logs")
+        .proxyCatSearchable(text: $model.searchText, prompt: "Search logs")
         .sheet(item: $shareItem) { item in
             ShareSheet(url: item.url)
         }

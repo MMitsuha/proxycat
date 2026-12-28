@@ -56,7 +56,7 @@ public final class HostSettingsStore {
 
     init(
         path: String = FilePath.hostSettingsFilePath,
-        pruneSavedLogs: @escaping @MainActor (LogRetention) -> Void = { StorageMaintenance.pruneSavedLogs(policy: $0) }
+        pruneSavedLogs: @escaping @MainActor (LogRetention) -> Void = { StorageMaintenance.scheduleLogPruning(policy: $0) }
     ) {
         self.path = path
         self.pruneSavedLogs = pruneSavedLogs

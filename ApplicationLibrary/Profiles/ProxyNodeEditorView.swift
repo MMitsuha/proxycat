@@ -384,7 +384,7 @@ private struct ProxyOptionPicker: View {
         }
         .navigationTitle("Add Option")
         .proxyCatInlineTitle()
-        .searchable(text: $search, prompt: "Search options")
+        .proxyCatSearchable(text: $search, prompt: "Search options")
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
         }

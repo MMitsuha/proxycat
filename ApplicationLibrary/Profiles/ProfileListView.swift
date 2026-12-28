@@ -110,7 +110,7 @@ public struct ProfileListView: View {
                 ContentUnavailableView.search(text: query)
             }
         }
-        .searchable(text: $searchText, prompt: "Search profiles")
+        .proxyCatSearchable(text: $searchText, prompt: "Search profiles")
         .onAppear {
             if currentTip == nil { currentTip = ProfileTip.all.randomElement() }
         }

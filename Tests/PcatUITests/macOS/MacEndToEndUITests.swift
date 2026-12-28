@@ -81,11 +81,14 @@ final class MacEndToEndUITests: XCTestCase {
 
         // Turning Website Latency Test off removes the card from Dashboard immediately.
         let latencyCard = main.descendants(matching: .any)["dashboard.latency"].firstMatch
+        let interval = latencySettings.descendants(matching: .any)["settings.websiteLatencyInterval"].firstMatch
         Self.setToggle(websiteLatency, to: false)
         XCTAssertTrue(latencyCard.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(interval.waitForNonExistence(timeout: 5))
 
         Self.setToggle(websiteLatency, to: true)
         XCTAssertTrue(latencyCard.waitForExistence(timeout: 5))
+        XCTAssertTrue(interval.waitForExistence(timeout: 5))
 
         // Return to Settings root, toggle Disable Web Controller, and confirm persistence across relaunch.
         let back = latencySettings.toolbars.buttons["Back"].firstMatch

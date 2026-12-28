@@ -129,7 +129,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         #endif
         LibmihomoBridge.setMemoryLimit(budget)
         if budget > 0 {
-            Self.logger.info("OOM budget input=\(budget) (resident=\(memory.resident) available=\(memory.available))")
+            Self.logger.info("OOM budget input=\(budget) (\(memory.logFields))")
         }
 
         // Push the TUN fd into mihomo before starting so the parsed
@@ -331,7 +331,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     private func handleMemoryPressure(_ snapshot: MemoryMonitor.Snapshot) {
         guard snapshot.pressure != .normal else { return }
-        Self.logger.warning("memory pressure=\(snapshot.pressure.description) resident=\(snapshot.resident) available=\(snapshot.available)")
+        Self.logger.warning("memory pressure=\(snapshot.pressure.description) \(snapshot.logFields)")
         // iOS may change the process limit while the tunnel is running.
         if snapshot.estimatedLimit > 0 {
             LibmihomoBridge.setMemoryLimit(Int64(snapshot.estimatedLimit))

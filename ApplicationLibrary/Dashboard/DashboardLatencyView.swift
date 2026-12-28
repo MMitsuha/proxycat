@@ -1,17 +1,25 @@
 import Library
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 struct DashboardLatencyView: View {
     /// UserDefaults key of the Settings → General toggle that shows or
     /// hides this card on the dashboard. Read through `@AppStorage` by
     /// `DashboardView` (which gates the card) and `SettingsView`.
     static let visibilityKey = "io.proxycat.dashboard.showWebsiteLatency"
+    static let intervalKey = "io.proxycat.dashboard.websiteLatencyInterval"
 
     let isConnected: Bool
     let isNetworkTransitioning: Bool
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @AppStorage(Self.intervalKey) private var interval = WebsiteLatency.Interval.thirtySeconds
+    #if os(macOS)
+    @State private var windowVisible = false
+    #endif
     @State private var history: [WebsiteLatency.Site: [WebsiteLatency.Sample]] = [:]
     @State private var isMeasuring = false
     @State private var refreshRequest = 0
@@ -27,13 +35,19 @@ struct DashboardLatencyView: View {
     )
 
     private var canMeasure: Bool {
-        scenePhase == .active && !isNetworkTransitioning
+        guard scenePhase == .active, !isNetworkTransitioning else { return false }
+        #if os(macOS)
+        return windowVisible
+        #else
+        return true
+        #endif
     }
 
     private struct MeasurementTrigger: Equatable {
         let canMeasure: Bool
         let isConnected: Bool
         let refreshRequest: Int
+        let interval: WebsiteLatency.Interval
     }
 
     var body: some View {
@@ -72,10 +86,14 @@ struct DashboardLatencyView: View {
         }
         .proxyCatCard()
         .accessibilityIdentifier("dashboard.latency")
+        #if os(macOS)
+        .background(DashboardWindowVisibility(isVisible: $windowVisible))
+        #endif
         .task(id: MeasurementTrigger(
             canMeasure: canMeasure,
             isConnected: isConnected,
-            refreshRequest: refreshRequest
+            refreshRequest: refreshRequest,
+            interval: interval
         )) {
             await measureWhileVisible()
         }
@@ -94,14 +112,16 @@ struct DashboardLatencyView: View {
         let isManualRefresh = refreshRequest != lastRefreshRequest
         lastRefreshRequest = refreshRequest
 
-        if let previous = lastObservedConnected, !previous && isConnected {
-            pendingPostConnectDelay = true
-        } else if !isConnected {
-            pendingPostConnectDelay = false
+        if let previous = lastObservedConnected, previous != isConnected {
+            history.removeAll()
+            pendingPostConnectDelay = isConnected
         }
         lastObservedConnected = isConnected
 
-        guard canMeasure else { return }
+        var schedule = WebsiteLatency.Schedule(
+            canMeasure: canMeasure, connected: isConnected, manual: isManualRefresh, interval: interval
+        )
+        guard schedule.shouldMeasure else { return }
 
         let shouldDelay = pendingPostConnectDelay && !isManualRefresh
         pendingPostConnectDelay = false
@@ -117,15 +137,64 @@ struct DashboardLatencyView: View {
 
         while !Task.isCancelled {
             isMeasuring = true
-            guard let samples = try? await WebsiteLatency.measureAll(), !Task.isCancelled else { return }
+            let samples = try? await WebsiteLatency.measureAll()
+            guard !Task.isCancelled else { return }
+            isMeasuring = false
+            guard let samples else { return }
             for (site, sample) in samples {
                 history[site] = Array(((history[site] ?? []) + [sample]).suffix(Self.historyLimit))
             }
-            isMeasuring = false
-            try? await Task.sleep(for: .seconds(30))
+            guard let delay = schedule.nextDelay(after: samples) else { return }
+            try? await Task.sleep(for: delay)
         }
     }
 }
+
+#if os(macOS)
+/// The app can remain active through its menu or Settings while the dashboard
+/// window is minimized, hidden or entirely covered.
+private struct DashboardWindowVisibility: NSViewRepresentable {
+    @Binding var isVisible: Bool
+
+    func makeNSView(context: Context) -> ObserverView {
+        let view = ObserverView()
+        view.onChange = { isVisible = $0 }
+        return view
+    }
+
+    func updateNSView(_ nsView: ObserverView, context: Context) {}
+
+    final class ObserverView: NSView {
+        private static let notifications = [
+            NSWindow.didChangeOcclusionStateNotification,
+            NSWindow.didMiniaturizeNotification,
+            NSWindow.didDeminiaturizeNotification
+        ]
+        var onChange: ((Bool) -> Void)?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            let center = NotificationCenter.default
+            for name in Self.notifications {
+                center.removeObserver(self, name: name, object: nil)
+                if let window {
+                    center.addObserver(self, selector: #selector(updateVisibility(_:)), name: name, object: window)
+                }
+            }
+            updateVisibility(nil)
+        }
+
+        @objc private func updateVisibility(_ notification: Notification?) {
+            // Defer the binding update until AppKit has finished updating the hierarchy.
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                let visible = window.map { $0.isVisible && !$0.isMiniaturized && $0.occlusionState.contains(.visible) }
+                onChange?(visible ?? false)
+            }
+        }
+    }
+}
+#endif
 
 private struct LatencySiteView: View {
     let site: WebsiteLatency.Site

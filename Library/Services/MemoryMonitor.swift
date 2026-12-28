@@ -41,6 +41,14 @@ public final class MemoryMonitor: @unchecked Sendable {
             guard available > 0 else { return 0 }
             return resident + available
         }
+
+        public var logFields: String {
+            #if os(macOS)
+            return "resident=\(resident) available=N/A"
+            #else
+            return "resident=\(resident) available=\(available)"
+            #endif
+        }
     }
 
     public static let shared = MemoryMonitor()
@@ -62,8 +70,10 @@ public final class MemoryMonitor: @unchecked Sendable {
         queue.async { [weak self] in
             guard let self else { return }
             startPressureSourceIfNeeded()
+            #if !os(macOS)
             startPollTimerIfNeeded()
             emitIfNeeded()
+            #endif
         }
     }
 
@@ -119,7 +129,9 @@ public final class MemoryMonitor: @unchecked Sendable {
 
     private func startPressureSourceIfNeeded() {
         guard pressureSource == nil else { return }
-        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: queue)
+        // macOS has no per-process allowance to poll. Rely on system transitions,
+        // including recovery, instead of sampling every two seconds.
+        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.normal, .warning, .critical], queue: queue)
         source.setEventHandler { [weak self, weak source] in
             guard let self, let source else { return }
             emitIfNeeded(systemPressure: Self.pressure(from: source.data), force: true)

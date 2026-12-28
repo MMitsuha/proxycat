@@ -114,7 +114,7 @@ private struct ModuleHostList: View {
         .listStyle(.proxyCatGrouped)
         .navigationTitle(title)
         .proxyCatInlineTitle()
-        .searchable(text: $query)
+        .proxyCatSearchable(text: $query)
     }
 }
 
