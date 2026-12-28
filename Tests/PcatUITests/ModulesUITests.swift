@@ -85,9 +85,8 @@ final class ModulesUITests: XCTestCase {
         XCTAssertTrue(control.waitForExistence(timeout: 3))
         XCTAssertEqual(control.value as? String, "0")
         app.navigationBars["Module Parameters"].buttons.firstMatch.tap()
-        app.navigationBars["Module"].buttons["Save"].tap()
 
-        let row = savedModule(named: name, in: app)
+        let row = saveModule(named: name, in: app)
         let toggle = app.switches[row.identifier.replacingOccurrences(of: "modules.row.", with: "modules.enabled.")]
         XCTAssertEqual(toggle.value as? String, "0")
         toggle.tap()
@@ -108,8 +107,7 @@ final class ModulesUITests: XCTestCase {
         let app = launchModules()
         let name = "Panel UI " + UUID().uuidString.prefix(8)
         pasteModule(named: name, source: "[Panel]\nDemo = title=Panel demo, content=Sample contents", in: app)
-        app.navigationBars["Module"].buttons["Save"].tap()
-        let row = savedModule(named: name, in: app)
+        let row = saveModule(named: name, in: app)
         let toggle = app.switches[row.identifier.replacingOccurrences(of: "modules.row.", with: "modules.enabled.")]
         let panel = app.staticTexts.matching(NSPredicate(format: "label == %@", "Sample contents")).firstMatch
         XCTAssertFalse(panel.exists)
@@ -137,8 +135,7 @@ final class ModulesUITests: XCTestCase {
         app.buttons["module.parameters"].tap()
         replace(app.textFields["module.parameter.shelf"], with: suffix)
         app.navigationBars["Module Parameters"].buttons.firstMatch.tap()
-        app.navigationBars["Module"].buttons["Save"].tap()
-        let row = savedModule(named: name, in: app)
+        let row = saveModule(named: name, in: app)
         XCTAssertTrue(row.label.contains("Stash"))
         let toggle = app.switches[row.identifier.replacingOccurrences(of: "modules.row.", with: "modules.enabled.")]
         let tiles = [app.staticTexts["Shelf \(suffix)"], app.staticTexts["Offline \(suffix)"]]
@@ -162,8 +159,7 @@ final class ModulesUITests: XCTestCase {
         hostname = reader.test
         (?<=view=)small(?=&) url 307 large
         """, in: app)
-        app.navigationBars["Module"].buttons["Save"].tap()
-        let row = savedModule(named: name, in: app)
+        let row = saveModule(named: name, in: app)
         let id = row.identifier.replacingOccurrences(of: "modules.row.", with: "")
 
         // Reopen the saved module by name. The workbench starts with its
@@ -209,10 +205,11 @@ final class ModulesUITests: XCTestCase {
     private func pasteModule(named name: String, source: String, in app: XCUIApplication) {
         app.chooseModuleAction("New / Paste Module")
         app.textFields["module.name"].enterFixtureText(name)
-        replace(app.textViews["module.source"], with: source)
+        app.textViews["module.source"].enterFixtureText(source)
     }
 
-    private func savedModule(named name: String, in app: XCUIApplication) -> XCUIElement {
+    private func saveModule(named name: String, in app: XCUIApplication) -> XCUIElement {
+        app.navigationBars["Module"].dismissUsingButton("Save")
         let row = app.buttons.matching(
             NSPredicate(format: "identifier BEGINSWITH 'modules.row.' AND label CONTAINS %@", name)
         ).firstMatch
