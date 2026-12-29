@@ -29,7 +29,7 @@ require (
 	github.com/coder/websocket v1.8.17 // indirect
 	github.com/coreos/go-iptables v0.8.0 // indirect
 	github.com/dunglas/httpsfv v1.1.2 // indirect
-	github.com/easytier/easytier/easytier-go v0.0.0-20261228164945-2a1d058095a2 // indirect
+	github.com/easytier/easytier/easytier-go v0.0.0-20261229164405-244f1fb3e836 // indirect
 	github.com/enfein/mieru/v3 v3.41.0 // indirect
 	github.com/ericlagergren/aegis v0.0.0-20261226003530-0cee7297acbf // indirect
 	github.com/ericlagergren/polyval v0.0.0-20230805202542-18692a1b76f9 // indirect
@@ -47,7 +47,7 @@ require (
 	github.com/golang/snappy v1.0.0 // indirect
 	github.com/google/btree v1.1.3 // indirect
 	github.com/google/go-cmp v0.7.0 // indirect
-	github.com/google/pprof v0.0.0-20261226191747-6a9d7e0fa8d5 // indirect
+	github.com/google/pprof v0.0.0-20261229172543-bc282936bd86 // indirect
 	github.com/hashicorp/golang-lru/v2 v2.0.7 // indirect
 	github.com/insomniacslk/dhcp v0.0.0-20261014062924-c6bb46ad3f3a // indirect
 	github.com/itchyny/gojq v0.12.21 // indirect
