@@ -71,21 +71,23 @@ final class NetworkDiagnosticsUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Rule Comparisons"].waitForExistence(timeout: 5))
     }
 
-    func testOfflineWorkbenchRunsBuiltInSample() {
+    func testDiagnosticsShowsSurgePreviewWithoutTrustOrVPN() {
         let app = openDiagnostics()
         let modules = app.buttons["diagnostics.modules"]
         if !modules.isHittable { app.swipeUp() }
         XCTAssertTrue(modules.waitForExistence(timeout: 5))
         modules.tap()
-        let workbench = app.buttons["modules.debug"]
-        if !workbench.isHittable { app.swipeUp() }
-        XCTAssertTrue(workbench.waitForExistence(timeout: 5))
-        workbench.tap()
-        let run = app.buttons["moduleDebug.run"]
-        XCTAssertTrue(run.waitForExistence(timeout: 5))
-        run.tap()
-        XCTAssertTrue(app.navigationBars["Test Results"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.staticTexts["Test completed"].exists)
-        XCTAssertTrue(app.staticTexts["moduleDebug.logs"].waitForExistence(timeout: 5))
+        app.chooseModuleAction("Surge Example")
+        XCTAssertTrue(app.navigationBars["Surge Module"].waitForExistence(timeout: 5))
+        let enabled = app.switches["module.enabled"]
+        XCTAssertTrue(enabled.waitForExistence(timeout: 5))
+        XCTAssertEqual(enabled.value as? String, "0")
+        app.swipeUp()
+        let permission = app.switches["module.allowHTTPS"]
+        XCTAssertTrue(permission.waitForExistence(timeout: 5))
+        XCTAssertEqual(permission.value as? String, "0")
+        XCTAssertTrue(app.staticTexts["api.example.test"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons["Cancel"].tap()
+        XCTAssertTrue(app.navigationBars["Surge Modules"].waitForExistence(timeout: 5))
     }
 }

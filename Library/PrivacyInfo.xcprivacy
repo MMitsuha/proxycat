@@ -7,11 +7,10 @@
   (ProxiesStore) and inspects file modification dates inside the app
   container to order and detect changes of profile, log, and backup
   files (ProfileStore, ICloudBackupStore, StorageMaintenance). The linked
-  Go runtime uses mach_absolute_time for elapsed time and timers. No data
-  leaves the device and nothing is used to track the user across apps
-  or websites.
+  Rust core uses mach_absolute_time for elapsed time and timers. These
+  APIs are not used to track users across apps or websites.
 
-  Regenerate nothing; edit by hand and keep the reason codes in sync
+  Edit by hand and keep the reason codes in sync
   with the APIs actually used. Apple documents the categories and
   codes at "Required reason APIs" in the Xcode documentation.
 -->

@@ -33,7 +33,7 @@ final class SettingsProfilesUITests: XCTestCase {
         for (action, title, dismiss) in [
             ("edit", "Edit Profile", "Cancel"),
             ("nodes", "Manage Nodes", "Done"),
-            ("mitm", "MITM Config", "Cancel")
+            ("modules", "Surge Modules", "Done")
         ] {
             app.buttons["profile.quick." + action].tap()
             let warning = app.alerts["Edit Remote Profile?"]

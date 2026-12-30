@@ -3,7 +3,7 @@ import XCTest
 
 @MainActor
 final class RemoteProfileEditingUITests: XCTestCase {
-    func testEachEditorConfirmsBeforeOpeningARemoteProfile() throws {
+    func testOnlyEditingSubscriptionContentRequiresOverwriteWarning() throws {
         continueAfterFailure = false
         let server = try startProfileServer()
         defer { server.cancel() }
@@ -45,7 +45,6 @@ final class RemoteProfileEditingUITests: XCTestCase {
         let editors: [(action: String, screen: XCUIElement, close: String)] = [
             ("Edit", app.textViews["profileEditor.yaml"], "Cancel"),
             ("Manage Nodes", app.navigationBars["Manage Nodes"], "Done"),
-            ("MITM", app.navigationBars["MITM Config"], "Cancel"),
         ]
         for editor in editors {
             row.press(forDuration: 1)
@@ -62,6 +61,15 @@ final class RemoteProfileEditingUITests: XCTestCase {
             XCTAssertTrue(editor.screen.waitForExistence(timeout: 5), editor.action)
             app.navigationBars.buttons[editor.close].tap()
         }
+
+        // A scope is a separate file. Editing it never rewrites the subscription.
+        row.press(forDuration: 1)
+        app.buttons["Surge Modules"].tap()
+        let modules = app.navigationBars["Surge Modules"]
+        XCTAssertTrue(modules.waitForExistence(timeout: 5))
+        XCTAssertFalse(warning.exists)
+        modules.buttons["Done"].tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
     }
 
     private func startProfileServer() throws -> NWListener {

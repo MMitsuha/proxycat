@@ -158,8 +158,16 @@ struct ProxyNodeEditorView: View {
         let primary = primaryKeys
         let knownKeys = Set(options.map(\.key))
         let known = options.filter { !primary.contains($0.key) && fields[$0.key] != nil }
+        // Keep the two transport switches together. Kernel descriptors
+        // group shared UDP options after all protocol-specific fields.
+        var ordered = known
+        if let udp = ordered.firstIndex(where: { $0.key == "udp" }),
+           let tls = ordered.firstIndex(where: { $0.key == "tls" }), udp > tls + 1 {
+            let toggle = ordered.remove(at: udp)
+            ordered.insert(toggle, at: tls + 1)
+        }
         let extra = fields.keys.filter { !primary.contains($0) && !knownKeys.contains($0) }
-        return known + extra.sorted().map { ProxyNodeOption(key: $0, kind: .any) }
+        return ordered + extra.sorted().map { ProxyNodeOption(key: $0, kind: .any) }
     }
 
     private var availableOptions: [ProxyNodeOption] {
@@ -253,7 +261,7 @@ struct ProxyNodeEditorView: View {
     private func scalarInput(_ option: ProxyNodeOption) -> some View {
         let key = option.key
         let value = Binding(get: { fields[key] ?? "" }, set: { value in
-            // Endpoint fields may be optional (WireGuard peers, OpenVPN config).
+            // Endpoint fields can be optional, for example with WireGuard peers.
             if value.isEmpty && ["server", "port"].contains(key) { fields.removeValue(forKey: key) }
             else { fields[key] = value }
         })
