@@ -30,6 +30,7 @@ struct CoreStatus: Decodable, Sendable {
         let up, down: Int64
         let chains: [String]
         let rule, host: String
+        var route: String?
     }
 
     let epoch: String

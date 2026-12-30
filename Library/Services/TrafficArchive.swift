@@ -34,7 +34,9 @@ struct TrafficArchive {
                 let cutoff = calendar.date(byAdding: .day, value: 1 - DailyUsage.maxRetainedDays, to: now)
                 let oldest = cutoff.map { DailyUsage.dayKey(for: $0, calendar: calendar) } ?? ""
                 try Self.visitDays(directory) { file, date in
-                    if date < oldest || date > key {
+                    // Moving west can make an already recorded day look
+                    // like tomorrow. The reader will show it again in time.
+                    if date < oldest {
                         try FileManager.default.removeItem(at: file)
                     }
                 }

@@ -26,13 +26,14 @@ import Testing
 
     private func record(_ archive: inout TrafficArchive, _ second: Int, _ up: Int64, _ down: Int64 = 0,
                         rows: [CoreStatus.Row]? = nil, profile: String? = nil,
-                        epoch: String = "a", force: Bool = false) throws {
+                        epoch: String = "a", force: Bool = false, timeZone: TimeZone? = nil,
+                        connections: Int? = nil) throws {
         let sample = rows ?? [row(up, down)]
         let status = CoreStatus(epoch: epoch, up: 0, down: 0, upTotal: up, downTotal: down,
-                                connections: Int64(sample.count), resident: 0, available: 0, cursor: 0,
+                                connections: Int64(connections ?? sample.count), resident: 0, available: 0, cursor: 0,
                                 logs: [], profileID: profile ?? first, rows: sample)
         try archive.record(status, network: "wifi", now: start.addingTimeInterval(Double(second)),
-                           force: force, timeZone: calendar.timeZone)
+                           force: force, timeZone: timeZone ?? calendar.timeZone)
     }
 
     private func load() throws -> TrafficAnalysis {
@@ -74,6 +75,82 @@ import Testing
         try record(&archive, 40, 187, force: true)
         #expect(try load().hours[0].up == 7)
         #expect(try load().entries(for: .domain).first?.bytes.up == 7)
+    }
+
+    @Test func movingWestAndBackPreservesBothLocalDays() throws {
+        var archive = TrafficArchive(directory: directory)
+        let west = try #require(TimeZone(secondsFromGMT: -3600))
+        try record(&archive, 10, 100) // Dec 2, 00:00:03 UTC
+        try record(&archive, 15, 112)
+        try record(&archive, 20, 132, timeZone: west) // Dec 1, 23:00:13 local
+        try record(&archive, 25, 157, force: true)
+        let history = try load()
+        #expect(history.days.map(\.day) == ["2026-12-01", "2026-12-02"])
+        #expect(history.hours[23].up == 20)
+        #expect(history.hours[0].up == 37)
+        #expect(history.entries(for: .node).first?.bytes.up == 57)
+    }
+
+    @Test func stableRowsWithActivityOnlyInTheSecondHalfUseRealDeltas() throws {
+        var archive = TrafficArchive(directory: directory)
+        func sample(_ increment: Int64) -> [CoreStatus.Row] {
+            (0..<1024).map {
+                row(10_000 + ($0 < 512 ? 0 : increment), id: String($0), node: $0 < 512 ? "Idle" : "Active")
+            }
+        }
+        try record(&archive, 10, 0, rows: sample(0))
+        try record(&archive, 15, 2000, rows: sample(2))
+        try record(&archive, 20, 4000, rows: sample(3), force: true)
+        let history = try load()
+        #expect(history.entries(for: .node).map(\.id) == ["Active"])
+        #expect(history.entries(for: .node).first?.bytes.up == 1536)
+        #expect(history.entries(for: .network).first?.bytes.up == 4000)
+    }
+
+    @Test func oversubscribedSamplesRotateWithoutCreditingSkippedIntervals() throws {
+        var archive = TrafficArchive(directory: directory)
+        // The idle third tick must not reset the next sampling position.
+        for (tick, increment) in [0, 1, 1, 2].enumerated() {
+            let rows = (0..<1024).map {
+                row(50_000 + Int64(increment), id: String($0), node: $0 < 512 ? "First" : "Second")
+            }
+            try record(&archive, 10 + tick * 5, Int64(increment * 1024), rows: rows, force: true)
+        }
+        let nodes = try load().entries(for: .node)
+        #expect(nodes.map(\.id) == ["First", "Second"])
+        #expect(nodes.map(\.bytes.up) == [512, 512])
+    }
+
+    @Test func rotatingPartialWindowsNeverCreditUnseenLifetimeCounters() throws {
+        var archive = TrafficArchive(directory: directory)
+        let older = row(9_000, id: "older")
+        let reappearing = row(50_000, id: "reappearing")
+        try record(&archive, 10, 100, rows: [older, reappearing], connections: 3)
+        try record(&archive, 15, 200, rows: [older, row(80_000, id: "later")], connections: 3)
+        try record(&archive, 20, 300, rows: [older, reappearing], connections: 3)
+        try record(&archive, 25, 400, rows: [older, row(50_007, id: "reappearing")], force: true, connections: 3)
+        let history = try load()
+        #expect(history.entries(for: .node).first?.bytes.up == 7)
+        #expect(history.entries(for: .network).first?.bytes.up == 300)
+    }
+
+    @Test func coreRouteClassifiesCustomAdaptersAndKeepsNamedRuleSets() throws {
+        let json = """
+        [
+          {"id":"a","up":7,"down":0,"chains":["Local"],"rule":"RULE-SET (Media)","host":"","route":"direct"},
+          {"id":"b","up":8,"down":0,"chains":["Blocked"],"rule":"MATCH","host":"","route":"reject"},
+          {"id":"c","up":9,"down":0,"chains":["Remote"],"rule":"MATCH","host":"","route":null},
+          {"id":"d","up":1,"down":0,"chains":["DIRECT"],"rule":"MATCH","host":""}
+        ]
+        """
+        let rows = try JSONDecoder().decode([CoreStatus.Row].self, from: Data(json.utf8))
+        var archive = TrafficArchive(directory: directory)
+        try record(&archive, 10, 0, rows: [])
+        try record(&archive, 15, 25, rows: rows, force: true)
+        let history = try load()
+        let routes = Dictionary(uniqueKeysWithValues: history.entries(for: .route).map { ($0.id, $0.bytes.up) })
+        #expect(routes == ["direct": 8, "reject": 8, "proxy": 9])
+        #expect(history.entries(for: .rule).first { $0.id == "RULE-SET (Media)" }?.bytes.up == 7)
     }
 
     @Test func optOutRedactsDiskPendingWritesAndCSV() throws {

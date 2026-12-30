@@ -3,7 +3,9 @@ import Foundation
 /// Whole-tunnel counters cover short connections too. Only the remaining
 /// dimensions depend on the bounded five-second connection sample.
 struct TrafficSampler {
-    private static let limit = 512
+    private static let baselineLimit = 1024
+    private static let sampleLimit = 512
+    private var sampleStart = 0
     private var epoch: String?
     private var total = TrafficAmount()
     private var previous: [String: TrafficAmount] = [:]
@@ -20,11 +22,19 @@ struct TrafficSampler {
         var next: [String: TrafficAmount] = [:]
         var changes: [(CoreStatus.Row, TrafficAmount)] = []
         var sampled = TrafficAmount()
-        for row in rows.prefix(Self.limit) {
+        // Keep counters for the entire bounded core window. Only rows
+        // with new bytes consume the 512 attribution slots. Resume after
+        // the last slot when a stable table has more active rows than fit.
+        let count = min(rows.count, Self.baselineLimit)
+        if !continuing || count <= Self.sampleLimit { sampleStart = 0 }
+        let start = sampleStart
+        for offset in 0..<count {
+            let index = (start + offset) % count
+            let row = rows[index]
             guard !row.id.isEmpty, next[row.id] == nil, row.up >= 0, row.down >= 0 else { continue }
             let bytes = TrafficAmount(up: row.up, down: row.down)
             next[row.id] = bytes
-            guard delta.total > 0 else { continue }
+            guard delta.total > 0, changes.count < Self.sampleLimit else { continue }
             // When the previous pass was truncated, an unseen row might
             // have existed for hours. Never charge its lifetime counters.
             guard let old = previous[row.id] ?? (complete && !disappeared.contains(row.id) ? .init() : nil)
@@ -33,18 +43,19 @@ struct TrafficSampler {
             guard change.total > 0 else { continue }
             sampled.add(change)
             changes.append((row, change))
+            if changes.count == Self.sampleLimit { sampleStart = (index + 1) % count }
         }
         disappeared = continuing ? Set(previous.keys).subtracting(next.keys) : []
         previous = next
-        complete = rows.count <= Self.limit && status.connections <= next.count
+        complete = rows.count <= Self.baselineLimit && status.connections <= next.count
         guard delta.total > 0 else { return false }
         day.hours[hour].add(delta)
         let profile = status.profileID.flatMap(UUID.init(uuidString:))?.uuidString ?? ""
         day.add(.profile, profile, delta)
         day.add(.network, network, delta)
 
-        // Live rows can run ahead of the kernel's last rate tick. Share
-        // the available bytes proportionally instead of letting the first
+        // Totals and live rows are read at slightly different instants.
+        // Share the available bytes proportionally instead of letting the first
         // row consume the budget. Carry rounding into the remaining rows.
         var remaining = delta
         for (row, change) in changes {
@@ -59,16 +70,16 @@ struct TrafficSampler {
             guard bytes.total > 0 else { continue }
             if let leaf = row.chains.first, !leaf.isEmpty {
                 day.add(.node, leaf, bytes)
-                let route = switch leaf {
+                let fallback = switch leaf {
                 case "DIRECT": "direct"
                 case "REJECT", "REJECT-DROP": "reject"
                 default: "proxy"
                 }
-                day.add(.route, route, bytes)
+                day.add(.route, row.route ?? fallback, bytes)
                 if row.chains.count > 1, let group = row.chains.last { day.add(.group, group, bytes) }
             }
-            // The sample supplies the rule type only. Never persist a
-            // domain rule's payload, even when domain recording is enabled.
+            // The core supplies the rule type and optional named rule set.
+            // Raw match payloads stay out of the archive.
             if !row.rule.isEmpty { day.add(.rule, row.rule, bytes) }
             if countDomains, let domain = Self.domain(row.host) { day.add(.domain, domain, bytes) }
         }
