@@ -1,5 +1,6 @@
 //! Rust boundary shared by ProxyCat's host app and packet tunnel extension.
 mod ffi;
+mod packet_flow;
 mod profile;
 mod session;
 

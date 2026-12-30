@@ -1,0 +1,135 @@
+use super::{local, loops, metadata, NetworkPlan};
+use meow_common::{
+    sniffer::{http::inspect_http, tls::inspect_tls, SniffResult},
+    Metadata, Network,
+};
+use meow_tunnel::Tunnel;
+use std::{
+    net::{Ipv4Addr, Ipv6Addr, SocketAddr},
+    sync::Arc,
+    time::Duration,
+};
+use tokio::{
+    io::{copy_bidirectional, AsyncRead, AsyncReadExt},
+    net::TcpStream,
+    sync::Semaphore,
+    time::timeout,
+};
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Route {
+    Dns,
+    Loopback(SocketAddr),
+    Tunnel,
+    Drop,
+}
+
+pub(super) fn route(plan: &NetworkPlan, src: SocketAddr, dst: SocketAddr) -> Route {
+    if plan.hijack(dst, true) {
+        Route::Dns
+    } else if plan.loopback.contains(&dst.ip()) {
+        if !local(src.ip()) {
+            return Route::Drop;
+        }
+        let ip = if dst.is_ipv4() {
+            Ipv4Addr::LOCALHOST.into()
+        } else {
+            Ipv6Addr::LOCALHOST.into()
+        };
+        Route::Loopback(SocketAddr::new(ip, dst.port()))
+    } else if loops(plan, dst.ip()) {
+        Route::Drop
+    } else {
+        Route::Tunnel
+    }
+}
+
+pub(super) async fn relay(
+    tunnel: Tunnel,
+    mut stream: lwip::TcpStream,
+    src: SocketAddr,
+    dst: SocketAddr,
+    route: Route,
+    budget: Arc<Semaphore>,
+) {
+    match route {
+        Route::Drop => {}
+        Route::Dns => {
+            let _ =
+                meow_dns::server::serve_tcp_stream(stream, tunnel.resolver_slot(), budget).await;
+        }
+        Route::Loopback(address) => {
+            if let Ok(Ok(mut socket)) =
+                timeout(Duration::from_secs(5), TcpStream::connect(address)).await
+            {
+                let _ = copy_bidirectional(&mut stream, &mut socket).await;
+            }
+        }
+        Route::Tunnel => {
+            let inner = tunnel.inner();
+            let mut meta = metadata(Network::Tcp, src, dst);
+            inner.prefill_inbound_host(&mut meta);
+            let Ok(mut prefix) = first_payload(&mut stream, &mut meta).await else {
+                return;
+            };
+            inner
+                .capture
+                .scope(meow_tunnel::tcp::handle_tcp_stream(
+                    inner,
+                    &mut stream,
+                    meta,
+                    &mut prefix,
+                ))
+                .await;
+        }
+    }
+}
+
+// A reverse DNS hit is only a hint: two hosts can share an IP. Inspect
+// client-first protocols on any port and replay exactly the consumed bytes.
+// Use the kernel's parsers, including their split-record TLS handling.
+pub(super) async fn first_payload(
+    stream: &mut (impl AsyncRead + Unpin),
+    meta: &mut Metadata,
+) -> std::io::Result<Vec<u8>> {
+    const LIMIT: usize = 8192;
+    let mut prefix = Vec::new();
+    let gather = async {
+        let mut buf = [0; 2048];
+        while prefix.len() < LIMIT {
+            let room = buf.len().min(LIMIT - prefix.len());
+            let n = stream.read(&mut buf[..room]).await?;
+            if n == 0 {
+                break;
+            }
+            prefix.extend_from_slice(&buf[..n]);
+            let result = if prefix[0] == 0x16 {
+                inspect_tls(&prefix)
+            } else {
+                inspect_http(&prefix)
+            };
+            match result {
+                SniffResult::NeedMore => continue,
+                SniffResult::Host(host) => return Ok(Some(host)),
+                SniffResult::NoMatch => break,
+            }
+        }
+        Ok::<_, std::io::Error>(None)
+    };
+    let name = timeout(Duration::from_millis(200), gather)
+        .await
+        .unwrap_or(Ok(None))?;
+    if let Some(host) = name {
+        // Align rule and dial names without replacing the real destination IP.
+        meta.host = host.clone();
+        meta.sniff_host = host;
+    } else if prefix.is_empty() || prefix[0] == 0x16 {
+        // A late or unnamed ClientHello must never inherit HTTPS policy
+        // for another site via the reverse cache. rule_host() prefers this
+        // literal, which the core's HTTPS matcher explicitly excludes.
+        if let Some(ip) = meta.dst_ip {
+            meta.sniff_host = ip.to_string().into();
+        }
+    }
+    Ok(prefix)
+}
