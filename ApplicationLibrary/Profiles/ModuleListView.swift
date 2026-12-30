@@ -27,7 +27,7 @@ struct ModuleListView: View {
     @State private var deletion: SurgeModule?
     @State private var revokeHTTPS = false
     @State private var change: ModuleChange?
-    @State private var applyChange: (() throws -> Void)?
+    @State private var applyChange: (() async throws -> Void)?
     @State private var failure: String?
 
     var body: some View {
@@ -95,15 +95,17 @@ struct ModuleListView: View {
                 .proxyCatSheetFrame(minWidth: 580, idealWidth: 680, minHeight: 460, idealHeight: 620)
         }
         .sheet(item: $change, onDismiss: { applyChange = nil }) { change in
-            ModuleReviewSheet(change: change) { try applyChange?() }
+            ModuleReviewSheet(change: change) { try await applyChange?() }
         }
         .alert("Disable HTTPS Modules on All Profiles?", isPresented: $revokeHTTPS) {
             Button("Disable", role: .destructive) {
-                do { try store.disableHTTPSModules() } catch { failure = error.localizedDescription }
+                Task { do { try await store.disableHTTPSModules() } catch { failure = error.localizedDescription } }
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Disables HTTPS modules across all profiles, including their routing rules. Other modules stay enabled.")
+            Text(
+                "Disables HTTPS modules across all profiles, including their routing rules. Other modules stay enabled."
+            )
         }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.data]) { result in
             Task {
@@ -116,7 +118,7 @@ struct ModuleListView: View {
         }
         .alert("Delete Module?", isPresented: .isPresent($deletion), presenting: deletion) { module in
             Button("Delete", role: .destructive) {
-                perform(store.modules.filter { $0.id != module.id }) { try store.remove(id: module.id) }
+                perform(store.modules.filter { $0.id != module.id }) { try await store.remove(id: module.id) }
             }
             Button("Cancel", role: .cancel) {}
         } message: { module in
@@ -178,7 +180,7 @@ struct ModuleListView: View {
                             var candidate = store.modules
                             guard let index = candidate.firstIndex(where: { $0.id == module.id }) else { return }
                             candidate[index].enabled = false
-                            perform(candidate) { try store.setEnabled(false, id: module.id) }
+                            perform(candidate) { try await store.setEnabled(false, id: module.id) }
                         }
                     })
             ) { Text("Enabled") }
@@ -212,7 +214,7 @@ struct ModuleListView: View {
         let indices = IndexSet(integer: start)
         var candidate = store.modules
         candidate.move(fromOffsets: indices, toOffset: offset)
-        perform(candidate) { try store.move(fromOffsets: indices, toOffset: offset) }
+        perform(candidate) { try await store.move(fromOffsets: indices, toOffset: offset) }
     }
 
     private func delete(_ module: SurgeModule) -> some View {
@@ -252,14 +254,19 @@ struct ModuleListView: View {
         editor = Editor(module: module, remote: remote)
     }
 
-    private func perform(_ candidate: [SurgeModule], action: @escaping () throws -> Void) {
+    private func perform(_ candidate: [SurgeModule], action: @escaping () async throws -> Void) {
         let proposed = ModuleChange(before: store.modules, after: candidate)
         if proposed.needsReview {
             applyChange = action
             change = proposed
             return
         }
-        do { try action() } catch { failure = error.localizedDescription }
+        Task {
+            do {
+                guard proposed.before == store.modules else { throw CocoaError(.fileWriteFileExists) }
+                try await action()
+            } catch { failure = error.localizedDescription }
+        }
     }
 
     static let example = #"""

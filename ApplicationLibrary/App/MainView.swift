@@ -129,7 +129,7 @@ public struct MainView: View {
             if url.pathExtension.lowercased() == "sgmodule" {
                 var module = SurgeModule()
                 module.source = try await Task.detached { try SurgeModule.readSource(from: url) }.value
-                _ = try ModuleStore.shared.preview(module)
+                _ = try await ModuleStore.shared.previewAsync(module)
                 importedModule = module
                 return
             }

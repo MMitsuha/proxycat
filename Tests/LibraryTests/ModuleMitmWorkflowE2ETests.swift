@@ -7,6 +7,10 @@ struct ModuleMitmWorkflowE2ETests {
     private let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     private var file: URL { root.appendingPathComponent("surge.json") }
     private let fingerprint = String(repeating: "a", count: 64)
+    @MainActor private final class Flag {
+        var value: Bool
+        init(_ value: Bool) { self.value = value }
+    }
 
     private func approved(_ hosts: String, profileID: UUID? = nil) -> SurgeModule {
         var module = SurgeModule(profileID: profileID)
@@ -17,76 +21,76 @@ struct ModuleMitmWorkflowE2ETests {
         return module
     }
 
-    @Test func savedGrantsMustMatchTrustedIdentityAndCurrentSource() throws {
+    @Test func savedGrantsMustMatchTrustedIdentityAndCurrentSource() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
-        var trusted = false
+        let trusted = Flag(false)
         let store = ModuleStore(file: file, certificate: {
-            .init(url: root.appendingPathComponent("meow-ca.crt"), fingerprint: fingerprint, trusted: trusted)
+            .init(url: root.appendingPathComponent("meow-ca.crt"), fingerprint: fingerprint, trusted: trusted.value)
         })
         var module = approved("example.test")
-        #expect(throws: Error.self) { try store.save(module) }
-        trusted = true
+        await #expect(throws: Error.self) { try await store.save(module) }
+        trusted.value = true
         for invalid in ["", "bogus", String(repeating: "b", count: 64)] {
             module.caFingerprint = invalid
-            #expect(throws: Error.self) { try store.save(module) }
+            await #expect(throws: Error.self) { try await store.save(module) }
         }
         #expect(!FileManager.default.fileExists(atPath: file.path))
         module.caFingerprint = fingerprint
-        try store.save(module)
+        try await store.save(module)
         let snapshot = try Data(contentsOf: file)
         var edited = try #require(store.modules.first)
         edited.source = "[MITM]\nhostname = *.test"
         #expect(!edited.allowHTTPS && edited.caFingerprint.isEmpty)
-        #expect(throws: Error.self) { try store.save(edited) }
+        await #expect(throws: Error.self) { try await store.save(edited) }
         #expect(try Data(contentsOf: file) == snapshot)
-        trusted = false
-        try store.setEnabled(false, id: module.id)
-        #expect(throws: Error.self) { try store.setEnabled(true, id: module.id) }
+        trusted.value = false
+        try await store.setEnabled(false, id: module.id)
+        await #expect(throws: Error.self) { try await store.setEnabled(true, id: module.id) }
         #expect(ModuleStore(file: file).modules.first?.enabled == false)
     }
 
-    @Test func removalAndReorderRevalidateRemainingGrants() throws {
+    @Test func removalAndReorderRevalidateRemainingGrants() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
-        var trusted = true
+        let trusted = Flag(true)
         let id = UUID()
         let store = ModuleStore(file: file, certificate: {
-            .init(url: file, fingerprint: fingerprint, trusted: trusted)
+            .init(url: file, fingerprint: fingerprint, trusted: trusted.value)
         })
         let block = approved("-private.test")
         let grant = approved("%APPEND% *.test", profileID: id)
         let earlier = approved("%APPEND% foo.test", profileID: id)
-        try store.save(block)
-        try store.save(grant)
-        try store.save(earlier)
+        try await store.save(block)
+        try await store.save(grant)
+        try await store.save(earlier)
         let before = try Data(contentsOf: file)
-        trusted = false
-        #expect(throws: Error.self) { try store.remove(id: block.id) }
-        #expect(throws: Error.self) { try store.move(fromOffsets: [2], toOffset: 1) }
+        trusted.value = false
+        await #expect(throws: Error.self) { try await store.remove(id: block.id) }
+        await #expect(throws: Error.self) { try await store.move(fromOffsets: [2], toOffset: 1) }
         #expect(try Data(contentsOf: file) == before)
-        trusted = true
-        try store.move(fromOffsets: [2], toOffset: 1)
-        try store.remove(id: block.id)
+        trusted.value = true
+        try await store.move(fromOffsets: [2], toOffset: 1)
+        try await store.remove(id: block.id)
         let saved = ModuleStore(file: file)
         #expect(try saved.review(saved.modules, profileID: id).hosts == ["foo.test", "*.test"])
     }
 
-    @Test func lostTrustAllowsOneAtomicRevocationWithoutRemovingPlainRules() throws {
+    @Test func lostTrustAllowsOneAtomicRevocationWithoutRemovingPlainRules() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let file = root.appendingPathComponent("surge.json")
         let id = UUID()
-        var trusted = true
+        let trusted = Flag(true)
         let store = ModuleStore(file: file, activeProfileID: { id }, certificate: {
-            .init(url: file, fingerprint: fingerprint, trusted: trusted)
+            .init(url: file, fingerprint: fingerprint, trusted: trusted.value)
         })
         var plain = SurgeModule()
         plain.source = "[Rule]\nDOMAIN,example.test,REJECT"
         plain.enabled = true
         plain.allowPolicy = true
-        try store.save(plain)
-        try store.save(approved("-private.test"))
-        try store.save(approved("%APPEND% *.test", profileID: id))
-        trusted = false
-        try store.disableHTTPSModules()
+        try await store.save(plain)
+        try await store.save(approved("-private.test"))
+        try await store.save(approved("%APPEND% *.test", profileID: id))
+        trusted.value = false
+        try await store.disableHTTPSModules()
         let saved = ModuleStore(file: file)
         #expect(saved.modules.count == 3)
         #expect(saved.modules.filter(\.enabled).map(\.id) == [plain.id])
@@ -96,6 +100,31 @@ struct ModuleMitmWorkflowE2ETests {
             throw CocoaError(.fileReadNoPermission)
         }
         #expect(grant == nil)
+    }
+
+    @Test func aConcurrentRevocationWinsWhileTheCertificateProbeIsSuspended() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let started = AsyncOneShot()
+        let resume = AsyncOneShot()
+        let first = approved("first.example.test")
+        let probeInFlight = Flag(false)
+        let store = ModuleStore(file: file, certificate: {
+            if probeInFlight.value {
+                started.signal()
+                await resume.wait()
+            }
+            return .init(url: file, fingerprint: fingerprint, trusted: true)
+        })
+        try await store.save(first)
+        probeInFlight.value = true
+        let edit = Task { try await store.save(approved("%APPEND% second.example.test")) }
+        await started.wait()
+        try await store.disableHTTPSModules()
+        resume.signal()
+        await #expect(throws: ModuleStoreError.changed) { try await edit.value }
+        let reopened = ModuleStore(file: file)
+        #expect(reopened.modules.count == 1)
+        #expect(reopened.modules.first?.enabled == false)
     }
 
     @Test func verifiedGrantBindsTheSelectedProfileAndPreProbeSnapshot() throws {

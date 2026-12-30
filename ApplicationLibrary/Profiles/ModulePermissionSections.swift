@@ -82,7 +82,7 @@ struct ModuleReviewSheet: View {
     @Environment(ProfileStore.self) private var profiles
     private let store = ModuleStore.shared
     let change: ModuleChange
-    let apply: () throws -> Void
+    let apply: () async throws -> Void
 
     private struct Scope: Identifiable {
         var id: UUID?
@@ -92,6 +92,7 @@ struct ModuleReviewSheet: View {
     @State private var results: [Scope] = []
     @State private var failure: String?
     @State private var ready = false
+    @State private var applying = false
 
     var body: some View {
         NavigationStack {
@@ -122,21 +123,28 @@ struct ModuleReviewSheet: View {
             .proxyCatForm()
             .navigationTitle("Review Effective Rules")
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(applying) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Apply") {
-                        do {
-                            guard change.before == store.modules else { throw CocoaError(.fileWriteFileExists) }
-                            try apply()
-                            dismiss()
-                        } catch { failure = error.localizedDescription }
+                        guard !applying else { return }
+                        applying = true
                     }
-                    .disabled(!ready || failure != nil || change.before != store.modules)
+                    .disabled(applying || !ready || failure != nil || change.before != store.modules)
                     .accessibilityIdentifier("module.apply")
                 }
             }
         }
         .proxyCatSheetFrame(minWidth: 480, minHeight: 360)
+        .interactiveDismissDisabled(applying)
+        .task(id: applying) {
+            guard applying else { return }
+            defer { applying = false }
+            do {
+                guard change.before == store.modules else { throw CocoaError(.fileWriteFileExists) }
+                try await apply()
+                dismiss()
+            } catch { if !Task.isCancelled { failure = error.localizedDescription } }
+        }
         .task(id: profiles.profiles) {
             ready = false
             failure = nil
@@ -145,7 +153,7 @@ struct ModuleReviewSheet: View {
                 let global = change.affects(nil)
                 var scopes: [Scope] = []
                 if global {
-                    let review = try store.review(change.after, profileID: nil)
+                    let review = try await reviewScope(nil)
                     scopes.append(Scope(review: review))
                 }
                 let scoped = Set(change.after.filter(\.enabled).compactMap(\.profileID))
@@ -161,7 +169,7 @@ struct ModuleReviewSheet: View {
                         yaml = nil
                     }
                     try Task.checkCancellation()
-                    let review = try store.review(change.after, profileID: profile.id, yaml: yaml)
+                    let review = try await reviewScope(profile.id, yaml: yaml)
                     // Avoid repeating an identical global preview for every profile.
                     if local { scopes.append(Scope(id: profile.id, name: profile.name, review: review)) }
                 }
@@ -171,5 +179,12 @@ struct ModuleReviewSheet: View {
                 ready = true
             } catch { if !Task.isCancelled { failure = error.localizedDescription } }
         }
+    }
+
+    private func reviewScope(_ id: UUID?, yaml: String? = nil) async throws -> SurgeReview {
+        let modules = change.after
+        return try await Task.detached(priority: .userInitiated) { [store] in
+            try store.review(modules, profileID: id, yaml: yaml)
+        }.value
     }
 }

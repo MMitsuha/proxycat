@@ -33,9 +33,15 @@ struct ModuleImpactView: View {
         .navigationTitle("Module Permissions & Impact")
         .task(id: active.map(\.revision) + [profile].compactMap { $0 }) {
             do {
-                review = try store.review(store.modules, profileID: profile)
+                let modules = store.modules
+                let result = try await Task.detached(priority: .userInitiated) { [store] in
+                    try store.review(modules, profileID: profile)
+                }.value
+                try Task.checkCancellation()
+                review = result
                 failure = nil
             } catch {
+                guard !Task.isCancelled else { return }
                 review = nil
                 failure = error.localizedDescription
             }

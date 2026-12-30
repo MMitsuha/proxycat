@@ -39,20 +39,20 @@ struct ModuleStoreTests {
             defer { NotificationCenter.default.removeObserver(observer) }
             let first = rule(original)
             let second = rule(updated)
-            try store.save(first)
-            try store.save(second)
-            try store.move(fromOffsets: [1], toOffset: 0)
+            try await store.save(first)
+            try await store.save(second)
+            try await store.move(fromOffsets: [1], toOffset: 0)
             var renamed = try #require(store.modules.first)
             renamed.name = "New title"
-            try store.save(renamed)
+            try await store.save(renamed)
             var scoped = rule(updated, profileID: UUID())
-            try store.save(scoped)
+            try await store.save(scoped)
             scoped = try #require(store.modules.last)
             scoped.profileID = id
             scoped.allowPolicy = true
-            try store.save(scoped)
-            try store.setEnabled(false, id: first.id)
-            try store.remove(id: first.id)
+            try await store.save(scoped)
+            try await store.setEnabled(false, id: first.id)
+            try await store.remove(id: first.id)
             let reopened = ModuleStore(file: file)
             #expect(reopened.modules == store.modules)
             #expect(reopened.modules.map(\.id) == [second.id, scoped.id])
@@ -60,40 +60,40 @@ struct ModuleStoreTests {
         }
     }
 
-    @Test func staleDraftCannotUndoEditDisableReorderOrDeletion() throws {
+    @Test func staleDraftCannotUndoEditDisableReorderOrDeletion() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let store = ModuleStore(file: file)
-        try store.save(rule(original))
-        try store.save(rule(updated))
+        try await store.save(rule(original))
+        try await store.save(rule(updated))
         var previous = try #require(store.modules.first)
         var changed = previous
         changed.name = "edit"
-        try store.save(changed)
-        #expect(throws: ModuleStoreError.changed) { try store.save(previous) }
+        try await store.save(changed)
+        await #expect(throws: ModuleStoreError.changed) { try await store.save(previous) }
         previous = try #require(store.modules.first)
-        try store.move(fromOffsets: [0], toOffset: 2)
-        #expect(throws: ModuleStoreError.changed) { try store.save(previous) }
+        try await store.move(fromOffsets: [0], toOffset: 2)
+        await #expect(throws: ModuleStoreError.changed) { try await store.save(previous) }
         previous = try #require(store.modules.last)
-        try store.setEnabled(false, id: previous.id)
-        #expect(throws: ModuleStoreError.changed) { try store.save(previous) }
+        try await store.setEnabled(false, id: previous.id)
+        await #expect(throws: ModuleStoreError.changed) { try await store.save(previous) }
         previous = try #require(store.modules.last)
-        try store.remove(id: previous.id)
-        #expect(throws: ModuleStoreError.changed) { try store.save(previous) }
+        try await store.remove(id: previous.id)
+        await #expect(throws: ModuleStoreError.changed) { try await store.save(previous) }
         #expect(ModuleStore(file: file).modules.map(\.source) == [updated])
     }
 
-    @Test func anotherWriterCannotUndoRevocation() throws {
+    @Test func anotherWriterCannotUndoRevocation() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let first = ModuleStore(file: file)
         let module = rule(original)
-        try first.save(module)
+        try await first.save(module)
         let second = ModuleStore(file: file)
-        try first.setEnabled(false, id: module.id)
-        #expect(throws: ModuleStoreError.changed) { try second.save(rule(updated)) }
+        try await first.setEnabled(false, id: module.id)
+        await #expect(throws: ModuleStoreError.changed) { try await second.save(rule(updated)) }
         #expect(ModuleStore(file: file).modules == first.modules)
     }
 
-    @Test func invalidCatalogCannotBeOverwritten() throws {
+    @Test func invalidCatalogCannotBeOverwritten() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let record = rule(original)
@@ -105,17 +105,17 @@ struct ModuleStoreTests {
             try data.write(to: file)
             let store = ModuleStore(file: file)
             #expect(store.loadError != nil)
-            #expect(throws: ModuleStoreError.unreadable) { try store.save(record) }
+            await #expect(throws: ModuleStoreError.unreadable) { try await store.save(record) }
             #expect(try Data(contentsOf: file) == data)
         }
     }
 
-    @Test func sourceCatalogAndCombinedRuleLimitsPrecedePublication() throws {
+    @Test func sourceCatalogAndCombinedRuleLimitsPrecedePublication() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let store = ModuleStore(file: file)
         var large = SurgeModule()
         large.source = String(repeating: "x", count: SurgeModule.maximumSourceBytes + 1)
-        #expect(throws: ModuleStoreError.tooLarge) { try store.save(large) }
+        await #expect(throws: ModuleStoreError.tooLarge) { try await store.save(large) }
         let tooMany = (0..<129).map { _ in rule(original) }
         #expect(throws: ModuleStoreError.tooLarge) { try store.review(tooMany, profileID: nil) }
         let text = String(repeating: "# note\n", count: SurgeModule.maximumSourceBytes / 7 - 10) + original
@@ -126,26 +126,26 @@ struct ModuleStoreTests {
             "[Rule]\n" + (0..<count).map { "DOMAIN,h\($0).test,DIRECT" }.joined(separator: "\n")
         }
         let scoped = rule(list(2049), profileID: UUID())
-        try store.save(scoped)
+        try await store.save(scoped)
         let before = try Data(contentsOf: file)
-        #expect(throws: Error.self) { try store.save(rule(list(2048))) }
+        await #expect(throws: Error.self) { try await store.save(rule(list(2048))) }
         #expect(try Data(contentsOf: file) == before)
         #expect(store.modules.map(\.id) == [scoped.id])
-        try store.save(rule(list(2047)))
+        try await store.save(rule(list(2047)))
         #expect(try store.review(store.modules, profileID: scoped.profileID).rules.count == 4096)
     }
 
-    @Test func changedArgumentsClearGrantsAndStaleOriginalCannotResurrectAnEntry() throws {
+    @Test func changedArgumentsClearGrantsAndStaleOriginalCannotResurrectAnEntry() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let store = ModuleStore(file: file)
         let initial = rule("#!arguments=site:api.test\n[Rule]\nDOMAIN,{{{site}}},DIRECT")
-        try store.save(initial)
+        try await store.save(initial)
         var changed = try #require(store.modules.first)
         changed.values["site"] = "new.test"
         #expect(!changed.allowPolicy)
-        #expect(throws: Error.self) { try store.save(changed) }
-        try store.remove(id: initial.id)
-        #expect(throws: ModuleStoreError.changed) { try store.save(initial) }
+        await #expect(throws: Error.self) { try await store.save(changed) }
+        try await store.remove(id: initial.id)
+        await #expect(throws: ModuleStoreError.changed) { try await store.save(initial) }
         #expect(store.modules.isEmpty)
     }
 
@@ -196,21 +196,21 @@ struct ModuleStoreTests {
         #expect(!FileManager.default.fileExists(atPath: file.path))
     }
 
-    @Test func duplicateRemoteRejectedWithinScopeAndURLChangeNeedsDownload() throws {
+    @Test func duplicateRemoteRejectedWithinScopeAndURLChangeNeedsDownload() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let store = ModuleStore(file: file)
-        try store.save(remote())
+        try await store.save(remote())
         var duplicate = remote()
         duplicate.url = "https://MODULES.test:443/rules.sgmodule"
         duplicate.updatedAt = .now
-        #expect(throws: Error.self) { try store.save(duplicate) }
+        await #expect(throws: Error.self) { try await store.save(duplicate) }
         duplicate.profileID = UUID()
         duplicate.allowPolicy = true
-        try store.save(duplicate)
+        try await store.save(duplicate)
         var edited = try #require(store.modules.first)
         edited.url = "https://modules.test/changed"
         #expect(edited.updatedAt == nil)
-        #expect(throws: Error.self) { try store.save(edited) }
+        await #expect(throws: Error.self) { try await store.save(edited) }
         #expect(store.modules.count == 2)
     }
 
@@ -218,7 +218,7 @@ struct ModuleStoreTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let content = Data(updated.utf8)
         let store = ModuleStore(file: file) { _, _, _ in content }
-        try store.save(remote())
+        try await store.save(remote())
         let old = try #require(store.modules.first)
         let saved = try Data(contentsOf: file)
         let manual = try await store.download(old)
@@ -233,13 +233,13 @@ struct ModuleStoreTests {
         #expect(store.modules == [old])
         #expect(try Data(contentsOf: file) == saved)
         candidate.enabled = true
-        #expect(throws: Error.self) { try store.save(candidate) }
+        await #expect(throws: Error.self) { try await store.save(candidate) }
         #expect(try Data(contentsOf: file) == saved)
         candidate.allowPolicy = true
-        try store.save(candidate)
+        try await store.save(candidate)
         #expect(store.pendingReviews.isEmpty)
         #expect(ModuleStore(file: file).modules.first?.source == updated)
-        #expect(throws: ModuleStoreError.changed) { try store.save(manual) }
+        await #expect(throws: ModuleStoreError.changed) { try await store.save(manual) }
     }
 
     @Test func refreshedSourceWithRemovedArgumentsCanBeReviewed() async throws {
@@ -250,7 +250,7 @@ struct ModuleStoreTests {
         installed.source = "#!arguments=site:api.test\n[Rule]\nDOMAIN,{{{site}}},DIRECT"
         installed.values["site"] = "custom.test"
         installed.allowPolicy = true
-        try store.save(installed)
+        try await store.save(installed)
         await store.refreshDueRemoteModules(at: .now.addingTimeInterval(86_401))
         let candidate = try #require(store.pendingReviews[installed.id])
         #expect(candidate.source == updated)
@@ -273,11 +273,11 @@ struct ModuleStoreTests {
         }
         var draft = remote()
         draft.enabled = false
-        try store.save(draft)
+        try await store.save(draft)
         let due = Date.now.addingTimeInterval(86_401)
         await store.refreshDueRemoteModules(at: due)
         #expect(await counter.calls == 0)
-        try store.setEnabled(true, id: draft.id)
+        try await store.setEnabled(true, id: draft.id)
         let snapshot = try Data(contentsOf: file)
         await store.refreshDueRemoteModules(at: due)
         await store.refreshDueRemoteModules(at: due.addingTimeInterval(60))
@@ -296,7 +296,7 @@ struct ModuleStoreTests {
         let revised = "#!name=Cafe\u{301}\n" + original
         #expect(first.source == revised)
         let store = ModuleStore(file: file) { _, _, _ in Data(revised.utf8) }
-        try store.save(first)
+        try await store.save(first)
         await store.refreshDueRemoteModules(at: .now.addingTimeInterval(86_401))
         let draft = try #require(store.pendingReviews[first.id])
         #expect(!draft.allowPolicy && !draft.enabled)
@@ -315,11 +315,11 @@ struct ModuleStoreTests {
             await finish.wait()
             return content
         }
-        try store.save(remote())
+        try await store.save(remote())
         let check = Task { await store.refreshDueRemoteModules(at: .now.addingTimeInterval(86_401)) }
         await started.wait()
         let old = try #require(store.modules.first)
-        try store.setEnabled(false, id: old.id)
+        try await store.setEnabled(false, id: old.id)
         finish.signal()
         await check.value
         #expect(store.pendingReviews.isEmpty && store.refreshErrors.isEmpty)
@@ -369,7 +369,7 @@ struct ModuleStoreTests {
         let fetcher = Fetcher()
         let data = Data(original.utf8)
         let store = ModuleStore(file: file) { _, _, _ in await fetcher.fetch(data) }
-        try store.save(remote())
+        try await store.save(remote())
         let due = Date.now.addingTimeInterval(86_401)
         let check = Task { await store.refreshDueRemoteModules(at: due) }
         await fetcher.started.wait()

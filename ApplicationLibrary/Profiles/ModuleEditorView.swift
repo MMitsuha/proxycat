@@ -12,6 +12,7 @@ struct ModuleEditorView: View {
     @State private var parameterError: String?
     @State private var change: ModuleChange?
     @State private var preparing = false
+    @State private var validating = false
     @State private var error: String?
     @State private var downloading = false
     @State private var address: String
@@ -60,7 +61,7 @@ struct ModuleEditorView: View {
                     .accessibilityLabel("Source")
                     .accessibilityIdentifier("module.source")
                 Button {
-                    do { _ = try inspect() } catch { self.error = error.localizedDescription }
+                    validating = true
                 } label: {
                     Label("Validate", systemImage: preview == nil ? "checkmark.circle" : "checkmark.circle.fill")
                 }
@@ -97,7 +98,7 @@ struct ModuleEditorView: View {
             }
         }
         .proxyCatForm()
-        .disabled(preparing || downloading)
+        .disabled(preparing || downloading || validating)
         .navigationTitle("Surge Module")
         .proxyCatInlineTitle()
         .toolbar {
@@ -106,7 +107,10 @@ struct ModuleEditorView: View {
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") { preparing = true }
-                    .disabled(preparing || downloading || draft.source.isEmpty || (remote && address != draft.url))
+                    .disabled(
+                        preparing || downloading || validating || draft.source.isEmpty
+                            || (remote && address != draft.url)
+                    )
                     .accessibilityIdentifier("module.save")
             }
         }
@@ -116,14 +120,19 @@ struct ModuleEditorView: View {
             parameterError = nil
             draft.values.removeAll()
         }
-        .onChange(of: draft.values) {
-            // Preserve the parameter inputs during incomplete edits, but
-            // never present an earlier expansion as the current policy.
-            guard preview != nil else { return }
-            do { _ = try inspect() } catch { parameterError = error.localizedDescription }
+        .task(id: draft.values) {
+            guard !draft.source.isEmpty else { return }
+            do {
+                if preview != nil { try await Task.sleep(for: .milliseconds(180)) }
+                _ = try await inspect()
+            } catch {
+                if !Task.isCancelled && preview != nil { parameterError = error.localizedDescription }
+            }
         }
-        .task {
-            if !draft.source.isEmpty { _ = try? inspect() }
+        .task(id: validating) {
+            guard validating else { return }
+            defer { validating = false }
+            do { _ = try await inspect() } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }
         .task(id: downloading) {
             guard downloading else { return }
@@ -135,7 +144,7 @@ struct ModuleEditorView: View {
                 try Task.checkCancellation()
                 draft = candidate
                 address = candidate.url
-                _ = try inspect()
+                _ = try await inspect()
             } catch {
                 if !Task.isCancelled { self.error = error.localizedDescription }
             }
@@ -147,7 +156,7 @@ struct ModuleEditorView: View {
         }
         .sheet(item: $change) { change in
             ModuleReviewSheet(change: change) {
-                try store.save(draft)
+                try await store.save(draft)
                 dismiss()
             }
         }
@@ -166,8 +175,12 @@ struct ModuleEditorView: View {
         }
     }
 
-    private func inspect() throws -> SurgeReview {
-        let result = try store.preview(draft)
+    private func inspect() async throws -> SurgeReview {
+        let snapshot = draft
+        let result = try await store.previewAsync(snapshot)
+        guard snapshot.source.utf8.elementsEqual(draft.source.utf8),
+            snapshot.values == draft.values
+        else { throw CancellationError() }
         parameterError = nil
         validatedSource = draft.source
         preview = result
@@ -179,7 +192,7 @@ struct ModuleEditorView: View {
 
     private func prepareSave() async {
         do {
-            let info = try inspect()
+            let info = try await inspect()
             if draft.enabled && info.needsHTTPS {
                 guard draft.allowHTTPS else { throw ApprovalError.https }
                 let status = try await Task.detached(priority: .userInitiated) {
@@ -200,15 +213,15 @@ struct ModuleEditorView: View {
                 modules.append(draft)
             }
             let candidate = ModuleChange(before: store.modules, after: modules)
-            if candidate.needsReview { change = candidate } else { commit() }
+            if candidate.needsReview { change = candidate } else { await commit() }
         } catch {
             self.error = error.localizedDescription
         }
     }
 
-    private func commit() {
+    private func commit() async {
         do {
-            try store.save(draft)
+            try await store.save(draft)
             dismiss()
         } catch { self.error = error.localizedDescription }
     }

@@ -56,6 +56,7 @@ struct MitmLogsView: View {
                 .listStyle(.proxyCatGrouped)
             } else {
                 ContentUnavailableView("Connect the VPN to view HTTPS activity.", systemImage: "network.slash")
+                    .accessibilityIdentifier("mitmLogs.disconnected")
             }
         }
         .navigationTitle("MITM Logs")

@@ -64,16 +64,22 @@ public final class ModuleStore {
 
     private let file: URL
     private let activeProfileID: () -> UUID?
-    private let certificate: () throws -> SurgeCertificate.Status
+    private let certificate: @MainActor () async throws -> SurgeCertificate.Status
     private let fetch: @Sendable (URL, Int, Bool) async throws -> Data
     @ObservationIgnored private var refreshFinished: AsyncOneShot?
     @ObservationIgnored private var lastAttempt: [UUID: Date] = [:]
     @ObservationIgnored private var downloads: [UUID: UUID] = [:]
     @ObservationIgnored private var deletedIDs = Set<UUID>()
 
-    init(file: URL, fetch: @escaping @Sendable (URL, Int, Bool) async throws -> Data = ModuleResourceFetcher.fetch,
-         activeProfileID: @escaping () -> UUID? = { nil },
-         certificate: @escaping () throws -> SurgeCertificate.Status = { try SurgeCertificate.status(createIfNeeded: false) }) {
+    init(
+        file: URL, fetch: @escaping @Sendable (URL, Int, Bool) async throws -> Data = ModuleResourceFetcher.fetch,
+        activeProfileID: @escaping () -> UUID? = { nil },
+        certificate: @escaping @MainActor () async throws -> SurgeCertificate.Status = {
+            try await Task.detached(priority: .userInitiated) {
+                try SurgeCertificate.status(createIfNeeded: false)
+            }.value
+        }
+    ) {
         self.file = file
         self.activeProfileID = activeProfileID
         self.certificate = certificate
@@ -85,12 +91,23 @@ public final class ModuleStore {
         }
     }
 
-    public func preview(_ module: SurgeModule) throws -> SurgeReview {
+    public nonisolated func preview(_ module: SurgeModule) throws -> SurgeReview {
         _ = try SurgeCatalog.encode([module])
         return try CoreBridge.call("surge.inspect", ["source": module.source, "values": module.values])
     }
 
-    public func review(_ modules: [SurgeModule], profileID: UUID?, yaml: String? = nil) throws -> SurgeReview {
+    public func previewAsync(_ module: SurgeModule) async throws -> SurgeReview {
+        try Task.checkCancellation()
+        let result = try await Task.detached(priority: .userInitiated) { [self] in
+            try preview(module)
+        }.value
+        try Task.checkCancellation()
+        return result
+    }
+
+    public nonisolated func review(_ modules: [SurgeModule], profileID: UUID?, yaml: String? = nil) throws
+        -> SurgeReview
+    {
         try SurgeCatalog.review(SurgeCatalog.encode(modules), profileID: profileID, yaml: yaml)
     }
 
@@ -127,13 +144,15 @@ public final class ModuleStore {
         }
         draft.updatedAt = .now
         do {
-            _ = try preview(draft)
-        } catch where changed && !draft.values.isEmpty {
+            _ = try await previewAsync(draft)
+        } catch where !Task.isCancelled && changed && !draft.values.isEmpty {
             // An author can remove a parameter. Try the new defaults in the
             // unapproved draft, leaving the running values untouched.
             draft.values.removeAll()
-            _ = try preview(draft)
+            _ = try await previewAsync(draft)
         }
+        try checkRevision(module)
+        guard downloads[module.id] == token else { throw CancellationError() }
         return draft
     }
 
@@ -153,16 +172,17 @@ public final class ModuleStore {
         for id in modules.map(\.id) {
             guard !Task.isCancelled else { return }
             guard let saved = modules.first(where: { $0.id == id }), saved.automaticallyUpdates,
-                  saved.enabled, !saved.url.isEmpty, let checked = saved.updatedAt,
-                  downloads[id] == nil, pendingReviews[id] == nil,
-                  now.timeIntervalSince(max(checked, lastAttempt[id] ?? .distantPast)) >= 86_400 else { continue }
+                saved.enabled, !saved.url.isEmpty, let checked = saved.updatedAt,
+                downloads[id] == nil, pendingReviews[id] == nil,
+                now.timeIntervalSince(max(checked, lastAttempt[id] ?? .distantPast)) >= 86_400
+            else { continue }
             do {
                 var draft = try await download(saved, automatic: true)
                 try Task.checkCancellation()
                 try checkRevision(saved)
                 draft.updatedAt = now
                 if saved.source.utf8.elementsEqual(draft.source.utf8) {
-                    try save(draft)
+                    try await save(draft)
                 } else {
                     pendingReviews[id] = draft
                     refreshErrors[id] = nil
@@ -178,9 +198,12 @@ public final class ModuleStore {
         }
     }
 
-    public func save(_ module: SurgeModule) throws {
+    public func save(_ module: SurgeModule) async throws {
         try checkRevision(module)
-        let info = try preview(module)
+        let previous = modules
+        let info = try await previewAsync(module)
+        guard modules == previous else { throw ModuleStoreError.changed }
+        try checkRevision(module)
         var draft = module
         if draft.name.trimmed.isEmpty { draft.name = info.name.nonEmpty ?? "Surge" }
         if draft.url.isEmpty { draft.automaticallyUpdates = false }
@@ -194,25 +217,25 @@ public final class ModuleStore {
         } else {
             next.append(draft)
         }
-        try publish(next, changed: [draft.id])
+        try await publish(next, changed: [draft.id])
     }
 
-    public func setEnabled(_ enabled: Bool, id: UUID) throws {
+    public func setEnabled(_ enabled: Bool, id: UUID) async throws {
         guard let index = modules.firstIndex(where: { $0.id == id }) else { throw ModuleStoreError.changed }
         guard modules[index].enabled != enabled else { return }
         var next = modules
         next[index].enabled = enabled
         if enabled {
-            try save(next[index])
+            try await save(next[index])
         } else {
             next[index].clearGrants()
-            try publish(next, changed: [id])
+            try await publish(next, changed: [id])
         }
     }
 
     /// One atomic revocation is always possible after losing CA trust,
     /// including when removing only an exclusion would expand another grant.
-    public func disableHTTPSModules() throws {
+    public func disableHTTPSModules() async throws {
         var next = modules
         var changed = Set<UUID>()
         for index in next.indices where next[index].allowHTTPS {
@@ -221,15 +244,15 @@ public final class ModuleStore {
             changed.insert(next[index].id)
         }
         guard !changed.isEmpty else { return }
-        try publish(next, changed: changed)
+        try await publish(next, changed: changed)
     }
 
-    public func remove(id: UUID) throws {
+    public func remove(id: UUID) async throws {
         guard modules.contains(where: { $0.id == id }) else { throw ModuleStoreError.changed }
-        try publish(modules.filter { $0.id != id }, changed: [id])
+        try await publish(modules.filter { $0.id != id }, changed: [id])
     }
 
-    public func move(fromOffsets offsets: IndexSet, toOffset destination: Int) throws {
+    public func move(fromOffsets offsets: IndexSet, toOffset destination: Int) async throws {
         guard offsets.allSatisfy(modules.indices.contains), (0...modules.count).contains(destination) else {
             throw ModuleStoreError.changed
         }
@@ -239,39 +262,48 @@ public final class ModuleStore {
         next.insert(contentsOf: items, at: destination - offsets.count(in: 0..<destination))
         let changed = Set(next.indices.filter { next[$0].id != modules[$0].id }.map { next[$0].id })
         guard !changed.isEmpty else { return }
-        try publish(next, changed: changed)
+        try await publish(next, changed: changed)
     }
 
-    private func publish(_ proposed: [SurgeModule], changed: Set<UUID>) throws {
+    private func publish(_ proposed: [SurgeModule], changed: Set<UUID>) async throws {
         guard loadError == nil else { throw ModuleStoreError.unreadable }
-        // A second host editor may have revoked a different module since
-        // this catalog was opened. Never publish an older copy of that row.
-        guard try SurgeCatalog.load(file) == modules else { throw ModuleStoreError.changed }
+        let previous = modules
         var next = proposed
         for index in next.indices where changed.contains(next[index].id) { next[index].revision = UUID() }
-        let data = try SurgeCatalog.encode(next)
+        let data = try await Task.detached(priority: .userInitiated) { [next] in
+            try SurgeCatalog.encode(next)
+        }.value
 
         // Recheck every affected combination, including when a removal exposes
         // hosts or headers from another module. The global policy runs first.
-        let before = modules.filter(\.enabled)
+        let before = previous.filter(\.enabled)
         let after = next.filter(\.enabled)
         let scopes = Set((before + after).map(\.profileID))
         var status: SurgeCertificate.Status?
-        var reload = false
-        let selected = activeProfileID()
+        var changedScopes = Set<UUID?>()
         for scope in scopes {
             let old = before.filter { $0.profileID == nil || $0.profileID == scope }
             let new = after.filter { $0.profileID == nil || $0.profileID == scope }
             let executionChanged = !old.elementsEqual(new, by: { $0.sameExecution(as: $1) })
-            if executionChanged && (scope == nil || scope == selected) { reload = true }
-            guard executionChanged || new.contains(where: { changed.contains($0.id) && $0.allowHTTPS }) else { continue }
+            if executionChanged { changedScopes.insert(scope) }
+            guard executionChanged || new.contains(where: { changed.contains($0.id) && $0.allowHTTPS }) else {
+                continue
+            }
             guard !new.isEmpty else { continue }
-            let result = try SurgeCatalog.review(data, profileID: scope)
+            try Task.checkCancellation()
+            let result = try await Task.detached(priority: .userInitiated) {
+                try SurgeCatalog.review(data, profileID: scope)
+            }.value
             if result.needsHTTPS {
-                if status == nil { status = try certificate() }
+                if status == nil { status = try await certificate() }
                 try SurgeCertificate.validate(status, for: new)
             }
         }
+        // Validation suspended the main actor. Reject a stale write even
+        // if another window published only a metadata change in the interim.
+        try Task.checkCancellation()
+        guard modules == previous, try SurgeCatalog.load(file) == previous else { throw ModuleStoreError.changed }
+        let reload = changedScopes.contains(nil) || changedScopes.contains(activeProfileID())
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: file, options: .atomic)
         modules = next

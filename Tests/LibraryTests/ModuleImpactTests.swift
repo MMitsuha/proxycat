@@ -47,11 +47,11 @@ struct ModuleImpactTests {
         "[Header Rewrite]\nhttp-request . header-add Host test",
         "[Header Rewrite]\nhttp-request [ header-del X-Test"
     ])
-    func rejectsPartialOrInapplicableSources(_ source: String) {
+    func rejectsPartialOrInapplicableSources(_ source: String) async {
         var draft = SurgeModule()
         draft.source = source
         #expect(throws: Error.self) { try store.preview(draft) }
-        #expect(throws: Error.self) { try store.save(draft) }
+        await #expect(throws: Error.self) { try await store.save(draft) }
         #expect(store.modules.isEmpty)
     }
 
