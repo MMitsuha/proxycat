@@ -27,7 +27,7 @@ public struct ICloudBackupContent: Codable, Equatable, Sendable {
 }
 
 public struct ICloudBackupSnapshot: Codable, Equatable, Sendable {
-    public static let currentSchemaVersion = 1
+    public static let currentSchemaVersion = 2
 
     public var schemaVersion: Int
     public var id: UUID
@@ -88,29 +88,12 @@ public struct ICloudBackupSnapshot: Codable, Equatable, Sendable {
             normalized.profiles[index].profile.lastUpdated = nil
             normalized.profiles[index].profile.subscriptionUsage = nil
         }
-        return try digest(normalized, encoder: canonicalEncoder)
-    }
-
-    // Recognize existing baselines with check dates, both before and after
-    // the runtime preferences were added. The next sync stores the new hash.
-    static func matchesPreviousChecksum(_ previous: String?, content: ICloudBackupContent, checksum: String) throws -> Bool {
-        guard let previous else { return false }
-        if previous == checksum { return true }
-        if content.profiles.contains(where: { $0.profile.remoteURL != nil && $0.profile.lastUpdated != nil }),
-           try digest(content, encoder: canonicalEncoder) == previous { return true }
-        let expanded = canonicalEncoder
-        expanded.userInfo[RuntimeSettings.Snapshot.omitDefaultPreferences] = nil
-        return try digest(content, encoder: expanded) == previous
-    }
-
-    private static func digest(_ content: ICloudBackupContent, encoder: JSONEncoder) throws -> String {
-        try encoder.encode(content).sha256Hex
+        return try canonicalEncoder.encode(normalized).sha256Hex
     }
 
     nonisolated static var canonicalEncoder: JSONEncoder {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        encoder.userInfo[RuntimeSettings.Snapshot.omitDefaultPreferences] = true
         return encoder
     }
 

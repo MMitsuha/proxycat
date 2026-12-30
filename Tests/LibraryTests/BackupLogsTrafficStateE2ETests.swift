@@ -27,7 +27,7 @@ struct BackupLogsTrafficStateE2ETests {
         let workspace = try makeTempDirectory("backup-e2e")
         defer { try? fm.removeItem(at: workspace) }
 
-        let cloudBackupFile = workspace.appendingPathComponent("cloud/profile-settings-backup.json")
+        let cloudBackupFile = workspace.appendingPathComponent("cloud/" + AppConfiguration.iCloudBackupFileName)
         try fm.createDirectory(at: cloudBackupFile.deletingLastPathComponent(), withIntermediateDirectories: true)
 
         // Device A setup.
@@ -53,18 +53,12 @@ struct BackupLogsTrafficStateE2ETests {
         let yamlTwo = """
         mode: rule
         mixed-port: 7895
-        mitm:
-          enable: true
-          domain: [api.example.net]
-          ports: [443]
-          rules:
-            - url: '^https://api[.]example[.]net/ad$'
-              action: reject
         rules:
+          - DOMAIN,api.example.net,REJECT
           - MATCH,DIRECT
         """
         _ = try await profilesA.importYAML(yamlOne, name: "主力节点")
-        let secondA = try await profilesA.importYAML(yamlTwo, name: "MITM 配置", remoteURL: URL(string: "https://sub.example.invalid/profile.yaml"))
+        let secondA = try await profilesA.importYAML(yamlTwo, name: "域名分流", remoteURL: URL(string: "https://sub.example.invalid/profile.yaml"))
         try profilesA.setActive(secondA)
 
         runtimeA.disableExternalController = false
@@ -96,6 +90,7 @@ struct BackupLogsTrafficStateE2ETests {
         #expect(backupStoreA.lastBackup?.profileCount == 2)
 
         let archivedSnapshot = try #require(try await ICloudBackupStore.readSnapshotIfExists(at: cloudBackupFile))
+        #expect(archivedSnapshot.schemaVersion == 2)
         #expect(archivedSnapshot.content.hostSettings.webEditor == .defaults)
         #expect(archivedSnapshot.content.hostSettings.automaticallyUpdatesProfiles == false)
         #expect(archivedSnapshot.content.hostSettings.logRetention == .last50)
@@ -126,7 +121,7 @@ struct BackupLogsTrafficStateE2ETests {
             backupURL: { cloudBackupFile }
         )
 
-        // Initial sync sees divergent local & cloud data -> conflict; explicit restore applies cloud archive via real Libmihomo validation.
+        // Divergent devices require an explicit restore through the core validator.
         await backupStoreB.syncNow()
         #expect(backupStoreB.phase == .conflict)
         await backupStoreB.restoreNow()
@@ -138,7 +133,7 @@ struct BackupLogsTrafficStateE2ETests {
         let reopenedHostB = HostSettingsStore(path: deviceBRoot.appendingPathComponent("host_settings.json").path, pruneSavedLogs: { _ in })
         let reopenedProfilesB = ProfileStore(root: deviceBRoot, runtime: reopenedRuntimeB)
 
-        #expect(reopenedProfilesB.profiles.map(\.name) == ["主力节点", "MITM 配置"])
+        #expect(reopenedProfilesB.profiles.map(\.name) == ["主力节点", "域名分流"])
         #expect(reopenedProfilesB.active?.id == secondA.id)
         #expect(try await reopenedProfilesB.readCurrentYAML(of: try #require(reopenedProfilesB.active)) == yamlTwo)
         #expect(reopenedRuntimeB.snapshot == runtimeA.snapshot)
@@ -194,8 +189,8 @@ struct BackupLogsTrafficStateE2ETests {
         }
         let active = history[0].path
         let retained = StorageMaintenance.savedLogs(in: logsDir, activePaths: [active, livePath], policy: .last10)
-        #expect(Set(retained.filter(\.isActive).map(\.url.path)) == Set([active, livePath]))
-        #expect(retained.filter { !$0.isActive }.map(\.url) == Array(history.suffix(10).reversed()))
+        #expect(Set(retained.filter(\.isActive).map(\.fileName)) == Set([history[0].lastPathComponent, URL(fileURLWithPath: livePath).lastPathComponent]))
+        #expect(retained.filter { !$0.isActive }.map(\.fileName) == history.suffix(10).reversed().map(\.lastPathComponent))
         #expect(!fm.fileExists(atPath: history[1].path))
         #expect(fm.fileExists(atPath: unmanaged.path))
         #expect(try SavedLogFileReader.load(path: history[2].path).lines[0].text == "[INFO] [meow-rs] sample")

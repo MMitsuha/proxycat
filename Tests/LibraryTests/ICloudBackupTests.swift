@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import Testing
 @testable import Library
@@ -311,7 +310,6 @@ import Testing
         let runtime = RuntimeSettings.Snapshot(
             activeProfileID: id,
             disableExternalController: true,
-            enableLocalDevVPNLoopback: false,
             hideVPNIcon: false,
             enableAutoLatencyTest: true,
             logLevel: .debug
@@ -371,21 +369,17 @@ import Testing
         #expect(webEditor["port"] as? Int == 9_000)
     }
 
-    @Test func canonicalChecksumPreservesLegacyDefaultsAndDetectsRealChanges() throws {
-        let original = #"{"hostSettings":{"autoConnect":{"cellular":0,"enabled":false,"fallback":0,"ssidRules":[]},"logRetention":0},"profiles":[],"runtimeSettings":{"disableExternalController":false,"logLevel":2}}"#
-        let data = Data(original.utf8)
-        let content = try JSONDecoder().decode(ICloudBackupContent.self, from: data)
-        #expect(try ICloudBackupSnapshot.canonicalEncoder.encode(content) == data)
+    @Test func checksumIncludesAllRuntimeSettings() throws {
+        let content = ICloudBackupContent(runtimeSettings: .defaults, hostSettings: .defaults, profiles: [])
         let baseline = try ICloudBackupSnapshot.checksum(for: content)
-        for key in [\RuntimeSettings.Snapshot.enableLocalDevVPNLoopback, \.hideVPNIcon, \.enableAutoLatencyTest] {
+        for key in [\RuntimeSettings.Snapshot.disableExternalController, \.hideVPNIcon, \.enableAutoLatencyTest] {
             var updated = content
             updated.runtimeSettings[keyPath: key].toggle()
             #expect(try ICloudBackupSnapshot.checksum(for: updated) != baseline)
         }
     }
 
-    @MainActor @Test(arguments: [false, true])
-    func upgradesSubscriptionChecksumWithoutOverwritingLocalEdits(expanded: Bool) async throws {
+    @MainActor @Test func unrecognizedSyncBaselineCannotOverwriteLocalOrCloudEdits() async throws {
         let fixture = try SyncFixture()
         defer { fixture.cleanUp() }
         let profile = try await fixture.profiles.importYAML(
@@ -393,18 +387,16 @@ import Testing
         )
         await fixture.makeStore().backUpNow()
         let original = try #require(try await ICloudBackupStore.readSnapshotIfExists(at: fixture.cloudURL))
-        let encoder = expanded ? JSONEncoder() : ICloudBackupSnapshot.canonicalEncoder
-        encoder.outputFormatting = [.sortedKeys]
-        let baseline = try SHA256.hash(data: encoder.encode(original.content)).map { String(format: "%02x", $0) }.joined()
         try Data("""
-        {"isEnabled":true,"deviceID":"\(UUID().uuidString)","lastSyncedChecksum":"\(baseline)"}
+        {"isEnabled":true,"deviceID":"\(UUID().uuidString)","lastSyncedChecksum":"unrecognized"}
         """.utf8).write(to: URL(fileURLWithPath: fixture.statePath))
         try await fixture.profiles.updateContent(of: profile, validatedYAML: .init(content: "mode: direct\n"))
         let store = fixture.makeStore()
         await store.syncNow()
-        #expect(store.phase == .ready)
-        let uploaded = try #require(try await ICloudBackupStore.readSnapshotIfExists(at: fixture.cloudURL))
-        #expect(uploaded.content.profiles.first?.yaml == "mode: direct\n")
+        #expect(store.phase == .conflict)
+        #expect(try await ICloudBackupStore.readSnapshotIfExists(at: fixture.cloudURL) == original)
+        let local = try #require(fixture.profiles.profiles.first { $0.id == profile.id })
+        #expect(try await fixture.profiles.readCurrentYAML(of: local) == "mode: direct\n")
     }
 
     @MainActor @Test func simultaneousSubscriptionChecksDoNotConflictOrRewriteBackup() async throws {

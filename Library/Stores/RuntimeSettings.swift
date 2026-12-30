@@ -1,40 +1,9 @@
 import Foundation
 import Observation
 
-/// Single source of truth for runtime preferences shared between the
-/// host app and the Network Extension. Persists to
-/// `runtime_settings.json` in the App Group container; the Go core
-/// reads the same file directly on Start / Reload, so runtime values
-/// propagate without any option-dictionary plumbing. Tunnel routing choices
-/// are fixed when a session starts because Network Extension routes are
-/// installed by the provider.
-///
-/// Holds runtime fields:
-///   * `activeProfileID` — UUID of the currently selected profile.
-///     Mutated through `ProfileStore.setActive`, which also posts
-///     `activeContentDidChange` so the host UI can react. Setting the
-///     property here only persists; ProfileStore owns the user-facing
-///     "switched profile" notification.
-///   * `disableExternalController` — toggling posts
-///     `runtimeSettingsDidChange`, routed to the heavyweight reload
-///     path (gRPC Reload RPC) that re-reads runtime_settings.json and
-///     rebuilds the config. Defaults to `true`: a fresh install binds
-///     neither mihomo's loopback HTTP controller nor the bundled Web UI.
-///   * `enableLocalDevVPNLoopback` — retained for existing installations and
-///     backup checksums. Explicit iOS profile routing takes precedence.
-///   * `hideVPNIcon` — iOS only. Adds `0.0.0.0/31` and `::/127` to the
-///     tunnel's excluded routes, which makes iOS drop the status bar VPN
-///     badge while the tunnel keeps working. Takes effect on the next
-///     tunnel session, because the Network Extension routes are installed
-///     at startup. Defaults to `false`.
-///   * `enableAutoLatencyTest` — master switch for the node latency checks
-///     mihomo starts on its own: the background round at startup and the
-///     periodic rounds on the intervals the profile configures. Toggling
-///     posts `runtimeSettingsDidChange`, routed to the same reload path as
-///     the controller switch, so the change applies while connected.
-///     Defaults to `true`.
-///   * `logLevel` — minimum severity for live and saved logs. The extension
-///     reads this setting at startup and refreshes it while connected.
+/// The host persists the runtime snapshot before notifying the extension.
+/// Routing is defined in the selected YAML, with link-level changes applied
+/// when the Network Extension creates the next tunnel session.
 @MainActor @Observable
 public final class RuntimeSettings {
     public static let shared = RuntimeSettings()
@@ -49,8 +18,8 @@ public final class RuntimeSettings {
         try replace(with: updated)
     }
 
-    /// Master switch for mihomo's loopback HTTP controller and the
-    /// bundled Web UI. Defaults to `true` (controller disabled) so a
+    /// Master switch for the local Web controller and the
+    /// bundled dashboard. Defaults to `true` (controller disabled) so a
     /// fresh install exposes no browser surface until the user opts in.
     public var disableExternalController: Bool {
         didSet {
@@ -59,11 +28,6 @@ public final class RuntimeSettings {
             notifyRuntimeChange()
         }
     }
-
-    // Preserve both legacy on-disk shapes, including backups from the preview.
-    // An absent optional key leaves existing canonical backup checksums intact.
-    private var enableLocalDevVPNLoopback: Bool
-    private var loopbackOnlyMode: Bool?
 
     /// Hides the iOS status bar VPN badge by excluding the two
     /// unspecified addresses (`0.0.0.0/31` and `::/127`) from the
@@ -78,11 +42,8 @@ public final class RuntimeSettings {
         }
     }
 
-    /// Master switch for the node latency checks mihomo starts on its own:
-    /// the background round when the core starts or reloads, and the
-    /// periodic rounds on the intervals the profile configures. Manual
-    /// tests from the Proxies page and the recovery check after connection
-    /// failures are unaffected. Defaults to `true` (automatic checks on).
+    /// Controls background and periodic tests. Manual latency tests on
+    /// the Proxies page and recovery checks are unaffected.
     public var enableAutoLatencyTest: Bool {
         didSet {
             guard !isReplacing, enableAutoLatencyTest != oldValue else { return }
@@ -103,8 +64,6 @@ public final class RuntimeSettings {
         Snapshot(
             activeProfileID: activeProfileID,
             disableExternalController: disableExternalController,
-            enableLocalDevVPNLoopback: enableLocalDevVPNLoopback,
-            loopbackOnlyMode: loopbackOnlyMode,
             hideVPNIcon: hideVPNIcon,
             enableAutoLatencyTest: enableAutoLatencyTest,
             logLevel: logLevel
@@ -132,8 +91,6 @@ public final class RuntimeSettings {
         let stored = Self.loadSnapshot(at: path)
         self.activeProfileID = stored.activeProfileID
         self.disableExternalController = stored.disableExternalController
-        self.enableLocalDevVPNLoopback = stored.enableLocalDevVPNLoopback
-        self.loopbackOnlyMode = stored.loopbackOnlyMode
         self.hideVPNIcon = stored.hideVPNIcon
         self.enableAutoLatencyTest = stored.enableAutoLatencyTest
         self.logLevel = stored.logLevel
@@ -168,7 +125,6 @@ public final class RuntimeSettings {
     public func replace(with snapshot: Snapshot) throws {
         guard self.snapshot != snapshot else { return }
         let controllerChanged = disableExternalController != snapshot.disableExternalController
-        let loopbackChanged = enableLocalDevVPNLoopback != snapshot.enableLocalDevVPNLoopback || loopbackOnlyMode != snapshot.loopbackOnlyMode
         let hideVPNIconChanged = hideVPNIcon != snapshot.hideVPNIcon
         let autoLatencyTestChanged = enableAutoLatencyTest != snapshot.enableAutoLatencyTest
         let logLevelChanged = logLevel != snapshot.logLevel
@@ -177,8 +133,6 @@ public final class RuntimeSettings {
         isReplacing = true
         activeProfileID = snapshot.activeProfileID
         disableExternalController = snapshot.disableExternalController
-        enableLocalDevVPNLoopback = snapshot.enableLocalDevVPNLoopback
-        loopbackOnlyMode = snapshot.loopbackOnlyMode
         hideVPNIcon = snapshot.hideVPNIcon
         enableAutoLatencyTest = snapshot.enableAutoLatencyTest
         logLevel = snapshot.logLevel
@@ -187,7 +141,7 @@ public final class RuntimeSettings {
         if controllerChanged || autoLatencyTestChanged {
             notifyRuntimeChange()
         }
-        if hideVPNIconChanged || loopbackChanged {
+        if hideVPNIconChanged {
             NotificationCenter.default.post(name: Self.startupPreferencesDidChange, object: self)
         }
         if logLevelChanged {
@@ -198,25 +152,14 @@ public final class RuntimeSettings {
     public struct Snapshot: Codable, Equatable, Sendable {
         public var activeProfileID: UUID?
         public var disableExternalController: Bool
-        public var enableLocalDevVPNLoopback: Bool
-        var loopbackOnlyMode: Bool? = nil
         public var hideVPNIcon: Bool
         public var enableAutoLatencyTest: Bool
         public var logLevel: LogLevel
 
         public static let defaults = Snapshot(
             activeProfileID: nil,
-            // Disabled by default: unless the user turns the controller
-            // on, mihomo binds neither 127.0.0.1:9090 nor the bundled
-            // metacubexd Web UI. Mirrored by libmihomo/settings.go.
             disableExternalController: true,
-            enableLocalDevVPNLoopback: false,
-            // Opt-in: the status bar VPN badge stays visible until the
-            // user asks for the exclusion-route trick.
             hideVPNIcon: false,
-            // Enabled by default: mihomo keeps running the node latency
-            // checks the profile configures until the user opts out.
-            // Mirrored by libmihomo/settings.go.
             enableAutoLatencyTest: true,
             logLevel: .warning
         )
@@ -224,39 +167,10 @@ public final class RuntimeSettings {
 }
 
 extension RuntimeSettings.Snapshot {
-    private enum CodingKeys: String, CodingKey {
-        case activeProfileID, disableExternalController, logLevel
-        case enableLocalDevVPNLoopback, loopbackOnlyMode, hideVPNIcon, enableAutoLatencyTest
-    }
-
-    // Preserve the runtime file's explicit booleans, but keep the original
-    // checksum representation for preferences absent from older backups.
-    static let omitDefaultPreferences = CodingUserInfoKey(rawValue: "io.proxycat.omitDefaultPreferences")!
-
-    public func encode(to encoder: Encoder) throws {
-        var values = encoder.container(keyedBy: CodingKeys.self)
-        let compact = encoder.userInfo[Self.omitDefaultPreferences] as? Bool == true
-        try values.encodeIfPresent(activeProfileID, forKey: .activeProfileID)
-        try values.encode(disableExternalController, forKey: .disableExternalController)
-        try values.encode(logLevel, forKey: .logLevel)
-        try values.encodeIfPresent(loopbackOnlyMode, forKey: .loopbackOnlyMode)
-        if !compact || enableLocalDevVPNLoopback {
-            try values.encode(enableLocalDevVPNLoopback, forKey: .enableLocalDevVPNLoopback)
-        }
-        if !compact || hideVPNIcon {
-            try values.encode(hideVPNIcon, forKey: .hideVPNIcon)
-        }
-        if !compact || !enableAutoLatencyTest {
-            try values.encode(enableAutoLatencyTest, forKey: .enableAutoLatencyTest)
-        }
-    }
-
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         activeProfileID = try values.decodeIfPresent(UUID.self, forKey: .activeProfileID)
         disableExternalController = try values.decode(Bool.self, forKey: .disableExternalController)
-        enableLocalDevVPNLoopback = try values.decodeIfPresent(Bool.self, forKey: .enableLocalDevVPNLoopback) ?? false
-        loopbackOnlyMode = try values.decodeIfPresent(Bool.self, forKey: .loopbackOnlyMode)
         hideVPNIcon = try values.decodeIfPresent(Bool.self, forKey: .hideVPNIcon) ?? false
         enableAutoLatencyTest = try values.decodeIfPresent(Bool.self, forKey: .enableAutoLatencyTest) ?? true
         logLevel = (try? values.decode(LogLevel.self, forKey: .logLevel)) ?? .warning

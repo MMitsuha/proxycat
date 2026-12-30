@@ -77,6 +77,11 @@ public enum StorageMaintenance {
             options: [.skipsHiddenFiles]
         ) else { return [] }
 
+        // On Apple platforms the marker can contain /var while Foundation
+        // enumerates the same directory as /private/var. Resolve once per
+        // active file and reuse the directory for every listed session.
+        let canonical = directory.resolvingSymlinksInPath().standardizedFileURL
+        let live = Set(activePaths.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().standardizedFileURL.path })
         return urls.compactMap { url in
             guard let values = try? url.resourceValues(forKeys: keys),
                   values.isRegularFile == true
@@ -85,7 +90,7 @@ public enum StorageMaintenance {
                 url: url,
                 size: Int64(values.fileSize ?? 0),
                 modifiedAt: values.contentModificationDate ?? .distantPast,
-                isActive: activePaths.contains(url.path)
+                isActive: live.contains(canonical.appendingPathComponent(url.lastPathComponent).path)
             )
         }
     }

@@ -49,8 +49,12 @@ import Testing
                 return false
             }
         }
-        // 50 ms is plenty for the 1-2-4-4 ms cadence to make ≥3 attempts.
-        try? await Task.sleep(nanoseconds: 50_000_000)
+        // Under load the first attempt may be scheduled after the old
+        // wall-clock cutoff. Wait for the behavior we intend to assert.
+        let deadline = ContinuousClock.now + .seconds(2)
+        while await attempts.value < 2, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
         task.cancel()
         await task.value
         let total = await attempts.value

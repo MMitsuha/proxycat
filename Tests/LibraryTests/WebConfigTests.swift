@@ -100,7 +100,6 @@ private func makeDirectory() throws -> URL {
         #expect(!WebEditorSettings.defaults.isEnabled)
         #expect(!HostSettings.defaults.webEditor.isEnabled)
         #expect(RuntimeSettings.Snapshot.defaults.disableExternalController)
-        #expect(!RuntimeSettings.Snapshot.defaults.enableLocalDevVPNLoopback)
     }
 
     @Test @MainActor func missingRuntimeSettingsFileDisablesWebController() throws {
@@ -128,36 +127,17 @@ private func makeDirectory() throws -> URL {
         #expect(!settings.disableExternalController)
     }
 
-    @Test func oldRuntimeSettingsDefaultLocalDevVPNLoopbackToOff() throws {
-        let json = #"{"activeProfileID":null,"disableExternalController":true,"logLevel":2}"#
-        let snapshot = try JSONDecoder().decode(RuntimeSettings.Snapshot.self, from: Data(json.utf8))
-        #expect(!snapshot.enableLocalDevVPNLoopback)
-    }
-
-    @Test func runtimeSettingsDecodeLocalDevVPNOptIn() throws {
-        let json = #"{"activeProfileID":null,"disableExternalController":true,"enableLocalDevVPNLoopback":true,"logLevel":2}"#
-        let snapshot = try JSONDecoder().decode(RuntimeSettings.Snapshot.self, from: Data(json.utf8))
-        #expect(snapshot.enableLocalDevVPNLoopback)
-    }
-
-    @Test @MainActor func restoredLegacyLoopbackRetainsPreviewScope() throws {
-        let directory = try makeDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let path = directory.appendingPathComponent("runtime_settings.json").path
-        let settings = RuntimeSettings(path: path)
-
-        var old = settings.snapshot
-        old.enableLocalDevVPNLoopback = true
-        old.loopbackOnlyMode = true
-        try settings.replace(with: old)
-        #expect(RuntimeSettings(path: path).snapshot == old)
+    @Test func runtimeSnapshotContainsOnlyCurrentKernelSettings() throws {
+        let data = try JSONEncoder().encode(RuntimeSettings.Snapshot.defaults)
+        let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(Set(object.keys) == ["disableExternalController", "hideVPNIcon", "enableAutoLatencyTest", "logLevel"])
+        #expect(try JSONDecoder().decode(RuntimeSettings.Snapshot.self, from: data) == .defaults)
     }
 }
 
 /// The auto latency test switch keeps the shipping posture: meow-rs keeps
 /// running the node latency checks the profile configures until the user
-/// turns the switch off. A saved opt-out survives restarts, and a file
-/// written before the switch existed decodes as enabled.
+/// turns the switch off. A saved opt-out survives restarts, and missing values default to enabled.
 @Suite struct AutoLatencyTestDefaultsTests {
     @Test func freshInstallKeepsAutoLatencyTestOn() {
         #expect(RuntimeSettings.Snapshot.defaults.enableAutoLatencyTest)
@@ -213,8 +193,7 @@ private func makeDirectory() throws -> URL {
 
 /// The hide-VPN-icon switch is opt-in: a fresh install keeps showing the
 /// status bar badge. When on, the tunnel provider excludes 0.0.0.0/31 and
-/// ::/127 at startup, which makes iOS drop the badge. A file written
-/// before the switch existed decodes as off.
+/// ::/127 at startup, which makes iOS drop the badge. Missing values default to off.
 @Suite struct HideVPNIconTests {
     @Test func freshInstallKeepsVPNIconShown() {
         #expect(!RuntimeSettings.Snapshot.defaults.hideVPNIcon)
