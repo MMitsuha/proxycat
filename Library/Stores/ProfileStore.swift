@@ -470,9 +470,9 @@ public final class ProfileStore {
 
     public nonisolated static func validateYAML(_ content: String) async throws -> ValidatedProfileYAML {
         do {
-            try await LibmihomoBridge.validateAsync(yaml: Data(content.utf8))
+            try await CoreBridge.validateAsync(yaml: Data(content.utf8))
         } catch {
-            // Normalize mihomo's NSError so HTTP layers can map parser
+            // Normalize the engine error so HTTP layers can map parser
             // rejections to 400 while leaving I/O failures as 500.
             throw ProfileValidationError(message: error.localizedDescription)
         }

@@ -1,0 +1,159 @@
+//! Device-local native Meow signing identity. Only public certificates cross
+//! the C boundary. The caller is responsible for asking for system trust.
+use anyhow::{ensure, Context, Result};
+use base64::{engine::general_purpose::STANDARD, Engine as _};
+use meow_http::{Authority, PolicyBuilder};
+use serde::Deserialize;
+use serde_json::Value;
+use std::{
+    fs,
+    io::Write,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
+use zeroize::Zeroizing;
+
+fn location(root: &Path) -> Result<PathBuf> {
+    let dir = root.join("Private");
+    ensure!(
+        dir.is_dir() && !dir.is_symlink(),
+        "Cannot access the local identity directory"
+    );
+    let id = dir.join("identity.json");
+    ensure!(!id.is_symlink(), "Invalid local identity");
+    Ok(id)
+}
+
+pub fn identity(root: &Path, create: bool) -> Result<Value> {
+    let path = location(root)?;
+    if !path.try_exists()? && create {
+        // Generate into an exclusive staging file. Never rotate existing
+        // material, even if another launch has concurrently created it.
+        let temporary = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
+        let mut file = temporary.reopen()?;
+        file.write_all(b"{}")?;
+        file.sync_all()?;
+        drop(file);
+        let result = meow_config::surge_modules::mitm_certificate(
+            temporary.path().to_str().context("Invalid path")?,
+            true,
+        )?;
+        // Meow atomically replaced the inode, so publish the new *path*.
+        fs::set_permissions(temporary.path(), fs::Permissions::from_mode(0o600))?;
+        match fs::hard_link(temporary.path(), &path) {
+            Ok(()) => return Ok(result),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    let meta = path.symlink_metadata()?;
+    ensure!(
+        meta.is_file() && meta.len() <= 8 << 20 && meta.permissions().mode() & 0o077 == 0,
+        "Invalid local identity"
+    );
+    meow_config::surge_modules::mitm_certificate(path.to_str().context("Invalid path")?, false)
+}
+
+#[derive(Deserialize)]
+struct Credentials {
+    mitm: Archive,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+struct Archive {
+    ca_p12: Zeroizing<String>,
+    ca_passphrase: Zeroizing<String>,
+}
+pub fn authority(root: &Path) -> Result<Arc<Authority>> {
+    let path = location(root)?;
+    let meta = path.symlink_metadata()?;
+    ensure!(
+        meta.is_file() && meta.len() <= 8 << 20 && meta.permissions().mode() & 0o077 == 0,
+        "Invalid local identity"
+    );
+    let bytes = Zeroizing::new(fs::read(path)?);
+    let id: Credentials =
+        serde_json::from_slice(&bytes).map_err(|_| anyhow::anyhow!("Invalid local identity"))?;
+    let archive = Zeroizing::new(STANDARD.decode(id.mitm.ca_p12.as_bytes())?);
+    Ok(Arc::new(Authority::import(
+        &archive,
+        &id.mitm.ca_passphrase,
+        None,
+    )?))
+}
+pub fn fingerprint(ca: &Authority) -> Result<String> {
+    Ok(meow_config::sha256_bytes(&ca.certificate().to_der()?)
+        .map(|b| format!("{b:02x}"))
+        .concat())
+}
+
+pub const PROBE: &str = "verify.proxycat.test";
+
+// Ask the same handler used by the tunnel for a test leaf. Both ends use
+// bounded in-memory streams. The upstream side is closed without sending
+// HTTP data. No network, file export or changes to the trust store.
+pub fn probe(root: &Path) -> Result<String> {
+    let ca = authority(root)?;
+    let module = meow_module::parse(
+        &format!("[MITM]\nhostname = {PROBE}"),
+        &Default::default(),
+        std::env::consts::OS,
+    )?;
+    let mut b = PolicyBuilder::default();
+    b.extend(&module.https)?;
+    let policy = b.build(ca.clone())?.context("No HTTPS policy")?;
+    crate::runtime().block_on(async move{
+        use meow_transport::tls::{TlsConfig,TlsLayer,ConnectTypedError};
+        use tokio::io::{AsyncRead,AsyncWrite};
+        use std::{pin::Pin,task::{Context as TaskContext,Poll}};
+        // ProxyConn is an upstream trait, so use a private no-network
+        // transport to end the probe as soon as client TLS completes.
+        struct Closed;
+        impl AsyncRead for Closed {
+            fn poll_read(self:Pin<&mut Self>,_:&mut TaskContext<'_>,_:&mut tokio::io::ReadBuf<'_>)->Poll<std::io::Result<()>> {Poll::Ready(Ok(()))}
+        }
+        impl AsyncWrite for Closed {
+            fn poll_write(self:Pin<&mut Self>,_:&mut TaskContext<'_>,_:&[u8])->Poll<std::io::Result<usize>>{Poll::Ready(Err(std::io::ErrorKind::BrokenPipe.into()))}
+            fn poll_flush(self:Pin<&mut Self>,_:&mut TaskContext<'_>)->Poll<std::io::Result<()>>{Poll::Ready(Ok(()))}
+            fn poll_shutdown(self:Pin<&mut Self>,_:&mut TaskContext<'_>)->Poll<std::io::Result<()>>{Poll::Ready(Ok(()))}
+        }
+        impl meow_common::conn::ProxyConn for Closed {}
+        let (mut server,client)=tokio::io::duplex(16384);
+        let mut config=TlsConfig::new(PROBE);
+        config.additional_roots.push(ca.certificate().to_der()?);
+        let layer=TlsLayer::new(&config)?;
+        let result=tokio::time::timeout(Duration::from_secs(3),async {
+            tokio::select!{
+                result=layer.connect_typed(client)=>result.map_err(ConnectTypedError::into_transport).map_err(anyhow::Error::from),
+                _=policy.serve(PROBE,443,&mut server,Box::new(Closed))=>Err(anyhow::anyhow!("Certificate probe ended early")),
+            }
+        }).await??;
+        let mut pem=result.ssl().peer_certificate().context("Missing probe leaf")?.to_pem()?;
+        pem.extend(ca.certificate().to_pem()?);
+        Ok(String::from_utf8(pem)?)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn local_identity_is_stable_and_probe_only_returns_public_pem() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir(root.join("Private")).unwrap();
+        assert!(identity(root, false).is_err());
+        let value = identity(root, true).unwrap();
+        assert_eq!(value["generated"], true);
+        assert_eq!(value["sha256"], identity(root, true).unwrap()["sha256"]);
+        assert!(!value.to_string().contains("ca-p12"));
+        let pem = probe(root).unwrap();
+        assert_eq!(pem.matches("BEGIN CERTIFICATE").count(), 2);
+        assert!(!pem.contains("PRIVATE KEY"));
+        fs::write(location(root).unwrap(), b"broken").unwrap();
+        assert!(identity(root, true).is_err());
+        assert_eq!(fs::read(location(root).unwrap()).unwrap(), b"broken");
+    }
+}

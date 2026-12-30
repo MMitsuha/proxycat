@@ -46,7 +46,12 @@ fn dispatch(op: &str, args: &Value) -> Result<Value> {
     meow_common::set_home_dir(root.join("Working"));
     meow_config::set_external_plugins_allowed(false);
     match op {
-        "prepare" => crate::session::prepare(root, args["available"].as_u64().unwrap_or(0)),
+        key if key.starts_with("surge.") => crate::surge::dispatch(key, args, root),
+        "ipc" | "memory" | "sample" => crate::control::dispatch(op, args),
+        "prepare" => {
+            let _guard = LIFECYCLE.lock();
+            crate::session::prepare(root, args["available"].as_u64().unwrap_or(0))
+        }
         "path" => Ok(json!(crate::session::path(
             args["uplink"].as_str(),
             args["close"].as_bool().unwrap_or(false)
@@ -116,6 +121,59 @@ pub unsafe extern "C" fn pc_call(
             dispatch(op, &args)
         })
     }
+}
+
+static LIFECYCLE: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
+/// # Safety
+/// The callback must remain callable through pc_stop, and must copy each
+/// borrowed IP frame synchronously. out follows the pc_call ownership rule.
+#[no_mangle]
+pub unsafe extern "C" fn pc_start_flow(
+    generation: u64,
+    write: Option<extern "C" fn(u64, *const u8, usize)>,
+    out: *mut PcBytes,
+) -> i32 {
+    // SAFETY: the result slot has the same contract as pc_call.
+    unsafe {
+        respond(out, || {
+            let _guard = LIFECYCLE.lock();
+            let live = crate::session::current().context("No prepared session")?;
+            live.verify_revision()?;
+            crate::packet_flow::start(
+                live.tunnel.clone(),
+                live.plan.clone(),
+                generation,
+                write.context("Missing output callback")?,
+            )?;
+            if let Err(error) = crate::control::start(live) {
+                crate::packet_flow::stop();
+                return Err(error);
+            }
+            Ok(Value::Null)
+        })
+    }
+}
+
+/// # Safety
+/// The input is a complete IP frame, readable for len bytes until return.
+#[no_mangle]
+pub unsafe extern "C" fn pc_ingest(generation: u64, packet: *const u8, len: usize) -> bool {
+    if packet.is_null() || len == 0 || len > 1500 {
+        return false;
+    }
+    // SAFETY: the bounded queue takes its own copy before returning.
+    crate::packet_flow::ingest(generation, unsafe {
+        std::slice::from_raw_parts(packet, len)
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn pc_stop() {
+    let _guard = LIFECYCLE.lock();
+    crate::control::stop();
+    crate::packet_flow::stop();
+    crate::session::stop();
 }
 
 #[cfg(test)]

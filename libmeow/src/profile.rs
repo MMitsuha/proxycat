@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
-    path::{Component, Path, PathBuf},
+    path::{Component, Path},
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -69,7 +69,6 @@ pub struct DnsRule {
 }
 
 pub struct Candidate {
-    pub root: PathBuf,
     pub settings: Settings,
     pub plan: NetworkPlan,
     pub raw: RawConfig,
@@ -152,7 +151,6 @@ pub fn load(root: &Path) -> Result<Candidate> {
         cfg!(target_os = "ios"),
     )?;
     Ok(Candidate {
-        root: root.to_path_buf(),
         settings: source.settings,
         plan,
         raw,

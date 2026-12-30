@@ -3,6 +3,7 @@ import NetworkExtension
 import SwiftUI
 
 public struct DashboardView: View {
+    @Environment(\.openURL) private var openURL
     @Environment(ExtensionProfile.self) private var profile
     @Environment(CommandClient.self) private var commandClient
     @Environment(ProfileStore.self) private var profileStore
@@ -102,15 +103,28 @@ public struct DashboardView: View {
 
     @ViewBuilder
     private var webUIRow: some View {
-        let url = profile.isConnected && !settings.disableExternalController ? AppConfiguration.webUIURL : nil
-        let row = ProxyCatActionRow(
-            title: "Open Web UI", systemImage: "safari", trailingImage: "arrow.up.right", isEnabled: url != nil
-        )
-        if let url {
-            Link(destination: url) { row }
-        } else {
-            row
+        let enabled = profile.isConnected && commandClient.isConnected && !settings.disableExternalController
+        Button {
+            Task {
+                do {
+                    let response = try await commandClient.sendControllerRequest(
+                        .init(method: "GET", path: "/proxycat/web-url"), timeout: 3
+                    )
+                    guard response.isSuccess,
+                          let url = try? JSONDecoder().decode(URL.self, from: response.body),
+                          url.scheme == "http", url.host == "127.0.0.1",
+                          url.port == AppConfiguration.webControllerPort
+                    else { throw ControllerIPCError.notConnected }
+                    openURL(url)
+                } catch {
+                    connectError = error.localizedDescription
+                }
+            }
+        } label: {
+            ProxyCatActionRow(title: "Open Web UI", systemImage: "safari", trailingImage: "arrow.up.right", isEnabled: enabled)
         }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
     }
 
     @ViewBuilder

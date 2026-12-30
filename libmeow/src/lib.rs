@@ -1,8 +1,11 @@
 //! Rust boundary shared by ProxyCat's host app and packet tunnel extension.
+mod control;
 mod ffi;
+mod identity;
 mod packet_flow;
 mod profile;
 mod session;
+mod surge;
 
 use std::sync::LazyLock;
 use tokio::runtime::{Builder, Runtime};

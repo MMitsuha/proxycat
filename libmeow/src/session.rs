@@ -115,7 +115,7 @@ pub fn prepare(root: &Path, available: u64) -> Result<Value> {
     meow_config::set_external_plugins_allowed(false);
     meow_config::set_provider_fetch_deadline(Some(Duration::from_secs(15)));
     LEVEL.store(c.settings.log_level, Ordering::Release);
-    let config = runtime().block_on(meow_config::build_config(c.raw, Some(&dir)))?;
+    let mut config = runtime().block_on(meow_config::build_config(c.raw, Some(&dir)))?;
     ensure!(
         config.dropped_providers.is_empty(),
         "Missing configuration provider"
@@ -123,7 +123,13 @@ pub fn prepare(root: &Path, available: u64) -> Result<Value> {
     profile::targets(&config.proxies, &config.rules, &config.sub_rules)?;
     // Modules are local immutable Surge sources, never executable profile YAML.
     let module_hash = meow_config::sha256_bytes(&c.modules);
-    ensure!(c.modules == b"[]", "Surge policy not installed");
+    config.https = crate::surge::apply(
+        root,
+        &c.modules,
+        &c.settings.active_id,
+        &config.proxies,
+        &mut config.rules,
+    )?;
     let keepalive = meow_config::resolve_outbound_tcp_keepalive(&config.raw)?;
     profile::unchanged(root, c.revision)?;
     let _rt = runtime().enter();
@@ -212,6 +218,10 @@ pub fn prepare(root: &Path, available: u64) -> Result<Value> {
 }
 
 impl Live {
+    pub fn verify_revision(&self) -> Result<()> {
+        profile::unchanged(&self.root, *self.revision.read())
+    }
+
     pub fn refresh_level(&self) -> Result<()> {
         let level = profile::settings(&self.root)?.log_level;
         self.settings.write().log_level = level;
@@ -268,7 +278,7 @@ impl Live {
             (raw, result)
         })
         .await?;
-        let cfg = rebuilt?;
+        let mut cfg = rebuilt?;
         ensure!(
             cfg.dropped_providers.is_empty(),
             "Missing configuration provider"
@@ -284,10 +294,23 @@ impl Live {
             Some(&cfg.dialer_registry),
         )
         .await?;
-        ensure!(c.modules == b"[]", "Surge policy not installed");
+        cfg.https = crate::surge::apply(
+            &self.root,
+            &c.modules,
+            &c.settings.active_id,
+            &cfg.proxies,
+            &mut cfg.rules,
+        )?;
         let hash = meow_config::sha256_bytes(&c.modules);
         let cold = hash != *self.module_hash.read()
             || self.settings.read().active_id != c.settings.active_id;
+        let change_web = self.settings.read().disable_external_controller
+            != c.settings.disable_external_controller;
+        let listener = if change_web {
+            crate::control::bind_web(!c.settings.disable_external_controller).await?
+        } else {
+            None
+        };
         profile::unchanged(&self.root, c.revision)?;
         ensure!(!self.stopped.load(Ordering::Acquire), "Tunnel stopped");
         // All fallible work precedes publication. Reuse the live provider and
@@ -351,6 +374,11 @@ impl Live {
         *self.module_hash.write() = hash;
         *settings = c.settings;
         *current = raw;
+        drop(settings);
+        drop(current);
+        if change_web {
+            crate::control::change_web(listener);
+        }
         Ok(())
     }
 
@@ -424,6 +452,35 @@ mod tests {
         let plan = prepare(root, 0).unwrap();
         assert_eq!(plan["scoped"], false);
         let live = current().unwrap();
+        crate::control::start(live.clone()).unwrap();
+        let get = |path: &str| {
+            crate::control::dispatch(
+                "ipc",
+                &serde_json::json!({"root":root,"path":path,"method":"GET"}),
+            )
+            .unwrap()
+        };
+        for path in [
+            "/proxies",
+            "/connections",
+            "/rules",
+            "/proxycat/status",
+            "/proxycat/applied-profile",
+            "/capture",
+        ] {
+            assert_eq!(get(path)["status"], 200, "{path}");
+        }
+        use tower::ServiceExt;
+        let resp = runtime()
+            .block_on(
+                live.router.clone().oneshot(
+                    axum::http::Request::get("/capture")
+                        .body(axum::body::Body::empty())
+                        .unwrap(),
+                ),
+            )
+            .unwrap();
+        assert_eq!(resp.status(), 401);
         let saved = live.tunnel.route_snapshot();
         std::fs::write(&source, "rules: ['MATCH,no-such-target']").unwrap();
         assert!(runtime().block_on(live.reload(0)).is_err());
@@ -431,6 +488,7 @@ mod tests {
         std::fs::write(&source, "rules: ['MATCH,REJECT']").unwrap();
         runtime().block_on(live.reload(0)).unwrap();
         assert!(!Arc::ptr_eq(&saved, &live.tunnel.route_snapshot()));
+        crate::control::stop();
         stop();
         stop();
         assert!(current().is_none());
