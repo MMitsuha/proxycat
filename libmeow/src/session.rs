@@ -707,10 +707,17 @@ mod tests {
         assert!(live.tunnel.route_snapshot().https.is_none());
         assert_eq!(decode(get("/capture")), Value::Null);
         std::fs::write(&modules, "[]").unwrap();
-        assert_eq!(
-            crate::control::dispatch("grants", &Value::Null).unwrap(),
-            false
-        );
+        // The production watcher deliberately yields to an active mutation.
+        // Other tests can hold the kernel's process-wide offline validation
+        // lock, so exercise repeat checks until the watcher gets a turn.
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while crate::control::dispatch("grants", &Value::Null).unwrap() == true {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "grant check did not run"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
         assert!(live.revoked.load(Ordering::Acquire));
         assert!(runtime().block_on(live.reload(0)).is_err());
         crate::control::stop();
