@@ -139,7 +139,12 @@ fn prepare_session(root: &Path, available: u64) -> Result<Value> {
         config.dropped_providers.is_empty(),
         "Missing configuration provider"
     );
-    profile::targets(&config.proxies, &config.rules, &config.sub_rules)?;
+    profile::targets(
+        &config.proxies,
+        &config.rules,
+        &config.sub_rules,
+        &profile::ProviderChecks::startup(&config, &dir),
+    )?;
     // Modules are local immutable Surge sources, never executable profile YAML.
     let module_hash = crate::surge::grant_digest(&c.modules, &c.settings.active_id)?;
     let base_count = config.rules.len();
@@ -344,7 +349,14 @@ impl Live {
             cfg.dropped_providers.is_empty(),
             "Missing configuration provider"
         );
-        profile::targets(&cfg.proxies, &cfg.rules, &cfg.sub_rules)?;
+        profile::targets(
+            &cfg.proxies,
+            &cfg.rules,
+            &cfg.sub_rules,
+            &tokio::task::block_in_place(|| {
+                profile::ProviderChecks::rebuilt(&raw, &cfg, &self.root.join("Working"))
+            }),
+        )?;
         let dns = meow_config::parse_dns_from_raw(
             &raw,
             Some(&self.root.join("Working")),

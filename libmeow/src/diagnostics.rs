@@ -80,12 +80,7 @@ struct Named {
     providers: Vec<String>,
 }
 fn document(yaml: &str) -> Result<Document> {
-    let doc = meow_common::yaml::run_on_parse_stack(yaml, |text| {
-        let opts = serde_saphyr::options! {with_snippet:false,strict_booleans:true,reject_unsupported_tags:true,
-        budget:serde_saphyr::budget!{max_depth:meow_common::yaml::MAX_DEPTH},};
-        serde_saphyr::from_str_with_options(text, opts)
-    })??;
-    Ok(doc)
+    crate::profile::read_yaml(yaml)
 }
 
 const BUILTINS: [&str; 7] = [
@@ -614,6 +609,7 @@ struct Simulation<'a> {
     doc: &'a Document,
     built: &'a meow_config::RebuildResult,
     meta: Metadata,
+    checks: &'a crate::profile::ProviderChecks,
     issues: Vec<Value>,
     trace: Option<Vec<Value>>,
 }
@@ -637,7 +633,7 @@ impl Simulation<'_> {
         let found = rule.match_and_resolve(&self.meta, &RuleMatchHelper, &probe);
         // Record the source of an unavailable predicate before a successful
         // inner trace can replace the location with that of its winning rule.
-        if let Some(reason) = crate::profile::unverified(rule) {
+        if let Some(reason) = self.checks.unverified(rule) {
             self.step(&loc, reason, true);
             found?;
         }
@@ -726,10 +722,12 @@ impl Simulation<'_> {
 fn simulation_config(
     raw: &mut meow_config::raw::RawConfig,
     home: &Path,
-) -> Result<meow_config::RebuildResult> {
+) -> Result<(meow_config::RebuildResult, crate::profile::ProviderChecks)> {
     crate::offline(|| {
         let build = |config: &meow_config::raw::RawConfig| {
-            meow_config::rebuild_from_raw_with_cache_dir(config, Some(home), None)
+            let built = meow_config::rebuild_from_raw_with_cache_dir(config, Some(home), None)?;
+            let checks = crate::profile::ProviderChecks::rebuilt(config, &built, home);
+            anyhow::Ok((built, checks))
         };
         let mut failure = match build(raw) {
             Ok(built) => return Ok(built),
@@ -803,7 +801,7 @@ fn simulate(yaml: &str, args: &Value, root: &Path) -> Result<Value> {
     let lines: Vec<_> = prefix.iter().map(|v| v.2.clone()).collect();
     let extra =
         meow_config::rule_parser::parse_rules(&lines, &meow_rules::ParserContext::empty(), true)?;
-    let built = simulation_config(&mut raw, &root.join("Working"))?;
+    let (built, checks) = simulation_config(&mut raw, &root.join("Working"))?;
     crate::profile::check_policies(&built.proxies, &built.rules, &built.sub_rules)?;
     let mut results = Vec::new();
     for (i, case) in cases.iter().enumerate() {
@@ -825,6 +823,7 @@ fn simulate(yaml: &str, args: &Value, root: &Path) -> Result<Value> {
         let mut sim = Simulation {
             doc: &doc,
             built: &built,
+            checks: &checks,
             meta,
             trace: q["trace"].as_bool().unwrap_or(false).then(Vec::new),
             issues: vec![],
@@ -1169,6 +1168,15 @@ mod tests {
                 result[0]["policy"], "REJECT",
                 "{ip} {country} {asn}: {result}"
             );
+            let classical = format!(
+                r#"geodata: {{mmdb-path: country.mmdb, asn-path: ASN.mmdb}}
+rule-providers:
+  locations: {{type: inline, behavior: classical, payload: ['AND,((GEOIP,{country}),(IP-ASN,{asn}))']}}
+rules: ['RULE-SET,locations,REJECT','MATCH,DIRECT']"#
+            );
+            let provider = simulate(&classical, &batch(ip), dir.path())?;
+            assert_eq!(provider[0]["issues"], json!([]));
+            assert_eq!(provider[0]["policy"], "REJECT");
             verified = true;
             break;
         }
@@ -1176,6 +1184,179 @@ mod tests {
             verified,
             "No shared sample address in GeoIP and ASN databases"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn classical_geo_predicates_require_their_own_loaded_category() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let work = temp.path().join("Working");
+        std::fs::create_dir_all(work.join("rule-providers"))?;
+        let db = work.join("categories.dat");
+        let cache = work.join("rule-providers/sites.yaml");
+        let valid = b"\x0a\x17\x0a\x04test\x12\x0f\x08\x03\x12\x0bexample.org";
+        for (vehicle, payload) in [
+            ("type: inline, payload: ['GEOSITE,test']", ""),
+            (
+                "type: file, path: rule-providers/sites.yaml",
+                "payload: ['GEOSITE,test']",
+            ),
+            (
+                "type: http, url: 'https://example.invalid/sites'",
+                "payload: ['GEOSITE,test']",
+            ),
+            (
+                "type: http, format: text, url: 'https://example.invalid/sites'",
+                "# rules\nAND,((NETWORK,tcp),(GEOSITE,test))\n",
+            ),
+        ] {
+            let yaml=format!("geodata: {{geosite-path: categories.dat}}\nrule-providers:\n  sites: {{behavior: classical, {vehicle}}}\nrules: ['RULE-SET,sites,REJECT','MATCH,DIRECT']");
+            if !payload.is_empty() {
+                std::fs::write(&cache, payload)?;
+            }
+            for contents in [None, Some(&b"bad data"[..]), Some(&valid[..])] {
+                if let Some(data) = contents {
+                    std::fs::write(&db, data)?;
+                } else if db.exists() {
+                    std::fs::remove_file(&db)?;
+                }
+                let hit = simulate(&yaml, &batch("example.org"), temp.path())?;
+                let miss = simulate(&yaml, &batch("other.example"), temp.path())?;
+                if contents == Some(&valid[..]) {
+                    assert_eq!(hit[0]["policy"], "REJECT", "{vehicle}: {hit}");
+                    assert_eq!(hit[0]["issues"], json!([]));
+                    assert_eq!(miss[0]["policy"], "DIRECT");
+                    assert_eq!(miss[0]["issues"], json!([]));
+                } else {
+                    for result in [hit, miss] {
+                        assert_eq!(result[0]["policy"], "DIRECT");
+                        assert_eq!(
+                            result[0]["issues"][0]["reason"], "geo",
+                            "{vehicle}: {result}"
+                        );
+                        assert_eq!(result[0]["issues"][0]["rule"]["position"], 1);
+                    }
+                }
+                let raw = crate::profile::parse(&yaml, &Default::default(), false)?.0;
+                let cfg = crate::offline(|| {
+                    crate::runtime().block_on(meow_config::build_config(raw.clone(), Some(&work)))
+                })?;
+                let rebuilt = crate::offline(|| {
+                    meow_config::rebuild_from_raw_with_cache_dir(&raw, Some(&work), None)
+                })?;
+                assert_eq!(cfg.rule_providers["sites"].rule_count(), 1);
+                let ready = contents == Some(&valid[..]);
+                assert_eq!(
+                    crate::profile::targets(
+                        &cfg.proxies,
+                        &cfg.rules,
+                        &cfg.sub_rules,
+                        &crate::profile::ProviderChecks::startup(&cfg, &work)
+                    )
+                    .is_ok(),
+                    ready,
+                    "startup {vehicle}"
+                );
+                assert_eq!(
+                    crate::profile::targets(
+                        &rebuilt.proxies,
+                        &rebuilt.rules,
+                        &rebuilt.sub_rules,
+                        &crate::profile::ProviderChecks::rebuilt(&raw, &rebuilt, &work)
+                    )
+                    .is_ok(),
+                    ready,
+                    "reload {vehicle}"
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn classical_issues_follow_only_reached_providers_and_do_not_scan_regex_text() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let source = r#"geodata: {geosite-path: absent.dat}
+rule-providers:
+  literal: {type: inline, behavior: classical, payload: ['DOMAIN-REGEX,^(GEOSITE,test|example[.]org)$']}
+  geo: {type: inline, behavior: classical, payload: ['GEOSITE,test']}
+rules:
+  - RULE-SET,literal,DIRECT
+  - SUB-RULE,(NETWORK,tcp),nested,DIRECT
+sub-rules:
+  nested: ['AND,((NETWORK,tcp),(RULE-SET,geo)),REJECT']
+"#;
+        let early = simulate(source, &batch("example.org"), temp.path())?;
+        assert_eq!(early[0]["match"]["position"], 1);
+        assert_eq!(early[0]["issues"], json!([]));
+        let late = simulate(source, &batch("other.example"), temp.path())?;
+        assert_eq!(late[0]["issues"][0]["reason"], "geo");
+        assert_eq!(late[0]["issues"][0]["rule"]["scope"], "nested");
+        Ok(())
+    }
+
+    #[test]
+    fn classical_geo_checks_do_not_mix_valid_and_unavailable_providers() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let work = temp.path().join("Working");
+        std::fs::create_dir_all(&work)?;
+        std::fs::write(
+            work.join("categories.dat"),
+            b"\x0a\x17\x0a\x04test\x12\x0f\x08\x03\x12\x0bexample.org",
+        )?;
+        let source = r#"geodata: {geosite-path: categories.dat, mmdb-path: absent-country, asn-path: absent-asn}
+rule-providers:
+  good: {type: inline, behavior: classical, payload: ['GEOSITE,test']}
+  missing: {type: inline, behavior: classical, payload: ['GEOSITE,unavailable']}
+  country: {type: inline, behavior: classical, payload: ['GEOIP,US,no-resolve']}
+  asn: {type: inline, behavior: classical, payload: ['SRC-IP-ASN,15169']}
+rules:
+  - RULE-SET,good,REJECT
+  - RULE-SET,missing,DIRECT
+  - RULE-SET,country,REJECT
+  - RULE-SET,asn,DIRECT
+  - MATCH,DIRECT
+"#;
+        let early = simulate(source, &batch("example.org"), temp.path())?;
+        assert_eq!(early[0]["policy"], "REJECT");
+        assert_eq!(early[0]["issues"], json!([]));
+        let hit = simulate(source, &batch("192.0.2.4"), temp.path())?;
+        let issues = hit[0]["issues"].as_array().unwrap();
+        assert_eq!(issues.len(), 3, "{hit}");
+        for (i, issue) in issues.iter().enumerate() {
+            assert_eq!(issue["rule"]["position"], i + 2);
+            assert_eq!(issue["reason"], "geo");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn classical_mrs_requires_a_loaded_geo_index_even_when_the_file_exists() -> Result<()> {
+        use meow_rules::mrs_parser::{write_ruleset_mrs, TYPE_CLASSICAL};
+        let temp = tempfile::tempdir()?;
+        let work = temp.path().join("Working");
+        std::fs::create_dir_all(&work)?;
+        std::fs::write(
+            work.join("sites.mrs"),
+            write_ruleset_mrs(TYPE_CLASSICAL, &["GEOSITE,test"])?,
+        )?;
+        std::fs::write(
+            work.join("categories.dat"),
+            b"\x0a\x17\x0a\x04test\x12\x0f\x08\x03\x12\x0bexample.org",
+        )?;
+        let yaml = r#"geodata: {geosite-path: categories.dat}
+rule-providers:
+  sites: {type: file, behavior: classical, format: mrs, path: sites.mrs}
+rules: ['RULE-SET,sites,REJECT','MATCH,DIRECT']"#;
+        let absent = simulate(yaml, &batch("example.org"), temp.path())?;
+        assert_eq!(absent[0]["issues"][0]["reason"], "geo", "{absent}");
+        let loaded = simulate(
+            &yaml.replace("'MATCH,DIRECT'", "'GEOSITE,test,DIRECT','MATCH,DIRECT'"),
+            &batch("example.org"),
+            temp.path(),
+        )?;
+        assert_eq!(loaded[0]["policy"], "REJECT");
+        assert_eq!(loaded[0]["issues"], json!([]));
         Ok(())
     }
 }
