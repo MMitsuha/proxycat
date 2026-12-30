@@ -45,6 +45,21 @@ public final class ProxyCatLogPersistence: @unchecked Sendable {
     public func append(level: LogLevel, category: String, message: String) {
         let file = lock.withLock { current }
         guard let file, level.rawValue >= minimumLevel().rawValue else { return }
+        append(to: file, level: level, category: category, message: message, at: .now)
+    }
+
+    /// Read the live recording threshold once per batch, avoiding a core
+    /// round trip for each line in a burst.
+    func append(_ messages: [CoreStatus.Message], since cursor: UInt64) {
+        guard !messages.isEmpty, let file = lock.withLock({ current }) else { return }
+        let minimum = minimumLevel()
+        for message in messages where message.id > cursor && message.level >= minimum.rawValue {
+            let entry = message.entry
+            append(to: file, level: entry.level, category: "meow-rs", message: entry.message, at: entry.timestamp)
+        }
+    }
+
+    private func append(to file: PersistentLogFile, level: LogLevel, category: String, message: String, at date: Date) {
         let label: String
         switch level {
         case .debug: label = "DEBUG"
@@ -53,7 +68,7 @@ public final class ProxyCatLogPersistence: @unchecked Sendable {
         case .error: label = "ERROR"
         case .silent: return
         }
-        file.append(level: label, category: category, message: message)
+        file.append(level: label, category: category, message: message, at: date)
     }
 
     public func stop() {

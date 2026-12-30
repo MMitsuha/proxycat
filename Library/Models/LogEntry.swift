@@ -1,6 +1,6 @@
 import Foundation
 
-/// Shared wire values for mihomo events and the app's minimum recording
+/// Shared wire values for core events and the app's minimum recording
 /// level. A silent threshold suppresses every event.
 public enum LogLevel: Int, Codable, CaseIterable, Identifiable, Sendable {
     case debug = 0
@@ -53,11 +53,8 @@ public struct LogEntry: Identifiable, Equatable, Sendable {
         self.timestamp = timestamp
     }
 
-    /// Convenience initializer for the gomobile bridge: `timestampNs` is
-    /// the Unix-nanoseconds value stamped on the extension side when the
-    /// observable drained the event. Pass 0 (or anything ≤0) to fall
-    /// back to wall-clock — covers older Go cores or unit tests that
-    /// synthesize entries.
+    /// Preserve the event time reported by the extension in Unix nanoseconds.
+    /// A missing or invalid timestamp falls back to the local clock.
     public init(rawLevel: Int, message: String, timestampNs: Int64) {
         self.id = UUID()
         self.level = LogLevel(rawValue: rawLevel) ?? .info

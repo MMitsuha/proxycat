@@ -1,14 +1,10 @@
 import Foundation
 
-// MARK: - Models (mirror mihomo's `/connections` snapshot; see
-// tunnel/statistic/manager.go and constant/metadata.go)
-
 public struct ConnectionMetadata: Codable, Hashable, Sendable {
     public let network: String
     public let type: String
     public let sourceIP: String
     public let destinationIP: String
-    /// `,string` json tag → arrives as string in the wire format.
     public let sourcePort: String
     public let destinationPort: String
     public let host: String
@@ -16,6 +12,25 @@ public struct ConnectionMetadata: Codable, Hashable, Sendable {
     public let processPath: String
     public let dnsMode: String?
     public let sniffHost: String?
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        func port(_ key: CodingKeys) throws -> String {
+            if let number = try? values.decode(UInt16.self, forKey: key) { return String(number) }
+            return try values.decode(String.self, forKey: key)
+        }
+        network = try values.decode(String.self, forKey: .network)
+        type = try values.decode(String.self, forKey: .type)
+        sourceIP = try values.decodeIfPresent(String.self, forKey: .sourceIP) ?? ""
+        destinationIP = try values.decodeIfPresent(String.self, forKey: .destinationIP) ?? ""
+        sourcePort = try port(.sourcePort)
+        destinationPort = try port(.destinationPort)
+        host = try values.decode(String.self, forKey: .host)
+        process = try values.decode(String.self, forKey: .process)
+        processPath = try values.decode(String.self, forKey: .processPath)
+        dnsMode = try values.decodeIfPresent(String.self, forKey: .dnsMode)
+        sniffHost = try values.decodeIfPresent(String.self, forKey: .sniffHost)
+    }
 
     public var displayHost: String {
         host.nonEmpty ?? sniffHost?.nonEmpty ?? destinationIP
@@ -50,9 +65,7 @@ public struct Connection: Codable, Hashable, Sendable, Identifiable {
     public var uploadSpeed: Int64 = 0
     public var downloadSpeed: Int64 = 0
 
-    /// Outermost hop in the proxy chain. mihomo's chain is reversed
-    /// relative to display order (DIRECT/Proxy first), and this is the
-    /// one users care about. Empty when no chain has been established yet.
+    /// The core reports the selected leaf first, then its parent groups.
     public var primaryChain: String { chains.first ?? "" }
     public var totalBytes: Int64 { TrafficSnapshot.addBytes(upload, download) }
     public var totalSpeed: Int64 { TrafficSnapshot.addBytes(uploadSpeed, downloadSpeed) }

@@ -9,7 +9,7 @@ public protocol ControllerTransport: AnyObject {
 }
 
 /// A single native-controller request. `path` is the absolute request target
-/// sent to mihomo's REST router, including any already-percent-encoded path
+/// sent to the private REST router, including any already-percent-encoded path
 /// segments and optional query string.
 public struct ControllerHTTPRequest: Sendable {
     public var method: String
@@ -30,10 +30,10 @@ public struct ControllerHTTPRequest: Sendable {
     }
 }
 
-/// HTTP status and body returned by mihomo's controller. Headers are
+/// HTTP status and body returned by the controller. Headers are
 /// intentionally not part of the Swift contract because the native UI only
 /// consumes JSON bodies and 2xx/non-2xx status.
-public struct ControllerHTTPResponse: Sendable {
+public struct ControllerHTTPResponse: Decodable, Sendable {
     public let status: Int
     public let body: Data
 

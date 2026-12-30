@@ -109,6 +109,7 @@ final class PersistentLogFile: @unchecked Sendable {
     private static func makeFormatter(_ pattern: String) -> DateFormatter {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .autoupdatingCurrent
         formatter.dateFormat = pattern
         return formatter
     }

@@ -393,6 +393,24 @@ import Testing
         """.data(using: .utf8)!
     }
 
+    @Test func nativeConnectionAllowsNumericPortsAndMissingAddresses() async throws {
+        let json = """
+        {"downloadTotal":0,"uploadTotal":0,"memory":123,"connections":[{
+          "id":"abc","metadata":{"network":"tcp","type":"Tun","sourceIP":null,"destinationIP":null,
+            "sourcePort":54321,"destinationPort":443,"host":"example.org","process":"","processPath":"",
+            "dnsMode":"fake-ip","sniffHost":""},
+          "upload":0,"download":0,"start":"2026-12-01T14:00:00Z","chains":["DIRECT","组/一"],
+          "rule":"DOMAIN-SUFFIX","rulePayload":"example.org"}]}
+        """
+        let transport = RecordingTransport(response: .init(status: 200, body: Data(json.utf8)))
+        let snapshot = try await MihomoController(transport: transport).connections()
+        let connection = try #require(snapshot.connections?.first)
+        #expect(connection.primaryChain == "DIRECT")
+        #expect(connection.metadata.sourcePort == "54321")
+        #expect(connection.metadata.targetAddress == "example.org:443")
+        #expect(connection.metadata.destinationAddress.isEmpty)
+    }
+
     @Test func connectionsDecodesSnapshotAndDate() async throws {
         let transport = RecordingTransport(
             response: ControllerHTTPResponse(status: 200, body: Self.snapshotJSON())

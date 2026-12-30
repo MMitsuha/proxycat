@@ -39,6 +39,23 @@ import Testing
         }
     }
 
+    @Test func coreBatchRespectsCursorThresholdAndEventTime() throws {
+        let persistence = ProxyCatLogPersistence(minimumLevel: { .warning })
+        let path = try persistence.start(directory: tempDir)
+        let messages: [CoreStatus.Message] = [
+            .init(id: 1, level: 3, time: 1_000_000_000, message: "already saved"),
+            .init(id: 2, level: 1, time: 1_000_000_000, message: "filtered"),
+            .init(id: 3, level: 2, time: 1_000_000_000, message: "warning"),
+        ]
+        persistence.append(messages, since: 1)
+        persistence.append(messages, since: 3)
+        persistence.stop()
+        let contents = try String(contentsOfFile: path, encoding: .utf8)
+        let lines = contents.split(separator: "\n").filter { $0.contains("[meow-rs]") }
+        #expect(lines.count == 1)
+        #expect(lines.first?.hasSuffix(":01.000 [WARN] [meow-rs] warning") == true)
+    }
+
     @Test func writesProxyCatPrefixedUTF8SessionLog() throws {
         let date = Date(timeIntervalSince1970: 1_778_484_600)
         let file = try PersistentLogFile(

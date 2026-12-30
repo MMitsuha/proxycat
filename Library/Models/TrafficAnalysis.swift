@@ -4,7 +4,7 @@ public enum TrafficDimension: String, CaseIterable, Sendable {
     case node, group, rule, profile, route, network, domain
 }
 
-public struct TrafficAmount: Decodable, Sendable, Equatable {
+public struct TrafficAmount: Codable, Sendable, Equatable {
     public var up: Int64 = 0
     public var down: Int64 = 0
     public var total: Int64 { TrafficSnapshot.addBytes(up, down) }
@@ -23,15 +23,15 @@ public struct TrafficBreakdownEntry: Identifiable, Sendable {
 /// Immutable snapshot of the extension's 30 local days. The existing host
 /// daily log remains independent, including its baseline across launches.
 public struct TrafficAnalysis: Sendable, Equatable {
-    struct Day: Decodable, Sendable, Equatable {
+    struct Day: Codable, Sendable, Equatable {
         var day: String
         let generation: String
-        let consent: String
-        let hours: [TrafficAmount]
+        var consent: String
+        var hours: [TrafficAmount]
         var breakdown: [String: [String: TrafficAmount]]
     }
 
-    private struct Policy: Decodable {
+    struct Policy: Codable {
         var generation = ""
         var consent = ""
     }
@@ -64,7 +64,7 @@ public struct TrafficAnalysis: Sendable, Equatable {
             if policy.consent.isEmpty || day.consent != policy.consent {
                 day.breakdown.removeValue(forKey: TrafficDimension.domain.rawValue)
             }
-            // Go uses Gregorian file keys. The legacy log uses the user's
+            // The archive uses Gregorian file keys. Daily usage uses the user's
             // calendar, so map both to the same day before filtering.
             day.day = DailyUsage.dayKey(for: date, calendar: calendar)
             days.append(day)

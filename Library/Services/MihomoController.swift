@@ -1,6 +1,6 @@
 import Foundation
 
-// MARK: - Models (mirror mihomo's REST shapes; see hub/route/proxies.go)
+// MARK: - Native REST models
 
 public struct ProxyDelayPoint: Codable, Hashable, Sendable {
     public let time: String
@@ -44,7 +44,7 @@ public struct Proxy: Codable, Hashable, Sendable {
     }
 }
 
-public struct ProxiesResponse: Codable {
+public struct ProxiesResponse: Codable, Sendable {
     public let proxies: [String: Proxy]
 }
 
@@ -60,11 +60,11 @@ public struct ProxyProvider: Decodable, Sendable {
     public var nodes: [Proxy] { proxies ?? [] }
 }
 
-private struct ProxyProvidersResponse: Decodable {
+private struct ProxyProvidersResponse: Decodable, Sendable {
     let providers: [String: ProxyProvider]
 }
 
-public struct DelayResponse: Codable {
+public struct DelayResponse: Codable, Sendable {
     public let delay: Int
 }
 
@@ -95,22 +95,9 @@ public enum MihomoControllerError: LocalizedError {
 
 // MARK: - Client
 
-/// Talks to mihomo's external-controller through the command IPC channel.
-/// The Network Extension still binds mihomo's REST controller to a private
-/// App-Group Unix socket, but the host app no longer dials or parses that
-/// socket directly. Instead, `CommandClient` forwards these requests over
-/// gRPC and the Go side uses the standard `net/http` client against the
-/// controller socket. Loopback HTTP (port 9090) still exists for the in-app
-/// metacubexd web view, but the host's native UI never touches it.
-///
-/// `@unchecked Sendable` because JSONDecoder isn't formally Sendable but
-/// our instance is configured once at init and used read-only thereafter.
+/// Native UI requests use the private App Group socket independently of
+/// the optional Web listener. Decoders are configured once before use.
 public struct MihomoController: @unchecked Sendable {
-    /// Match `C.DefaultTestURL` in mihomo (constant/adapters.go). Selector
-    /// groups whose test URL equals the default omit `testUrl` from their
-    /// JSON (adapter/outboundgroup/selector.go), so a nil `Proxy.testUrl`
-    /// means "use mihomo's default" — falling back to `http` here would
-    /// quietly probe a different scheme than the configured/default.
     public static let defaultTestURL = "https://www.gstatic.com/generate_204"
     public static let defaultTimeoutMs = 5000
     public static let connectionsPollIntervalMs = 1_000
@@ -153,11 +140,11 @@ public struct MihomoController: @unchecked Sendable {
         do {
             data = try await perform(method: "POST", path: "/proxycat/group-members", body: body, timeout: 5)
         } catch .requestFailed(status: 404, body: _) {
-            // The tunnel may still be running the version from before an app update.
+            // Without source evidence, leave ambiguous members unattributed.
             return [:]
         }
         guard !data.isEmpty else { return [:] }
-        return try decode([String: [String: [String]]].self, from: data)
+        return try await decode([String: [String: [String]]].self, from: data)
     }
 
     /// `PUT /proxies/{group}` body `{"name": <node>}`. 204 on success.
@@ -212,7 +199,7 @@ public struct MihomoController: @unchecked Sendable {
     /// `url`/`timeoutMs` fall back to `defaultTestURL`/`defaultTimeoutMs`
     /// when nil so callers can pass through the group's own settings
     /// straight from the `/proxies` response (testUrl/timeout are optional
-    /// in mihomo's marshaller — Selector omits them when at the default).
+    /// in the group response).
     @MainActor
     public func groupDelay(
         name: String,
@@ -293,19 +280,15 @@ public struct MihomoController: @unchecked Sendable {
         return set
     }()
 
-    /// Percent-encode a single URL path segment. mihomo's `parseProxyName`
-    /// middleware (hub/route/common.go) round-trips the encoding via
-    /// `url.PathUnescape`, and chi's `{name}` token doesn't span `/`, so
-    /// any `/` inside the name must be `%2F` to land in the right route.
+    /// Keep slashes in node and provider names inside one router segment.
     public static func percentEncodeSegment(_ s: String) -> String {
         s.addingPercentEncoding(withAllowedCharacters: pathSegmentAllowed) ?? s
     }
 
     // MARK: - Private
 
-    /// mihomo emits RFC3339Nano (Go's default `time.Time` JSON encoding).
-    /// The fractional-seconds formatter handles today's payloads; the
-    /// plain formatter is the rare whole-second fallback.
+    /// Connection start times and provider update times use RFC 3339
+    /// with optional fractional seconds.
     private struct DateParsers: @unchecked Sendable {
         let withFraction = makeFormatter([.withInternetDateTime, .withFractionalSeconds])
         let plain = makeFormatter([.withInternetDateTime])
@@ -337,13 +320,13 @@ public struct MihomoController: @unchecked Sendable {
         return decoder
     }
 
-    private func decode<T: Decodable>(
+    private func decode<T: Decodable & Sendable>(
         _ type: T.Type,
         from data: Data,
         using decoder: JSONDecoder? = nil
-    ) throws(MihomoControllerError) -> T {
+    ) async throws(MihomoControllerError) -> T {
         do {
-            return try (decoder ?? self.decoder).decode(type, from: data)
+            return try await Task.detached { try (decoder ?? self.decoder).decode(type, from: data) }.value
         } catch {
             throw .decoding(error)
         }
@@ -358,14 +341,14 @@ public struct MihomoController: @unchecked Sendable {
     }
 
     @MainActor
-    private func get<T: Decodable>(
+    private func get<T: Decodable & Sendable>(
         _ type: T.Type,
         path: String,
         timeout: TimeInterval = 5,
         using decoder: JSONDecoder? = nil
     ) async throws(MihomoControllerError) -> T {
         let data = try await perform(method: "GET", path: path, timeout: timeout)
-        return try decode(type, from: data, using: decoder)
+        return try await decode(type, from: data, using: decoder)
     }
 
     @MainActor

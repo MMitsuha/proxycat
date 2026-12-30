@@ -26,10 +26,8 @@ public struct TrafficSnapshot: Equatable, Sendable {
     }
 }
 
-/// Memory state of the Network Extension process. Values are produced by
-/// the extension itself and shipped to the host inside every gRPC
-/// `StatusMessage` frame — the host process can NOT read the extension's
-/// memory directly, the kernels are separate.
+/// The extension reports its own memory footprint and available headroom
+/// with each status sample. The host process has a separate memory budget.
 public struct MemoryStats: Equatable, Sendable {
     /// Bytes the kernel currently bills against the process. This is the
     /// number jetsam compares to the per-process memory limit.
