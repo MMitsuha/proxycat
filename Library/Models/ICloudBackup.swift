@@ -8,6 +8,11 @@ public struct ICloudBackupProfile: Codable, Equatable, Sendable {
         self.profile = profile
         self.yaml = yaml
     }
+
+    init(validating profile: Profile, yaml: String) throws {
+        let validated = try ProfileStore.validateYAMLSynchronously(yaml)
+        self.init(profile: profile, yaml: validated.content)
+    }
 }
 
 public struct ICloudBackupContent: Codable, Equatable, Sendable {
@@ -66,7 +71,7 @@ public struct ICloudBackupSnapshot: Codable, Equatable, Sendable {
             guard let yaml = contentsByID[profile.id] else {
                 throw ProfileRestoreError.missingContent(profile.name)
             }
-            return ICloudBackupProfile(profile: profile, yaml: yaml)
+            return try ICloudBackupProfile(validating: profile, yaml: yaml)
         }
         return ICloudBackupSnapshot(
             createdAt: createdAt,

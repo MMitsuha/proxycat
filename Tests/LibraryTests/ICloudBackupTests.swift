@@ -3,6 +3,130 @@ import Testing
 @testable import Library
 
 @Suite struct ICloudBackupTests {
+    @Test(arguments: [
+        "mode: rule\n'Ca-Passphrase': null", "{mode: rule, module: null}", "surge-mitm: {}",
+        "modules: []", "proxies: [", "rules: ['MATCH,MissingPolicy']",
+    ])
+    func snapshotCreationRequiresCoreValidation(yaml: String) throws {
+        let profile = Profile(name: "Profile", fileName: "profile.yaml")
+        #expect(throws: ProfileValidationError.self) {
+            try ICloudBackupSnapshot.make(
+                profiles: [profile], contentsByID: [profile.id: yaml], runtimeSettings: .defaults,
+                hostSettings: .defaults, sourceDeviceID: UUID(), appVersion: nil
+            )
+        }
+    }
+
+    @MainActor @Test(arguments: ["'MiTm': null", "rules: ['MATCH,MissingPolicy']", "proxies: ["])
+    func invalidLocalProfileCannotReplaceBackup(yaml: String) async throws {
+        let fixture = try SyncFixture()
+        defer { fixture.cleanUp() }
+        let profile = try await fixture.profiles.importYAML("mode: rule", name: "Local")
+        let store = fixture.makeStore()
+        await store.syncNow()
+        let lastSync = try #require(store.lastSyncedAt)
+        let cloud = try Data(contentsOf: fixture.cloudURL)
+        let state = try Data(contentsOf: URL(fileURLWithPath: fixture.statePath))
+        let file = fixture.profileDirectory.appendingPathComponent(profile.fileName)
+        try Data(yaml.utf8).write(to: file)
+
+        await store.syncNow()
+        if case .error = store.phase {} else { Issue.record("Sync accepted invalid local YAML") }
+        #expect(await store.backUpNow() == nil)
+        if case .error = store.phase {} else { Issue.record("Manual backup accepted invalid local YAML") }
+        #expect(store.lastSyncedAt == lastSync)
+        #expect(try Data(contentsOf: fixture.cloudURL) == cloud)
+        #expect(try Data(contentsOf: URL(fileURLWithPath: fixture.statePath)) == state)
+        #expect(try Data(contentsOf: file) == Data(yaml.utf8))
+    }
+
+    @MainActor @Test(arguments: [1, 2])
+    func rejectedCloudSnapshotCannotPublishOrReplaceData(version: Int) async throws {
+        let fixture = try SyncFixture()
+        defer { fixture.cleanUp() }
+        let local = try await fixture.profiles.importYAML("mode: direct", name: "Local")
+        let store = fixture.makeStore()
+        await store.syncNow()
+        let lastSync = try #require(store.lastSyncedAt)
+        let previous = try #require(store.lastBackup)
+        let state = try Data(contentsOf: URL(fileURLWithPath: fixture.statePath))
+        let index = fixture.profileDirectory.appendingPathComponent(AppConfiguration.profileIndexFileName)
+        let oldIndex = try Data(contentsOf: index)
+        let runtime = fixture.runtime.snapshot
+        let host = fixture.host.snapshot
+        var incoming = try fixture.writeCloudBackup(names: ["First", "Second"])
+        incoming.schemaVersion = version
+        if version == 2 { incoming.content.profiles[1].yaml = "{mode: rule, 'ScRiPt': null}" }
+        let cloud = try ICloudBackupSnapshot.fileEncoder.encode(incoming)
+        try cloud.write(to: fixture.cloudURL)
+
+        if version == 1 {
+            await #expect(throws: ICloudBackupError.unsupportedVersion(1)) {
+                try await ICloudBackupStore.readSnapshotIfExists(at: fixture.cloudURL)
+            }
+        } else {
+            await #expect(throws: ProfileValidationError.self) {
+                try await ICloudBackupStore.readSnapshotIfExists(at: fixture.cloudURL)
+            }
+        }
+        await store.refreshStatus()
+        if case .error = store.phase {} else { Issue.record("Status accepted rejected backup") }
+        await store.syncNow()
+        if case .error = store.phase {} else { Issue.record("Sync accepted rejected backup") }
+        #expect(await store.backUpNow() == nil)
+        if case .error = store.phase {} else { Issue.record("Backup offered to overwrite rejected data") }
+        await store.restoreNow()
+        if case .error = store.phase {} else { Issue.record("Restore accepted rejected backup") }
+        #expect(store.lastBackup == previous)
+        #expect(store.lastSyncedAt == lastSync)
+        #expect(fixture.runtime.snapshot == runtime)
+        #expect(fixture.host.snapshot == host)
+        #expect(fixture.profiles.profiles == [local])
+        #expect(try await fixture.profiles.readCurrentYAML(of: local) == "mode: direct")
+        #expect(try Data(contentsOf: index) == oldIndex)
+        #expect(try Data(contentsOf: URL(fileURLWithPath: fixture.statePath)) == state)
+        #expect(try Data(contentsOf: fixture.cloudURL) == cloud)
+    }
+
+    @MainActor @Test(arguments: [false, true])
+    func backupDoesNotFollowProfileLinksOutsideTheCatalog(linkDirectory: Bool) async throws {
+        let fixture = try SyncFixture()
+        defer { fixture.cleanUp() }
+        let profile = try await fixture.profiles.importYAML("mode: rule", name: "Local")
+        let link = linkDirectory ? fixture.profileDirectory : fixture.profileDirectory.appendingPathComponent(profile.fileName)
+        let external = fixture.root.appendingPathComponent("other")
+        try FileManager.default.moveItem(at: link, to: external)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: external)
+        let store = fixture.makeStore()
+        await store.backUpNow()
+        #expect(store.phase == .error(ICloudBackupError.unreadableProfileCatalog.localizedDescription))
+        #expect(store.lastSyncedAt == nil)
+        #expect(!FileManager.default.fileExists(atPath: fixture.cloudURL.path))
+        let original = linkDirectory ? external.appendingPathComponent(profile.fileName) : external
+        #expect(try String(contentsOf: original, encoding: .utf8) == "mode: rule")
+    }
+
+    @MainActor @Test(arguments: [false, true])
+    func rejectedSnapshotFromReaderOrConcurrentWriterNeverBecomesAConflict(concurrent: Bool) async throws {
+        let fixture = try SyncFixture()
+        defer { fixture.cleanUp() }
+        let local = try await fixture.profiles.importYAML("mode: rule", name: "Local")
+        let state = try Data(contentsOf: URL(fileURLWithPath: fixture.statePath))
+        var rejected = try fixture.writeCloudBackup(names: ["Rejected"])
+        rejected.content.profiles[0].yaml = "ca-p12: null"
+        let bytes = try ICloudBackupSnapshot.fileEncoder.encode(rejected)
+        try bytes.write(to: fixture.cloudURL)
+        // Returning nil simulates an absent file that appeared immediately after the read.
+        let store = fixture.makeStore(readSnapshot: { _ in concurrent ? nil : rejected })
+        #expect(await store.backUpNow() == nil)
+        if case .error = store.phase {} else { Issue.record("Rejected snapshot offered for replacement") }
+        #expect(store.lastBackup == nil)
+        #expect(store.lastSyncedAt == nil)
+        #expect(fixture.profiles.profiles == [local])
+        #expect(try Data(contentsOf: fixture.cloudURL) == bytes)
+        #expect(try Data(contentsOf: URL(fileURLWithPath: fixture.statePath)) == state)
+    }
+
     @MainActor @Test(arguments: [false, true])
     func firstSyncPreservesDifferentCloudBackup(restoreFromCloud: Bool) async throws {
         let fixture = try SyncFixture()
@@ -507,7 +631,7 @@ import Testing
 
     func makeStore(
         profiles: ProfileStore? = nil,
-        readSnapshot: @escaping @MainActor (URL) async throws -> ICloudBackupSnapshot? = ICloudBackupStore.readSnapshotIfExists(at:),
+        readSnapshot: (@MainActor (URL) async throws -> ICloudBackupSnapshot?)? = nil,
         validateRestoreYAML: @escaping @Sendable (String) async throws -> Void = { _ = try await ProfileStore.validateYAML($0) }
     ) -> ICloudBackupStore {
         ICloudBackupStore(

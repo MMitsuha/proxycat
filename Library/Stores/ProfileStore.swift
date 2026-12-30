@@ -469,8 +469,15 @@ public final class ProfileStore {
     }
 
     public nonisolated static func validateYAML(_ content: String) async throws -> ValidatedProfileYAML {
+        try await Task.detached(priority: .userInitiated) {
+            try validateYAMLSynchronously(content)
+        }.value
+    }
+
+    /// Backup readers already run off the main actor and validate an entire catalog in one task.
+    nonisolated static func validateYAMLSynchronously(_ content: String) throws -> ValidatedProfileYAML {
         do {
-            try await CoreBridge.validateAsync(yaml: Data(content.utf8))
+            try CoreBridge.validate(yaml: Data(content.utf8))
         } catch {
             // Normalize the engine error so HTTP layers can map parser
             // rejections to 400 while leaving I/O failures as 500.

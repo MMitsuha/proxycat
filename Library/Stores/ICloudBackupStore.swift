@@ -79,7 +79,7 @@ public final class ICloudBackupStore {
         runtime: RuntimeSettings = .shared,
         host: HostSettingsStore = .shared,
         backupURL: @escaping @MainActor () async throws -> URL = { try await ICloudBackupStore.backupFileURL() },
-        readSnapshot: @escaping @MainActor (URL) async throws -> ICloudBackupSnapshot? = ICloudBackupStore.readSnapshotIfExists(at:),
+        readSnapshot: (@MainActor (URL) async throws -> ICloudBackupSnapshot?)? = nil,
         validateRestoreYAML: @escaping @Sendable (String) async throws -> Void = { _ = try await ProfileStore.validateYAML($0) }
     ) {
         self.statePath = statePath
@@ -88,7 +88,15 @@ public final class ICloudBackupStore {
         self.runtime = runtime
         self.host = host
         self.backupURL = backupURL
-        self.readSnapshot = readSnapshot
+        self.readSnapshot = { url in
+            if let readSnapshot {
+                let snapshot = try await readSnapshot(url)
+                return try await Task.detached(priority: .userInitiated) {
+                    try Self.validatedSnapshot(snapshot)
+                }.value
+            }
+            return try await Self.readSnapshotIfExists(at: url)
+        }
         self.validateRestoreYAML = validateRestoreYAML
         let state = JSONFileStore.load(
             ICloudSyncState.self,
@@ -460,10 +468,17 @@ public final class ICloudBackupStore {
 
     private nonisolated static func profileEntries(from profiles: [Profile], in directory: URL) async throws -> [ICloudBackupProfile] {
         try await Task.detached(priority: .userInitiated) {
-            try profiles.map { profile in
+            // Never follow a linked catalog or profile into private storage.
+            guard try directory.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else {
+                throw ICloudBackupError.unreadableProfileCatalog
+            }
+            return try profiles.map { profile in
                 let url = directory.appendingPathComponent(profile.fileName)
+                guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+                    throw ICloudBackupError.unreadableProfileCatalog
+                }
                 let yaml = try String(contentsOf: url, encoding: .utf8)
-                return ICloudBackupProfile(profile: profile, yaml: yaml)
+                return try ICloudBackupProfile(validating: profile, yaml: yaml)
             }
         }.value
     }
@@ -489,12 +504,24 @@ public final class ICloudBackupStore {
         try await Task.detached(priority: .userInitiated) {
             // A cloud-only item may have no local file until a coordinated read
             // downloads it. Only confirmed absence may trigger a first upload.
+            let snapshot: ICloudBackupSnapshot?
             do {
-                return try NSFileCoordinator.coordinateRead(at: url) { try readSnapshot(at: $0) }
+                snapshot = try NSFileCoordinator.coordinateRead(at: url) { try readSnapshot(at: $0) }
             } catch where error.isFileNotFound {
                 return nil
             }
+            // Validate outside file coordination. A rejected profile must never look like an absent backup.
+            return try validatedSnapshot(snapshot)
         }.value
+    }
+
+    private nonisolated static func validatedSnapshot(_ snapshot: ICloudBackupSnapshot?) throws -> ICloudBackupSnapshot? {
+        guard let snapshot else { return nil }
+        _ = try validatedContents(of: snapshot)
+        for entry in snapshot.content.profiles {
+            _ = try ProfileStore.validateYAMLSynchronously(entry.yaml)
+        }
+        return snapshot
     }
 
     private nonisolated static func readSnapshot(at url: URL) throws -> ICloudBackupSnapshot? {
@@ -504,9 +531,7 @@ public final class ICloudBackupStore {
         } catch where error.isFileNotFound {
             return nil
         }
-        let snapshot = try ICloudBackupSnapshot.decoder.decode(ICloudBackupSnapshot.self, from: data)
-        _ = try validatedContents(of: snapshot)
-        return snapshot
+        return try ICloudBackupSnapshot.decoder.decode(ICloudBackupSnapshot.self, from: data)
     }
 
     private nonisolated static func writeSnapshot(
@@ -517,10 +542,15 @@ public final class ICloudBackupStore {
         try await Task.detached(priority: .userInitiated) {
             _ = try validatedContents(of: snapshot)
             let data = try ICloudBackupSnapshot.fileEncoder.encode(snapshot)
-            try NSFileCoordinator.coordinateWrite(at: url) { locatedURL in
-                let current = try readSnapshot(at: locatedURL)
-                guard current == expected else { throw SyncInterruption.cloudBackupChanged(current) }
-                try data.write(to: locatedURL, options: .atomic)
+            do {
+                try NSFileCoordinator.coordinateWrite(at: url) { locatedURL in
+                    let current = try readSnapshot(at: locatedURL)
+                    guard current == expected else { throw SyncInterruption.cloudBackupChanged(current) }
+                    try data.write(to: locatedURL, options: .atomic)
+                }
+            } catch SyncInterruption.cloudBackupChanged(let current) {
+                // Only offer to replace a valid backup. Release coordination before running the core.
+                throw SyncInterruption.cloudBackupChanged(try validatedSnapshot(current))
             }
         }.value
     }

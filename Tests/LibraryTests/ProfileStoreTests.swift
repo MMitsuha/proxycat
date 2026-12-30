@@ -3,6 +3,36 @@ import Testing
 @testable import Library
 
 @Suite struct ProfileStoreTests {
+    @MainActor @Test(arguments: [
+        "mode: rule\n'MiTm': null", "{mode: rule, \"surge-modules\": []}", "script: null",
+        "ca-p12: null", "rules: ['MATCH,MissingPolicy']", "proxies: [",
+    ])
+    func rejectedInputsPreserveTheInstalledProfile(yaml: String) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let runtime = RuntimeSettings(path: root.appendingPathComponent("runtime.json").path)
+        let store = ProfileStore(root: root, runtime: runtime)
+        let good = "mode: rule\n# mitm: a comment\nrules: ['DOMAIN,script.example,DIRECT']"
+        let original = try await store.importYAML(good, name: "Original")
+        let index = root.appendingPathComponent("Profiles/index.json")
+        let before = try Data(contentsOf: index)
+        let input = root.appendingPathComponent("input.yaml")
+        try Data(yaml.utf8).write(to: input)
+
+        await #expect(throws: ProfileValidationError.self) { try await store.importYAML(yaml, name: "Invalid") }
+        await #expect(throws: ProfileValidationError.self) { try await store.importYAML(from: input) }
+        await #expect(throws: ProfileValidationError.self) {
+            try await store.updateContent(of: original, yaml: yaml, name: "Invalid")
+        }
+        await #expect(throws: ProfileValidationError.self) {
+            try await store.replaceAll(with: [original], contentsByID: [original.id: yaml], activeProfileID: nil)
+        }
+        #expect(store.profiles == [original])
+        #expect(runtime.activeProfileID == original.id)
+        #expect(try await store.readCurrentYAML(of: original) == good)
+        #expect(try Data(contentsOf: index) == before)
+    }
+
     @Test func profileCodableRoundTrip() throws {
         let original = Profile(
             name: "My VPN",
