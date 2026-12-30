@@ -1209,6 +1209,22 @@ rules: ['RULE-SET,locations,REJECT','MATCH,DIRECT']"#
                 "type: http, format: text, url: 'https://example.invalid/sites'",
                 "# rules\nAND,((NETWORK,tcp),(GEOSITE,test))\n",
             ),
+            (
+                "type: inline, payload: ['and,((NETWORK,tcp),(GEOSITE,test))']",
+                "",
+            ),
+            (
+                "type: file, path: rule-providers/sites.yaml",
+                "payload: ['oR,((NETWORK,udp),(GeoSite,test))']",
+            ),
+            (
+                "type: http, url: 'https://example.invalid/sites'",
+                "payload: ['NoT,((not,((GEOSITE,test))))']",
+            ),
+            (
+                "type: http, format: text, url: 'https://example.invalid/sites'",
+                "aNd,((NETWORK,tcp),(Or,((NETWORK,udp),(GeoSite,test))))\n",
+            ),
         ] {
             let yaml=format!("geodata: {{geosite-path: categories.dat}}\nrule-providers:\n  sites: {{behavior: classical, {vehicle}}}\nrules: ['RULE-SET,sites,REJECT','MATCH,DIRECT']");
             if !payload.is_empty() {
@@ -1251,7 +1267,7 @@ rules: ['RULE-SET,locations,REJECT','MATCH,DIRECT']"#
                         &cfg.proxies,
                         &cfg.rules,
                         &cfg.sub_rules,
-                        &crate::profile::ProviderChecks::startup(&cfg, &work)
+                        &crate::profile::ProviderChecks::startup(&cfg, &work, &Default::default())
                     )
                     .is_ok(),
                     ready,

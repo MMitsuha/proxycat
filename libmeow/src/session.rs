@@ -143,7 +143,7 @@ fn prepare_session(root: &Path, available: u64) -> Result<Value> {
         &config.proxies,
         &config.rules,
         &config.sub_rules,
-        &profile::ProviderChecks::startup(&config, &dir),
+        &profile::ProviderChecks::startup(&config, &dir, &c.uncached_http_providers),
     )?;
     // Modules are local immutable Surge sources, never executable profile YAML.
     let module_hash = crate::surge::grant_digest(&c.modules, &c.settings.active_id)?;

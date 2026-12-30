@@ -83,6 +83,7 @@ pub struct Candidate {
     pub settings: Settings,
     pub plan: NetworkPlan,
     pub raw: RawConfig,
+    pub uncached_http_providers: HashSet<String>,
     pub modules: Vec<u8>,
     pub revision: Revision,
 }
@@ -107,30 +108,39 @@ impl Budget {
         Ok(())
     }
 
-    fn providers(&mut self, root: &Path, raw: &RawConfig) -> Result<()> {
-        let Ok(dir) = root.join("Working").canonicalize() else {
-            return Ok(());
-        };
+    // Remember classical HTTP cache misses during the existing size check,
+    // before build_config can download a candidate's first payload.
+    fn providers(&mut self, root: &Path, raw: &RawConfig) -> Result<HashSet<String>> {
+        let dir = root.join("Working").canonicalize().ok();
+        let mut uncached_http_providers = HashSet::new();
         // Match meow-config's implicit cache names. Uncached remote payloads
         // have no known size yet. Never fetch them during this preflight.
-        let mut charge = |kind: &str, path: Option<&str>, default: String| -> Result<()> {
+        let mut charge = |kind: &str, path: Option<&str>, default: String| -> Result<bool> {
+            let Some(dir) = &dir else { return Ok(false) };
             if matches!(kind, "file" | "http") {
                 if let Ok(path) = dir.join(path.unwrap_or(&default)).canonicalize() {
-                    ensure!(path.starts_with(&dir), "Invalid provider path");
+                    ensure!(path.starts_with(dir), "Invalid provider path");
                     let info = path.metadata()?;
                     if info.is_file() {
                         self.charge(info.len(), 6)?;
+                        return Ok(true);
                     }
                 }
             }
-            Ok(())
+            Ok(false)
         };
         for (name, provider) in raw.rule_providers.iter().flatten() {
-            charge(
+            let cached = charge(
                 &provider.provider_type,
                 provider.path.as_deref(),
                 format!("rule-providers/{name}.yaml"),
             )?;
+            if !cached
+                && provider.provider_type == "http"
+                && provider.behavior.eq_ignore_ascii_case("classical")
+            {
+                uncached_http_providers.insert(name.clone());
+            }
         }
         for (name, provider) in raw.proxy_providers.iter().flatten() {
             charge(
@@ -139,7 +149,7 @@ impl Budget {
                 format!("provider_{name}.yaml"),
             )?;
         }
-        Ok(())
+        Ok(uncached_http_providers)
     }
 }
 
@@ -282,8 +292,9 @@ pub fn load(root: &Path, available: u64) -> Result<Candidate> {
         &settings,
         cfg!(target_os = "ios"),
     )?;
-    budget.providers(root, &raw)?;
+    let uncached_http_providers = budget.providers(root, &raw)?;
     Ok(Candidate {
+        uncached_http_providers,
         settings,
         plan,
         raw,
@@ -625,10 +636,17 @@ fn geo_predicates(entry: &str, checks: &mut HashSet<String>) -> Result<()> {
     let kind = RuleType::from_mihomo_name(kind)
         .map(RuleType::as_str)
         .unwrap_or(kind);
-    if !matches!(
-        kind,
-        "GEOIP" | "SRC-GEOIP" | "IP-ASN" | "SRC-IP-ASN" | "GEOSITE" | "AND" | "OR" | "NOT"
-    ) {
+    // parse_rule_depth folds logic operators before parsing their legs.
+    // parse_cond handles the same spellings recursively below.
+    let logic = ["AND", "OR", "NOT"]
+        .iter()
+        .any(|op| kind.eq_ignore_ascii_case(op));
+    if !logic
+        && !matches!(
+            kind,
+            "GEOIP" | "SRC-GEOIP" | "IP-ASN" | "SRC-IP-ASN" | "GEOSITE"
+        )
+    {
         return Ok(());
     }
     let expr =
@@ -706,15 +724,22 @@ fn classical_entries(
 }
 
 impl ProviderChecks {
-    pub(crate) fn startup(cfg: &meow_config::Config, home: &Path) -> Self {
+    pub(crate) fn startup(
+        cfg: &meow_config::Config,
+        home: &Path,
+        uncached_http_providers: &HashSet<String>,
+    ) -> Self {
         // Config no longer exposes its prefetch buffer. Read only the
         // admitted local files via the kernel's path containment checks.
         // The file vehicle uses the same implicit path for cached HTTP.
+        // A cache created after preflight is not evidence about a download
+        // that the kernel is still holding until the candidate commits.
         let mut files = HashMap::new();
         for (name, definition) in cfg.raw.rule_providers.iter().flatten() {
             if cfg.rule_providers.get(name).is_some_and(|provider| {
                 provider.behavior == RuleSetBehavior::Classical
                     && provider.provider_type != ProviderType::Inline
+                    && !uncached_http_providers.contains(name)
                     && provider.rule_count() > 0
             }) {
                 let mut file = definition.clone();
@@ -735,7 +760,7 @@ impl ProviderChecks {
             &cfg.rule_providers,
             &payloads,
             home,
-            Some(cfg.geo_needs),
+            Some(uncached_http_providers),
             &cfg.rules,
             &cfg.sub_rules,
         )
@@ -764,7 +789,7 @@ impl ProviderChecks {
         providers: &Providers,
         payloads: &PrefetchedPayloads,
         home: &Path,
-        startup: Option<meow_config::GeoDataNeeds>,
+        uncached_at_startup: Option<&HashSet<String>>,
         rules: &[Box<dyn Rule>],
         blocks: &Blocks,
     ) -> Self {
@@ -779,17 +804,15 @@ impl ProviderChecks {
             if provider.behavior != RuleSetBehavior::Classical || provider.rule_count() == 0 {
                 continue;
             }
-            let data = bytes.get(name.as_str()).copied();
-            // A new download may still be awaiting its first cache commit.
-            // A startup scan reporting no Geo dependencies proves that a
-            // text/YAML download did not require a geographic predicate.
-            if data.is_none()
-                && provider.provider_type == ProviderType::Http
-                && provider.format() != RuleSetFormat::Mrs
-                && startup.is_some_and(|needs| !needs.geosite && !needs.mmdb && !needs.asn)
+            // build_config accepted a nonempty HTTP download but does not
+            // expose its pending bytes. Trust that live result independently
+            // of unrelated Geo rules. Rebuilds always inspect their snapshot.
+            if provider.provider_type == ProviderType::Http
+                && uncached_at_startup.is_some_and(|names| names.contains(name))
             {
                 continue;
             }
+            let data = bytes.get(name.as_str()).copied();
             match classical_entries(provider, definition, data) {
                 Ok(checks) => {
                     for check in checks {
@@ -1198,6 +1221,141 @@ sub-rules: {inner: []}
             &ProviderChecks::rebuilt(&raw, &cfg, &work)
         )
         .is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn cold_http_classical_provider_with_no_payload_is_not_ready() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let home = root.path().join("Working");
+        let yaml = r#"rule-providers:
+  sites: {type: http, behavior: classical, path: custom.yaml, url: 'http://127.0.0.1:1/sites'}
+rules: ['RULE-SET,sites,REJECT','MATCH,DIRECT']"#;
+        let raw = parse(yaml, &Settings::default(), false)?.0;
+        let uncached = Budget::new(u64::MAX)?.providers(root.path(), &raw)?;
+        assert!(uncached.contains("sites"));
+        let cfg = crate::offline(|| {
+            crate::runtime().block_on(meow_config::build_config(raw, Some(&home)))
+        })?;
+        assert_eq!(cfg.rule_providers["sites"].rule_count(), 0);
+        let checks = ProviderChecks::startup(&cfg, &home, &uncached);
+        assert_eq!(checks.unverified(cfg.rules[0].as_ref()), Some("provider"));
+        assert!(targets(&cfg.proxies, &cfg.rules, &cfg.sub_rules, &checks).is_err());
+        std::fs::create_dir_all(&home)?;
+        std::fs::write(
+            home.join("custom.yaml"),
+            "payload: ['DOMAIN,cached.example']",
+        )?;
+        assert!(Budget::new(u64::MAX)?
+            .providers(root.path(), &cfg.raw)?
+            .is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn cold_http_classical_download_with_an_independent_geo_rule_is_ready() -> Result<()> {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        // Serialize the real startup build with tests that set offline mode.
+        let _guard = meow_api::routes::CONFIG_MUTATION.blocking_lock();
+        assert!(!meow_config::is_offline_validate());
+        let root = tempfile::tempdir()?;
+        let home = root.path().join("Working");
+        std::fs::create_dir_all(&home)?;
+        let cache = home.join("rule-providers/sites.yaml");
+        let country =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../BundledAssets/geo/Country.mmdb");
+        let geo_rule = if country.is_file() {
+            std::fs::copy(country, home.join("Country.mmdb"))?;
+            "GEOIP,US,DIRECT"
+        } else {
+            // Generated assets are optional in a source-only checkout.
+            std::fs::write(
+                home.join("categories.dat"),
+                b"\x0a\x17\x0a\x04test\x12\x0f\x08\x03\x12\x0bexample.org",
+            )?;
+            "GEOSITE,test,DIRECT"
+        };
+        let rt = crate::runtime();
+        let listener = rt.block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))?;
+        let url = format!("http://{}/sites", listener.local_addr()?);
+        let yaml = format!(
+            r#"geodata: {{mmdb-path: Country.mmdb, geosite-path: categories.dat, proxy: REJECT}}
+dns: {{nameserver: [127.0.0.1], use-system-hosts: false}}
+rule-providers:
+  sites: {{type: http, url: '{url}', behavior: classical, proxy: DIRECT}}
+rules: ['RULE-SET,sites,REJECT','{geo_rule}','MATCH,DIRECT']"#
+        );
+        let (raw, _) = parse(&yaml, &Settings::default(), false)?;
+        let uncached = Budget::new(u64::MAX)?.providers(root.path(), &raw)?;
+        assert!(uncached.contains("sites"));
+        assert!(!cache.exists());
+        let hits = Arc::new(AtomicUsize::new(0));
+        let requests = hits.clone();
+        let server = rt.spawn(async move {
+            while let Ok((mut conn, _)) = listener.accept().await {
+                requests.fetch_add(1, Ordering::SeqCst);
+                let mut buf = [0; 2048];
+                let mut used = 0;
+                while used < buf.len() && !buf[..used].ends_with(b"\r\n\r\n") {
+                    let n = conn.read(&mut buf[used..]).await?;
+                    if n == 0 {
+                        break;
+                    }
+                    used += n;
+                }
+                let body = "payload: ['DOMAIN,download.example']";
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                conn.write_all(response.as_bytes()).await?;
+            }
+            std::io::Result::Ok(())
+        });
+        let ua = meow_common::global_ua();
+        let config = rt.block_on(meow_config::build_config(raw, Some(&home)));
+        meow_common::set_global_ua(ua.as_deref());
+        let ready = config.and_then(|cfg| {
+            assert!(cfg.geo_needs.mmdb || cfg.geo_needs.geosite);
+            assert!(!cfg.rules[1].never_matches());
+            assert_eq!(cfg.rule_providers["sites"].rule_count(), 1);
+            assert!(cfg.rules[0].match_metadata(
+                &meow_common::Metadata {
+                    host: "download.example".into(),
+                    ..Default::default()
+                },
+                &meow_common::RuleMatchHelper
+            ));
+            targets(
+                &cfg.proxies,
+                &cfg.rules,
+                &cfg.sub_rules,
+                &ProviderChecks::startup(&cfg, &home, &uncached),
+            )?;
+            assert!(
+                !cache.exists(),
+                "Admission must not commit a provider cache"
+            );
+            // A racing cache writer must not replace this candidate's live data.
+            std::fs::create_dir_all(cache.parent().unwrap())?;
+            std::fs::write(&cache, "payload: ['GEOSITE,stale']")?;
+            targets(
+                &cfg.proxies,
+                &cfg.rules,
+                &cfg.sub_rules,
+                &ProviderChecks::startup(&cfg, &home, &uncached),
+            )
+        });
+        server.abort();
+        let _ = rt.block_on(server);
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+        ready?;
+        assert_eq!(
+            std::fs::read_to_string(cache)?,
+            "payload: ['GEOSITE,stale']"
+        );
         Ok(())
     }
 }
