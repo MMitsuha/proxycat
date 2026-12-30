@@ -88,13 +88,19 @@ import Testing
         #expect(try Data(contentsOf: fixture.cloudURL) == cloud)
     }
 
-    @MainActor @Test(arguments: [false, true])
-    func backupDoesNotFollowProfileLinksOutsideTheCatalog(linkDirectory: Bool) async throws {
+    @MainActor @Test(arguments: ["directory", "index", "yaml"])
+    func backupDoesNotFollowProfileLinksOutsideTheCatalog(target: String) async throws {
         let fixture = try SyncFixture()
         defer { fixture.cleanUp() }
         let profile = try await fixture.profiles.importYAML("mode: rule", name: "Local")
-        let link = linkDirectory ? fixture.profileDirectory : fixture.profileDirectory.appendingPathComponent(profile.fileName)
+        let link = switch target {
+        case "directory": fixture.profileDirectory
+        case "index": fixture.profileDirectory.appendingPathComponent(AppConfiguration.profileIndexFileName)
+        default: fixture.profileDirectory.appendingPathComponent(profile.fileName)
+        }
         let external = fixture.root.appendingPathComponent("other")
+        let original = target == "directory" ? link.appendingPathComponent(profile.fileName) : link
+        let bytes = try Data(contentsOf: original)
         try FileManager.default.moveItem(at: link, to: external)
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: external)
         let store = fixture.makeStore()
@@ -102,8 +108,37 @@ import Testing
         #expect(store.phase == .error(ICloudBackupError.unreadableProfileCatalog.localizedDescription))
         #expect(store.lastSyncedAt == nil)
         #expect(!FileManager.default.fileExists(atPath: fixture.cloudURL.path))
-        let original = linkDirectory ? external.appendingPathComponent(profile.fileName) : external
-        #expect(try String(contentsOf: original, encoding: .utf8) == "mode: rule")
+        let moved = target == "directory" ? external.appendingPathComponent(profile.fileName) : external
+        #expect(try Data(contentsOf: moved) == bytes)
+    }
+
+    @MainActor @Test(arguments: [false, true], [false, true])
+    func interruptedUploadDoesNotCommitAfterWaitingForFileCoordination(cancelTask: Bool, manual: Bool) async throws {
+        let fixture = try SyncFixture()
+        defer { fixture.cleanUp() }
+        let profile = try await fixture.profiles.importYAML("mode: rule", name: "Local")
+        let store = fixture.makeStore()
+        await store.syncNow()
+        let baseline = try #require(store.lastSyncedAt)
+        let original = try Data(contentsOf: fixture.cloudURL)
+        try await fixture.profiles.updateContent(of: profile, yaml: "mode: direct")
+
+        let presenter = PausedWriter(url: fixture.cloudURL)
+        NSFileCoordinator.addFilePresenter(presenter)
+        defer { NSFileCoordinator.removeFilePresenter(presenter) }
+        let upload = Task {
+            if manual { await store.backUpNow() } else { await store.syncNow() }
+        }
+        let paused = await presenter.gate.waitUntilPaused()
+        if cancelTask { upload.cancel() } else { store.isEnabled = false }
+        await presenter.gate.resume()
+        await upload.value
+
+        #expect(paused)
+        #expect(store.phase == (cancelTask ? .ready : .disabled))
+        #expect(store.lastSyncedAt == baseline)
+        #expect(fixture.makeStore().lastSyncedAt == baseline)
+        #expect(try Data(contentsOf: fixture.cloudURL) == original)
     }
 
     @MainActor @Test(arguments: [false, true])
@@ -726,6 +761,21 @@ private final class NotificationCounter: @unchecked Sendable {
 
     func record() {
         lock.withLock { total += 1 }
+    }
+}
+
+private final class PausedWriter: NSObject, NSFilePresenter {
+    let gate = SyncGate()
+    let presentedItemURL: URL?
+    let presentedItemOperationQueue = OperationQueue()
+
+    init(url: URL) { presentedItemURL = url }
+
+    func relinquishPresentedItem(toWriter writer: @escaping @Sendable ((@Sendable () -> Void)?) -> Void) {
+        Task { [gate] in
+            await gate.pause()
+            writer(nil)
+        }
     }
 }
 

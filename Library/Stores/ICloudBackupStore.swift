@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 
 @MainActor @Observable
 public final class ICloudBackupStore {
@@ -8,6 +9,7 @@ public final class ICloudBackupStore {
     public var isEnabled: Bool {
         didSet {
             guard loaded, isEnabled != oldValue else { return }
+            pendingUpload?.withLock { $0 = false }
             state.isEnabled = isEnabled
             persistState()
             // Any in-flight sync checks this generation before every
@@ -43,6 +45,8 @@ public final class ICloudBackupStore {
     /// that the user turned sync off (or off-and-on).
     @ObservationIgnored private var syncGeneration = 0
     @ObservationIgnored private var activeSyncGeneration: Int?
+    /// Each upload gets a fresh permit. Re-enabling sync cannot revive an old writer.
+    @ObservationIgnored private var pendingUpload: OSAllocatedUnfairLock<Bool>?
     @ObservationIgnored private let statePath: String
     @ObservationIgnored private let profileDirectory: URL
     @ObservationIgnored private let profiles: ProfileStore
@@ -267,7 +271,14 @@ public final class ICloudBackupStore {
             appVersion: Self.appVersion,
             content: content
         )
-        try await Self.writeSnapshot(snapshot, replacing: expected, to: url)
+        let permit = OSAllocatedUnfairLock(initialState: true)
+        pendingUpload = permit
+        defer { pendingUpload = nil }
+        try await withTaskCancellationHandler {
+            try await Self.writeSnapshot(snapshot, replacing: expected, to: url, permit: permit)
+        } onCancel: {
+            permit.withLock { $0 = false }
+        }
         try ensureEnabled()
         updateSyncedState(snapshot: snapshot, checksum: checksum)
     }
@@ -295,6 +306,10 @@ public final class ICloudBackupStore {
         var firstAttempt = true
         while true {
             needsSync = false
+            guard !Task.isCancelled else {
+                phase = isEnabled ? .ready : .disabled
+                return
+            }
             activeSyncGeneration = syncGeneration
             var completed = false
             let canRetry = retryOnLocalChange || !firstAttempt
@@ -537,7 +552,8 @@ public final class ICloudBackupStore {
     private nonisolated static func writeSnapshot(
         _ snapshot: ICloudBackupSnapshot,
         replacing expected: ICloudBackupSnapshot?,
-        to url: URL
+        to url: URL,
+        permit: OSAllocatedUnfairLock<Bool>
     ) async throws {
         try await Task.detached(priority: .userInitiated) {
             _ = try validatedContents(of: snapshot)
@@ -546,7 +562,12 @@ public final class ICloudBackupStore {
                 try NSFileCoordinator.coordinateWrite(at: url) { locatedURL in
                     let current = try readSnapshot(at: locatedURL)
                     guard current == expected else { throw SyncInterruption.cloudBackupChanged(current) }
-                    try data.write(to: locatedURL, options: .atomic)
+                    // Revocation and publication are mutually exclusive. Coordination,
+                    // reading and encoding can all block without holding this lock.
+                    try permit.withLock { allowed in
+                        guard allowed else { throw SyncInterruption.disabled }
+                        try data.write(to: locatedURL, options: .atomic)
+                    }
                 }
             } catch SyncInterruption.cloudBackupChanged(let current) {
                 // Only offer to replace a valid backup. Release coordination before running the core.

@@ -127,7 +127,7 @@ import Testing
         ) && fm.fileExists(atPath: directory.appendingPathComponent("profile.yaml").path)
     }
 
-    @Test func promotesPreviousCatalogWhenLiveDirectoryIsEmpty() throws {
+    @Test func ignoresLegacyCatalogWhenLiveDirectoryIsEmpty() throws {
         // The app recreates an empty Profiles/ directory on launch, so
         // existence alone can't distinguish a crash from a fresh install.
         let root = try makeRoot()
@@ -139,8 +139,48 @@ import Testing
 
         ProfileStoreDirectoryRecovery.recover(root: root, fileManager: fm)
 
+        #expect(!hasCatalog(live))
+        #expect(hasCatalog(previous))
+    }
+
+    @Test(arguments: ["rules: ['MATCH,MissingPolicy']", "proxies: [", "'MiTm': null"])
+    func preservesInvalidLiveYAMLAndRecoversValidatedRestore(yaml: String) throws {
+        let root = try makeRoot()
+        defer { try? fm.removeItem(at: root) }
+        let live = root.appendingPathComponent("Profiles")
+        try makeCatalog(in: live)
+        try Data(yaml.utf8).write(to: live.appendingPathComponent("profile.yaml"))
+        let staging = root.appendingPathComponent("Profiles.restore-\(UUID().uuidString)")
+        try makeCatalog(in: staging)
+        let expected = try Data(contentsOf: staging.appendingPathComponent("index.json"))
+
+        #expect(ProfileStoreDirectoryRecovery.recover(root: root, fileManager: fm))
+
+        #expect(try Data(contentsOf: live.appendingPathComponent("index.json")) == expected)
+        #expect(try Data(contentsOf: live.appendingPathComponent("profile.yaml")) == Data("mixed-port: 7890\n".utf8))
+        let directories = try fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+        let displaced = try #require(directories.first { $0.lastPathComponent.hasPrefix("Profiles.damaged-") })
+        #expect(try Data(contentsOf: displaced.appendingPathComponent("profile.yaml")) == Data(yaml.utf8))
+    }
+
+    @Test(arguments: ["rules: ['MATCH,MissingPolicy']", "proxies: [", "script: null"])
+    func neverPromotesOrDeletesInvalidStaging(yaml: String) throws {
+        let root = try makeRoot()
+        defer { try? fm.removeItem(at: root) }
+        let live = root.appendingPathComponent("Profiles")
+        let staging = root.appendingPathComponent("Profiles.restore-\(UUID().uuidString)")
+        try makeCatalog(in: staging)
+        let file = staging.appendingPathComponent("profile.yaml")
+        try Data(yaml.utf8).write(to: file)
+
+        #expect(!ProfileStoreDirectoryRecovery.recover(root: root, fileManager: fm))
+        #expect(!fm.fileExists(atPath: live.path))
+        #expect(try Data(contentsOf: file) == Data(yaml.utf8))
+
+        try makeCatalog(in: live)
+        #expect(ProfileStoreDirectoryRecovery.recover(root: root, fileManager: fm))
         #expect(hasCatalog(live))
-        #expect(!fm.fileExists(atPath: previous.path))
+        #expect(try Data(contentsOf: file) == Data(yaml.utf8))
     }
 
     @Test func keepsPopulatedCatalogAndRemovesStaleBackup() throws {
@@ -151,8 +191,8 @@ import Testing
         try Data("mixed-port: 1111\n".utf8).write(
             to: live.appendingPathComponent("profile.yaml")
         )
-        let previous = root.appendingPathComponent("Profiles.previous-\(UUID().uuidString)")
-        try makeCatalog(in: previous)
+        let staged = root.appendingPathComponent("Profiles.restore-\(UUID().uuidString)")
+        try makeCatalog(in: staged)
 
         ProfileStoreDirectoryRecovery.recover(root: root, fileManager: fm)
 
@@ -161,24 +201,27 @@ import Testing
             encoding: .utf8
         )
         #expect(yaml == "mixed-port: 1111\n")
-        #expect(!fm.fileExists(atPath: previous.path))
+        #expect(!fm.fileExists(atPath: staged.path))
     }
 
-    @Test func discardsIncompleteRestoreTempWhenLiveCatalogExists() throws {
+    @Test func leavesLegacyCatalogUntouchedDuringCleanup() throws {
         let root = try makeRoot()
         defer { try? fm.removeItem(at: root) }
         let live = root.appendingPathComponent("Profiles")
         try makeCatalog(in: live)
-        let temporary = root.appendingPathComponent("Profiles.restore-\(UUID().uuidString)")
-        try makeCatalog(in: temporary)
+        let legacy = root.appendingPathComponent("Profiles.previous-\(UUID().uuidString)")
+        try makeCatalog(in: legacy)
+        let staged = root.appendingPathComponent("Profiles.restore-\(UUID().uuidString)")
+        try makeCatalog(in: staged)
 
         ProfileStoreDirectoryRecovery.recover(root: root, fileManager: fm)
 
         #expect(hasCatalog(live))
-        #expect(!fm.fileExists(atPath: temporary.path))
+        #expect(hasCatalog(legacy))
+        #expect(!fm.fileExists(atPath: staged.path))
     }
 
-    @Test func promotesRestoreTempOnlyWhenNoPreviousExists() throws {
+    @Test func promotesValidatedRestoreWhenLiveCatalogIsMissing() throws {
         let root = try makeRoot()
         defer { try? fm.removeItem(at: root) }
         let temporary = root.appendingPathComponent("Profiles.restore-\(UUID().uuidString)")
@@ -197,10 +240,10 @@ import Testing
         try makeCatalog(in: live)
         let badIndex = Data("{".utf8)
         try badIndex.write(to: live.appendingPathComponent(AppConfiguration.profileIndexFileName))
-        let previous = root.appendingPathComponent("Profiles.previous-\(UUID().uuidString)")
-        try makeCatalog(in: previous)
+        let staged = root.appendingPathComponent("Profiles.restore-\(UUID().uuidString)")
+        try makeCatalog(in: staged)
         let index = AppConfiguration.profileIndexFileName
-        let expected = try Data(contentsOf: previous.appendingPathComponent(index))
+        let expected = try Data(contentsOf: staged.appendingPathComponent(index))
 
         ProfileStoreDirectoryRecovery.recover(root: root, fileManager: fm)
 
@@ -213,15 +256,16 @@ import Testing
     @Test func skipsBackupWhoseIndexReferencesMissingYAML() throws {
         let root = try makeRoot()
         defer { try? fm.removeItem(at: root) }
-        let previous = root.appendingPathComponent("Profiles.previous-\(UUID().uuidString)")
-        try makeCatalog(in: previous)
-        try fm.removeItem(at: previous.appendingPathComponent("profile.yaml"))
+        let staged = root.appendingPathComponent("Profiles.restore-\(UUID().uuidString)")
+        try makeCatalog(in: staged)
+        try fm.removeItem(at: staged.appendingPathComponent("profile.yaml"))
         let temporary = root.appendingPathComponent("Profiles.restore-\(UUID().uuidString)")
         try makeCatalog(in: temporary)
 
         ProfileStoreDirectoryRecovery.recover(root: root, fileManager: fm)
 
         #expect(hasCatalog(root.appendingPathComponent("Profiles")))
+        #expect(fm.fileExists(atPath: staged.appendingPathComponent("index.json").path))
     }
 
     @Test func retainsBackupWhenLivePathIsBlockedAndSucceedsOnRetry() throws {
@@ -230,11 +274,11 @@ import Testing
         let live = root.appendingPathComponent("Profiles")
         let obstruction = Data("unrelated".utf8)
         try obstruction.write(to: live)
-        let previous = root.appendingPathComponent("Profiles.previous-\(UUID().uuidString)")
-        try makeCatalog(in: previous)
+        let staged = root.appendingPathComponent("Profiles.restore-\(UUID().uuidString)")
+        try makeCatalog(in: staged)
 
         #expect(!ProfileStoreDirectoryRecovery.recover(root: root, fileManager: fm))
-        #expect(hasCatalog(previous))
+        #expect(hasCatalog(staged))
         #expect(try Data(contentsOf: live) == obstruction)
 
         try fm.removeItem(at: live)
@@ -245,7 +289,7 @@ import Testing
     @Test func failedPromotionRollsBackLiveDirectoryAndKeepsBackup() throws {
         final class FailPromotion: FileManager {
             override func moveItem(at source: URL, to destination: URL) throws {
-                if source.lastPathComponent.hasPrefix("Profiles.previous-") {
+                if source.lastPathComponent.hasPrefix("Profiles.restore-") {
                     throw CocoaError(.fileWriteUnknown)
                 }
                 try super.moveItem(at: source, to: destination)
@@ -258,13 +302,13 @@ import Testing
         let index = live.appendingPathComponent(AppConfiguration.profileIndexFileName)
         let damaged = Data("{".utf8)
         try damaged.write(to: index)
-        let previous = root.appendingPathComponent("Profiles.previous-\(UUID().uuidString)")
-        try makeCatalog(in: previous)
+        let staged = root.appendingPathComponent("Profiles.restore-\(UUID().uuidString)")
+        try makeCatalog(in: staged)
 
         #expect(!ProfileStoreDirectoryRecovery.recover(root: root, fileManager: FailPromotion()))
 
         #expect(try Data(contentsOf: index) == damaged)
-        #expect(hasCatalog(previous))
+        #expect(hasCatalog(staged))
     }
 }
 

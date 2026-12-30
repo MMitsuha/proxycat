@@ -117,8 +117,14 @@ public final class ProfileStore {
     }
 
     private func readCatalog() throws -> [Profile]? {
+        guard try directory.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
         let data: Data
         do {
+            guard try indexURL.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
             data = try Data(contentsOf: indexURL)
         } catch where error.isFileNotFound {
             return nil
@@ -660,10 +666,8 @@ public final class ProfileStore {
     }
 }
 
-/// Previous releases used two renames and could leave the only complete catalog in
-/// `Profiles.previous-*`. Current restores atomically swap with `Profiles.restore-*`;
-/// either version can leave a staging directory behind after a process exit.
-/// Prefer the live catalog when complete, then a previous catalog, then a staged one.
+/// An interrupted atomic swap can leave a restore directory beside the live catalog.
+/// Only a catalog admitted by the core can supersede another copy.
 enum ProfileStoreDirectoryRecovery {
     private static let logger = ProxyCatLogger(
         subsystem: "io.proxycat.Library",
@@ -680,21 +684,24 @@ enum ProfileStoreDirectoryRecovery {
                 includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey],
                 options: [.skipsHiddenFiles]
             )
-            let candidates = directories(in: entries, prefix: "Profiles.previous-")
-                + directories(in: entries, prefix: "Profiles.restore-")
+            let candidates = restoreDirectories(in: entries)
             guard !candidates.isEmpty else { return true }
 
+            // Leave rejected or incomplete staging intact for manual recovery.
+            let valid = try candidates.filter { try hasCompleteCatalog($0, fileManager: fm) }
             if try !hasCompleteCatalog(live, fileManager: fm) {
-                guard let candidate = try candidates.first(where: { try hasCompleteCatalog($0, fileManager: fm) }) else {
+                guard let candidate = valid.first else {
                     logger.error("No complete profile catalog available for recovery")
                     return false
                 }
+                try Task.checkCancellation()
                 try promote(candidate, to: live, fileManager: fm)
                 logger.warning("Recovered profile catalog from \(candidate.lastPathComponent)")
             }
 
             // Cleanup is safe only after verifying or recovering the live catalog.
-            for candidate in candidates where fm.fileExists(atPath: candidate.path) {
+            for candidate in valid where fm.fileExists(atPath: candidate.path) {
+                try Task.checkCancellation()
                 try? fm.removeItem(at: candidate)
             }
             return true
@@ -704,8 +711,9 @@ enum ProfileStoreDirectoryRecovery {
         }
     }
 
-    private static func directories(in entries: [URL], prefix: String) -> [URL] {
-        entries.filter { url in
+    private static func restoreDirectories(in entries: [URL]) -> [URL] {
+        let prefix = "Profiles.restore-"
+        return entries.filter { url in
             let name = url.lastPathComponent
             return name.hasPrefix(prefix) && UUID(uuidString: String(name.dropFirst(prefix.count))) != nil
                 && (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
@@ -730,10 +738,13 @@ enum ProfileStoreDirectoryRecovery {
         else { return false }
 
         return try profiles.allSatisfy { profile in
+            try Task.checkCancellation()
             let file = directory.appendingPathComponent(profile.fileName)
-            guard fm.fileExists(atPath: file.path) else { return false }
-            let values = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-            return values.isRegularFile == true && (values.fileSize ?? 0) > 0
+            guard fm.fileExists(atPath: file.path),
+                  try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true,
+                  let yaml = String(data: try Data(contentsOf: file), encoding: .utf8)
+            else { return false }
+            return (try? ProfileStore.validateYAMLSynchronously(yaml)) != nil
         }
     }
 
