@@ -97,7 +97,7 @@ struct ModuleListView: View {
         .sheet(item: $change, onDismiss: { applyChange = nil }) { change in
             ModuleReviewSheet(change: change) { try applyChange?() }
         }
-        .alert("Disable All HTTPS Modules?", isPresented: $revokeHTTPS) {
+        .alert("Disable HTTPS Modules on All Profiles?", isPresented: $revokeHTTPS) {
             Button("Disable", role: .destructive) {
                 do { try store.disableHTTPSModules() } catch { failure = error.localizedDescription }
             }

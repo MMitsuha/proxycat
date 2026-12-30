@@ -30,13 +30,13 @@
         }
       }
     },
-    "Disable All HTTPS Modules?" : {
+    "Disable HTTPS Modules on All Profiles?" : {
       "extractionState" : "manual",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "停用所有 HTTPS 模块？"
+            "value" : "停用所有配置中的 HTTPS 模块？"
           }
         },
         "ja" : {
