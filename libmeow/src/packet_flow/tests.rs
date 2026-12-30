@@ -342,6 +342,36 @@ fn kernel_tcp_replays_http_prefix_and_matches_host_and_port() {
     );
 }
 
+#[test]
+fn http_rule_uses_final_host_after_more_than_32_headers() {
+    let (tunnel, _) = fixture("'DOMAIN,echo.test,DIRECT','MATCH,REJECT'");
+    runtime().block_on(async {
+        let mut meta = metadata(
+            Network::Tcp,
+            SocketAddr::new(V4.into(), SPORT),
+            (ANSWER, 8080).into(),
+        );
+        let inner = tunnel.inner();
+        inner.prefill_inbound_host(&mut meta);
+        assert_eq!(meta.rule_host(), "echo.test");
+
+        let request = format!(
+            "GET / HTTP/1.1\r\n{}Host: Echo.Test:8080\r\n\r\n",
+            "X: a\r\n".repeat(33)
+        );
+        let mut stream = request.as_bytes();
+        let prefix = tcp::first_payload(&mut stream, &mut meta).await.unwrap();
+        assert_eq!(prefix, request.as_bytes());
+        assert!(matches!(
+            inner.pre_handle_metadata(&mut meta),
+            meow_tunnel::PreHandleVerdict::Continue
+        ));
+        let target = inner.resolve_proxy_lazy(&mut meta).await.unwrap();
+        assert_eq!(target.adapter.name(), "DIRECT");
+        assert_eq!(meta.sniff_host, "echo.test");
+    });
+}
+
 fn hello(name: Option<&[u8]>) -> Vec<u8> {
     let mut body = vec![3, 3];
     body.extend_from_slice(&[0; 32]);

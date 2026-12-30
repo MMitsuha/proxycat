@@ -85,6 +85,35 @@ pub(super) async fn relay(
     }
 }
 
+fn inspect_many_headers(prefix: &[u8]) -> SniffResult {
+    // A complete header needs at least "X:\n". Reserve one extra slot
+    // for a partial line. The sniff window already limits prefix to 8 KiB.
+    let mut headers = vec![httparse::EMPTY_HEADER; prefix.len() / 3 + 1];
+    let mut request = httparse::Request::new(&mut headers);
+    match request.parse(prefix) {
+        Ok(httparse::Status::Complete(_)) => {}
+        Ok(httparse::Status::Partial) => return SniffResult::NeedMore,
+        Err(_) => return SniffResult::NoMatch,
+    }
+
+    // The kernel inspector also has 32 slots. Give it only the unique
+    // Host field so its authority validation and normalization still apply.
+    let mut hosts = request
+        .headers
+        .iter()
+        .filter(|h| h.name.eq_ignore_ascii_case("host"));
+    let (Some(host), None) = (hosts.next(), hosts.next()) else {
+        return SniffResult::NoMatch;
+    };
+    let probe = [
+        b"GET / HTTP/1.1\r\nHost: ".as_slice(),
+        host.value,
+        b"\r\n\r\n",
+    ]
+    .concat();
+    inspect_http(&probe)
+}
+
 // A reverse DNS hit is only a hint: two hosts can share an IP. Inspect
 // client-first protocols on any port and replay exactly the consumed bytes.
 // Use the kernel's parsers, including their split-record TLS handling.
@@ -117,6 +146,7 @@ pub(super) async fn first_payload(
                 web |= request.method.is_some();
                 match parsed {
                     Ok(httparse::Status::Complete(_)) => inspect_http(&prefix),
+                    Err(httparse::Error::TooManyHeaders) => inspect_many_headers(&prefix),
                     Ok(httparse::Status::Partial)
                         if web || matches!(inspect_http(&prefix), SniffResult::NeedMore) =>
                     {
