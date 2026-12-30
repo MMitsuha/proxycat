@@ -49,6 +49,8 @@ pub struct Live {
     pub proxies: Arc<DashMap<String, Arc<ProxyProvider>>>,
     pub plan: NetworkPlan,
     pub stopped: AtomicBool,
+    pub revoked: AtomicBool,
+    active_modules: AtomicBool,
     revision: RwLock<profile::Revision>,
     raw: Arc<RwLock<RawConfig>>,
     rules: Arc<RwLock<HashMap<String, Arc<RuleProvider>>>>,
@@ -56,6 +58,7 @@ pub struct Live {
     proxy_refresh: Arc<ProxyProviderRefreshSupervisor>,
     registry: meow_proxy::dialer::ProxyRegistry,
     module_hash: RwLock<[u8; 32]>,
+    checked_catalog: Mutex<Option<profile::CatalogStamp>>,
 }
 
 pub fn current() -> Option<Arc<Live>> {
@@ -138,7 +141,8 @@ fn prepare_session(root: &Path, available: u64) -> Result<Value> {
     );
     profile::targets(&config.proxies, &config.rules, &config.sub_rules)?;
     // Modules are local immutable Surge sources, never executable profile YAML.
-    let module_hash = meow_config::sha256_bytes(&c.modules);
+    let module_hash = crate::surge::grant_digest(&c.modules, &c.settings.active_id)?;
+    let base_count = config.rules.len();
     config.https = crate::surge::apply(
         root,
         &c.modules,
@@ -146,6 +150,7 @@ fn prepare_session(root: &Path, available: u64) -> Result<Value> {
         &config.proxies,
         &mut config.rules,
     )?;
+    let active_modules = config.rules.len() > base_count;
     let keepalive = meow_config::resolve_outbound_tcp_keepalive(&config.raw)?;
     profile::unchanged(root, &c.revision)?;
     let _rt = runtime().enter();
@@ -221,6 +226,8 @@ fn prepare_session(root: &Path, available: u64) -> Result<Value> {
         proxies,
         plan: c.plan,
         stopped: AtomicBool::new(false),
+        revoked: AtomicBool::new(false),
+        active_modules: AtomicBool::new(active_modules),
         revision: RwLock::new(c.revision),
         raw,
         rules,
@@ -228,6 +235,7 @@ fn prepare_session(root: &Path, available: u64) -> Result<Value> {
         proxy_refresh,
         registry: config.provider_dialer_registry,
         module_hash: RwLock::new(module_hash),
+        checked_catalog: Mutex::new(None),
     });
     *SESSION.lock() = Some(live);
     Ok(plan)
@@ -245,9 +253,46 @@ impl Live {
         Ok(())
     }
 
+    // A failed ordinary edit keeps the current policy. When the host has
+    // revoked a module we must not continue serving its old HTTPS sessions.
+    fn has_live_grants(&self) -> bool {
+        self.tunnel.route_snapshot().https.is_some() || self.active_modules.load(Ordering::Acquire)
+    }
+
+    pub fn check_grants(&self) {
+        if !self.has_live_grants() {
+            return;
+        }
+        if self.revoked.load(Ordering::Acquire) || self.stopped.load(Ordering::Acquire) {
+            return;
+        }
+        let Ok(_lane) = meow_api::routes::CONFIG_MUTATION.try_lock() else {
+            return;
+        };
+        let stamp = profile::catalog_stamp(&self.root).ok().flatten();
+        if stamp.is_some() && stamp == *self.checked_catalog.lock() {
+            return;
+        }
+        if profile::module_digest(&self.root, &self.settings.read().active_id).ok()
+            == Some(*self.module_hash.read())
+        {
+            *self.checked_catalog.lock() = stamp;
+            return;
+        }
+        // The UI can be suspended before its reload IPC is delivered.
+        // Close the data path on a stale catalog, including a lost IPC.
+        self.revoked.store(true, Ordering::Release);
+        self.clear_capture();
+        self.tunnel.statistics().close_all_connections();
+        self.tunnel.close_all_udp_sessions();
+    }
+
     pub async fn reload(&self, available: u64) -> Result<()> {
         let _lane = meow_api::routes::CONFIG_MUTATION.lock().await;
-        ensure!(!self.stopped.load(Ordering::Acquire), "Tunnel stopped");
+        ensure!(
+            !self.stopped.load(Ordering::Acquire) && !self.revoked.load(Ordering::Acquire),
+            "Tunnel stopped"
+        );
         let root = self.root.clone();
         let c = tokio::task::spawn_blocking(move || profile::load(&root, headroom(available)))
             .await??;
@@ -310,6 +355,7 @@ impl Live {
             Some(&cfg.dialer_registry),
         )
         .await?;
+        let base_count = cfg.rules.len();
         cfg.https = crate::surge::apply(
             &self.root,
             &c.modules,
@@ -317,7 +363,8 @@ impl Live {
             &cfg.proxies,
             &mut cfg.rules,
         )?;
-        let hash = meow_config::sha256_bytes(&c.modules);
+        let active_modules = cfg.rules.len() > base_count;
+        let hash = crate::surge::grant_digest(&c.modules, &c.settings.active_id)?;
         let cold = hash != *self.module_hash.read()
             || self.settings.read().active_id != c.settings.active_id;
         let change_web = self.settings.read().disable_external_controller
@@ -328,7 +375,10 @@ impl Live {
             None
         };
         profile::unchanged(&self.root, &c.revision)?;
-        ensure!(!self.stopped.load(Ordering::Acquire), "Tunnel stopped");
+        ensure!(
+            !self.stopped.load(Ordering::Acquire) && !self.revoked.load(Ordering::Acquire),
+            "Tunnel stopped"
+        );
         // All fallible work precedes publication. Reuse the live provider and
         // selection registries so refreshes cannot publish to a retired table.
         let mut current = self.raw.write();
@@ -388,6 +438,8 @@ impl Live {
         LEVEL.store(c.settings.log_level, Ordering::Release);
         *self.revision.write() = c.revision;
         *self.module_hash.write() = hash;
+        *self.checked_catalog.lock() = None;
+        self.active_modules.store(active_modules, Ordering::Release);
         *settings = c.settings;
         *current = raw;
         drop(settings);
@@ -597,6 +649,58 @@ mod tests {
         assert_eq!(live.settings.read().active_id, second);
         assert_eq!(applied(), second.as_bytes());
         live.verify_revision().unwrap();
+        let modules = root.join("surge.json");
+        let post = |path: &str, payload: &[u8]| {
+            crate::control::dispatch(
+                "ipc",
+                &serde_json::json!({
+                    "root":root, "path":path, "method":"POST", "body":STANDARD.encode(payload)
+                }),
+            )
+            .unwrap()
+        };
+        let decode = |response: Value| -> Value {
+            assert_eq!(response["status"], 200, "{response}");
+            let data = STANDARD.decode(response["body"].as_str().unwrap()).unwrap();
+            serde_json::from_slice(&data).unwrap()
+        };
+        std::fs::create_dir_all(root.join("Private")).unwrap();
+        let cert = crate::identity::identity(root, true).unwrap();
+        let mut record = serde_json::json!({
+            "id": first, "enabled":true, "allowPolicy":true, "allowHTTPS":true,
+            "caFingerprint":cert["sha256"],
+            "source": "[Rule]\nDOMAIN,example.test,DIRECT\n[MITM]\nhostname = api.example.test"
+        });
+        let write =
+            |item: &Value| std::fs::write(&modules, serde_json::to_vec(&[item]).unwrap()).unwrap();
+        write(&record);
+        runtime().block_on(live.reload(0)).unwrap();
+        assert!(live.tunnel.route_snapshot().https.is_some());
+        let session = decode(post("/capture", br#"{"host":"api.example.test"}"#));
+        let id = session["id"].as_str().unwrap();
+        assert_eq!(decode(get("/capture"))["id"], id);
+        assert!(decode(get("/scripts/logs")).is_array());
+        let stop_path = format!("/capture/{id}/stop");
+        assert!(decode(post(&stop_path, b""))["stopped"].is_string());
+        live.check_grants();
+        assert!(!live.revoked.load(Ordering::Acquire));
+        record["name"] = serde_json::json!("renamed");
+        write(&record);
+        live.check_grants();
+        assert!(!live.revoked.load(Ordering::Acquire));
+        record["source"] = serde_json::json!("[Rule]\nDOMAIN,example.test,DIRECT");
+        record["allowHTTPS"] = serde_json::json!(false);
+        write(&record);
+        runtime().block_on(live.reload(0)).unwrap();
+        assert!(live.tunnel.route_snapshot().https.is_none());
+        assert_eq!(decode(get("/capture")), Value::Null);
+        std::fs::write(&modules, "[]").unwrap();
+        assert_eq!(
+            crate::control::dispatch("grants", &Value::Null).unwrap(),
+            false
+        );
+        assert!(live.revoked.load(Ordering::Acquire));
+        assert!(runtime().block_on(live.reload(0)).is_err());
         crate::control::stop();
         stop();
         stop();

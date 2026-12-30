@@ -16,6 +16,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     #endif
     private let lifecycle = TunnelLifecycle()
     private var pump: PacketFlowPump?
+    private var approvalWatch: Task<Void, Never>?
     private var memoryObserverToken: UUID?
     private let pathMonitor = NetworkPathMonitor(logger: PacketTunnelProvider.logger)
 
@@ -57,8 +58,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         startMemoryMonitor()
         let settings = RuntimeSettings.loadSnapshot(at: FilePath.runtimeSettingsFilePath)
         try await session.step {
-            _ = await Task.detached(priority: .userInitiated) {
-                BundledAssets.installIfNeeded(includeExternalUI: !settings.disableExternalController)
+            _ = try await Task.detached(priority: .userInitiated) {
+                try FilePath.prepareCaptureDirectory()
+                try SurgeCertificate.requireTrustIfNeeded()
+                return BundledAssets.installIfNeeded(includeExternalUI: !settings.disableExternalController)
             }.value
         }
         #if os(macOS)
@@ -83,6 +86,18 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
         try await session.step {
             TrafficAnalysisCollector.start()
+            // If the host is suspended during revocation, do not leave an
+            // obsolete policy active indefinitely. Reload owns the same lock.
+            approvalWatch = Task.detached(priority: .utility) { [weak self] in
+                while !Task.isCancelled {
+                    do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                    guard CoreBridge.approvalsAreCurrent() else {
+                        guard !Task.isCancelled else { return }
+                        self?.cancelTunnelWithError(URLError(.cancelled))
+                        return
+                    }
+                }
+            }
             #if os(iOS)
             pathMonitor.start()
             #endif
@@ -100,6 +115,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     /// partial start is safe.
     private func tearDownTunnelResources() async {
         // The lifecycle has already revoked the packet gate and joined startup.
+        approvalWatch?.cancel()
+        await approvalWatch?.value
+        approvalWatch = nil
         pump?.stop()
         pump = nil
         pathMonitor.stop()

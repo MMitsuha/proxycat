@@ -67,6 +67,10 @@ public enum CoreBridge {
         return try call("path", args)
     }
 
+    public static func approvalsAreCurrent() -> Bool {
+        (try? call("grants")) ?? false
+    }
+
     public static func notifyMemoryPressure() { _ = try? json("pressure") }
 
     static var recordingLogLevel: LogLevel {

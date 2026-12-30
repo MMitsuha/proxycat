@@ -119,7 +119,14 @@ impl Endpoint {
                     .collect::<Vec<_>>(),
             )
         };
-        let mut result = json!({"epoch":self.epoch,"up":up,"down":down,"upTotal":up_total,"downTotal":down_total,"connections":stats.active_connection_count(),"resident":RESIDENT.load(Ordering::Relaxed),"available":AVAILABLE.load(Ordering::Relaxed),"cursor":cursor,"logs":logs});
+        let mut result = json!({
+            "epoch": self.epoch, "up": up, "down": down,
+            "upTotal": up_total, "downTotal": down_total,
+            "connections": stats.active_connection_count(),
+            "resident": RESIDENT.load(Ordering::Relaxed),
+            "available": AVAILABLE.load(Ordering::Relaxed),
+            "cursor": cursor, "logs": logs,
+        });
         if detail {
             result["profileID"] = json!(self.live.settings.read().active_id);
             let table = self.live.tunnel.route_snapshot();
@@ -204,7 +211,11 @@ impl Endpoint {
     }
 
     async fn handle(&self, command: Command) -> Result<Reply> {
-        ensure!(!self.live.stopped.load(Ordering::Acquire), "Tunnel stopped");
+        ensure!(
+            !self.live.stopped.load(Ordering::Acquire)
+                && !self.live.revoked.load(Ordering::Acquire),
+            "Tunnel stopped"
+        );
         let uri: Uri = command.path.parse()?;
         ensure!(
             uri.scheme().is_none()
@@ -410,7 +421,10 @@ pub fn start(live: Arc<Live>) -> Result<()> {
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             tokio::select! {
-                _=interval.tick()=>ep.live.tunnel.statistics().sample_traffic(),
+                _=interval.tick()=>{
+                    ep.live.tunnel.statistics().sample_traffic();
+                    if ep.live.revoked.load(Ordering::Acquire){break;}
+                },
                 event=logs.recv()=>match event{
                     Ok(log)=>ep.history.lock().append(log),
                     Err(RecvError::Closed)=>break,
@@ -443,6 +457,7 @@ fn web_task(live: &Arc<Live>, listener: TcpListener) -> JoinHandle<()> {
                 let path = req.uri().path();
                 let visible = weak.upgrade().is_some_and(|live| {
                     !live.stopped.load(Ordering::Acquire)
+                        && !live.revoked.load(Ordering::Acquire)
                         && !live.settings.read().disable_external_controller
                 });
                 if !visible
@@ -501,6 +516,11 @@ pub fn dispatch(op: &str, args: &Value) -> Result<Value> {
             Path::new(args["root"].as_str().context("Missing root")?),
             args,
         ),
+        "grants" => {
+            let live = session::current().context("No running tunnel")?;
+            live.check_grants();
+            Ok(json!(!live.revoked.load(Ordering::Acquire)))
+        }
         "memory" => {
             RESIDENT.store(args["resident"].as_u64().unwrap_or(0), Ordering::Relaxed);
             AVAILABLE.store(args["available"].as_u64().unwrap_or(0), Ordering::Relaxed);

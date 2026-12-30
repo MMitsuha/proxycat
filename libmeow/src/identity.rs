@@ -104,36 +104,73 @@ pub fn probe(root: &Path) -> Result<String> {
     let mut b = PolicyBuilder::default();
     b.extend(&module.https)?;
     let policy = b.build(ca.clone())?.context("No HTTPS policy")?;
-    crate::runtime().block_on(async move{
-        use meow_transport::tls::{TlsConfig,TlsLayer,ConnectTypedError};
-        use tokio::io::{AsyncRead,AsyncWrite};
-        use std::{pin::Pin,task::{Context as TaskContext,Poll}};
-        // ProxyConn is an upstream trait, so use a private no-network
-        // transport to end the probe as soon as client TLS completes.
-        struct Closed;
-        impl AsyncRead for Closed {
-            fn poll_read(self:Pin<&mut Self>,_:&mut TaskContext<'_>,_:&mut tokio::io::ReadBuf<'_>)->Poll<std::io::Result<()>> {Poll::Ready(Ok(()))}
+    crate::runtime().block_on(probe_chain(policy, ca))
+}
+
+async fn probe_chain(
+    policy: Arc<dyn meow_common::conn::HttpsHandler>,
+    ca: Arc<Authority>,
+) -> Result<String> {
+    use meow_transport::tls::{ConnectTypedError, TlsConfig, TlsLayer};
+    use std::{
+        pin::Pin,
+        task::{Context as TaskContext, Poll},
+    };
+    use tokio::io::{AsyncRead, AsyncWrite};
+
+    // No upstream socket is opened. The two ends of the client handshake
+    // communicate exclusively through this bounded in-memory stream.
+    struct Closed;
+    impl AsyncRead for Closed {
+        fn poll_read(
+            self: Pin<&mut Self>,
+            _: &mut TaskContext<'_>,
+            _: &mut tokio::io::ReadBuf<'_>,
+        ) -> Poll<std::io::Result<()>> {
+            Poll::Ready(Ok(()))
         }
-        impl AsyncWrite for Closed {
-            fn poll_write(self:Pin<&mut Self>,_:&mut TaskContext<'_>,_:&[u8])->Poll<std::io::Result<usize>>{Poll::Ready(Err(std::io::ErrorKind::BrokenPipe.into()))}
-            fn poll_flush(self:Pin<&mut Self>,_:&mut TaskContext<'_>)->Poll<std::io::Result<()>>{Poll::Ready(Ok(()))}
-            fn poll_shutdown(self:Pin<&mut Self>,_:&mut TaskContext<'_>)->Poll<std::io::Result<()>>{Poll::Ready(Ok(()))}
+    }
+    impl AsyncWrite for Closed {
+        fn poll_write(
+            self: Pin<&mut Self>,
+            _: &mut TaskContext<'_>,
+            _: &[u8],
+        ) -> Poll<std::io::Result<usize>> {
+            Poll::Ready(Err(std::io::ErrorKind::BrokenPipe.into()))
         }
-        impl meow_common::conn::ProxyConn for Closed {}
-        let (mut server,client)=tokio::io::duplex(16384);
-        let mut config=TlsConfig::new(PROBE);
-        config.additional_roots.push(ca.certificate().to_der()?);
-        let layer=TlsLayer::new(&config)?;
-        let result=tokio::time::timeout(Duration::from_secs(3),async {
-            tokio::select!{
-                result=layer.connect_typed(client)=>result.map_err(ConnectTypedError::into_transport).map_err(anyhow::Error::from),
-                _=policy.serve(PROBE,443,&mut server,Box::new(Closed))=>Err(anyhow::anyhow!("Certificate probe ended early")),
-            }
-        }).await??;
-        let mut pem=result.ssl().peer_certificate().context("Missing probe leaf")?.to_pem()?;
-        pem.extend(ca.certificate().to_pem()?);
-        Ok(String::from_utf8(pem)?)
+        fn poll_flush(self: Pin<&mut Self>, _: &mut TaskContext<'_>) -> Poll<std::io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+        fn poll_shutdown(
+            self: Pin<&mut Self>,
+            _: &mut TaskContext<'_>,
+        ) -> Poll<std::io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+    }
+    impl meow_common::conn::ProxyConn for Closed {}
+
+    let (mut server, client) = tokio::io::duplex(16384);
+    let mut config = TlsConfig::new(PROBE);
+    config.additional_roots.push(ca.certificate().to_der()?);
+    let layer = TlsLayer::new(&config)?;
+    let result = tokio::time::timeout(Duration::from_secs(3), async {
+        tokio::select! {
+            result = layer.connect_typed(client) => result
+                .map_err(ConnectTypedError::into_transport)
+                .map_err(anyhow::Error::from),
+            _ = policy.serve(PROBE, 443, &mut server, Box::new(Closed)) =>
+                Err(anyhow::anyhow!("Certificate probe ended early")),
+        }
     })
+    .await??;
+    let mut pem = result
+        .ssl()
+        .peer_certificate()
+        .context("Missing probe leaf")?
+        .to_pem()?;
+    pem.extend(ca.certificate().to_pem()?);
+    Ok(String::from_utf8(pem)?)
 }
 
 #[cfg(test)]

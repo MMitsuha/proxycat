@@ -68,11 +68,50 @@ fn parse(source: &str, values: &BTreeMap<String, String>) -> Result<Module> {
             script.line
         );
     }
+    // The native parser only reports directives under Script. An empty
+    // or platform-filtered script section must not be advertised as supported.
+    ensure!(
+        !source.trim_start_matches('\u{feff}').lines().any(|line| {
+            line.trim()
+                .strip_prefix('[')
+                .and_then(|s| s.strip_suffix(']'))
+                .is_some_and(|s| s.trim().eq_ignore_ascii_case("script"))
+        }),
+        "Script sections are unavailable in this build"
+    );
     ensure!(
         !m.rules.is_empty() || !m.https.is_empty(),
         "No active Surge rules"
     );
     Ok(m)
+}
+impl Review {
+    // For display only. PolicyBuilder has already validated the directives
+    // and remains solely responsible for matching and HTTPS processing.
+    fn describe_hosts(&mut self, assignment: &str) {
+        let value = assignment
+            .split_once('=')
+            .map_or("", |(_, value)| value.trim());
+        let (items, insert) = if let Some(list) = value.strip_prefix("%INSERT%") {
+            (list, true)
+        } else if let Some(list) = value.strip_prefix("%APPEND%") {
+            (list, false)
+        } else {
+            self.hosts.clear();
+            (value, false)
+        };
+        let start = self.hosts.len();
+        self.hosts.extend(
+            items
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned),
+        );
+        if insert {
+            self.hosts.rotate_left(start);
+        }
+    }
 }
 impl Candidate {
     fn add(&mut self, module: Module, record: Option<&Record>) -> Result<()> {
@@ -110,7 +149,7 @@ impl Candidate {
             self.expanded += line.value.len();
             review.needs_https = true;
             match line.section {
-                HttpsSection::Mitm => review.hosts.push(line.value),
+                HttpsSection::Mitm => review.describe_hosts(&line.value),
                 HttpsSection::HeaderRewrite => {
                     // PolicyBuilder compiles the final set on build(). Also
                     // reject malformed expressions when previewing without a CA.
@@ -190,6 +229,34 @@ fn candidate(bytes: &[u8], profile: &str) -> Result<Candidate> {
     Ok(result)
 }
 
+/// Only execution inputs of the applied profile belong to its approval.
+/// Renaming a module and refreshing a timestamp cannot revoke a live session.
+pub fn grant_digest(bytes: &[u8], profile: &str) -> Result<[u8; 32]> {
+    use sha2::{Digest, Sha256};
+    let records: Vec<Record> = serde_json::from_slice(bytes)?;
+    let mut digest = Sha256::new();
+    for r in records.iter().filter(|r| {
+        r.enabled
+            && r.profile
+                .as_ref()
+                .is_none_or(|id| id.eq_ignore_ascii_case(profile))
+    }) {
+        serde_json::to_writer(
+            &mut digest,
+            &(
+                &r.id,
+                &r.profile,
+                &r.source,
+                &r.values,
+                r.allow_policy,
+                r.allow_https,
+                &r.ca_fingerprint,
+            ),
+        )?;
+    }
+    Ok(digest.finalize().into())
+}
+
 // Reuse the same module order and argument expansion in offline rule tests.
 pub fn rule_lines(bytes: &[u8], profile: &str) -> Result<Vec<(String, usize, String)>> {
     if bytes.is_empty() {
@@ -249,6 +316,12 @@ pub fn dispatch(op: &str, args: &Value, root: &Path) -> Result<Value> {
             let mut c = Candidate::default();
             c.add(parse(source, &values)?, None)?;
             c.prefix()?;
+            ensure!(
+                !c.review.rules.is_empty()
+                    || !c.review.headers.is_empty()
+                    || !c.review.hosts.is_empty(),
+                "No active Surge rules"
+            );
             Ok(serde_json::to_value(c.review)?)
         }
         "surge.review" => {
@@ -304,6 +377,10 @@ mod tests {
             "[URL Rewrite]\n^https://example.test - reject",
             "[Script]\ntask = type=cron, script-path=task.js",
             "[Host]\na = b",
+            "[MITM]\nhostname = %INSERT%",
+            "[Script]\n[Rule]\nDOMAIN,example.test,DIRECT",
+            "[MITM]\nhostname = api.example.test\nskip-server-cert-verify = true",
+            "#!system=linux\n[Rule]\nDOMAIN,example.test,DIRECT",
             "[MITM]\nca-p12 = external",
             "[Header Rewrite]\n[ header-del X-Test",
             "[Header Rewrite]\n. header-add Host test",
@@ -313,6 +390,15 @@ mod tests {
                 "{input}"
             );
         }
+    }
+    #[test]
+    fn review_displays_only_the_effective_host_order() {
+        let text = "[MITM]\nhostname = old.test\nhostname = *.test\nhostname = %INSERT% -skip.test,other.test\nhostname = %APPEND% example.test:8443";
+        let result = dispatch("surge.inspect", &json!({"source":text}), Path::new("/")).unwrap();
+        assert_eq!(
+            result["hosts"],
+            json!(["-skip.test", "other.test", "*.test", "example.test:8443"])
+        );
     }
     #[test]
     fn policy_and_scope_require_approval() {

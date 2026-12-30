@@ -1,137 +1,102 @@
 import Foundation
 
-public struct MitmCaptureEntry: Decodable, Identifiable, Sendable, Equatable {
-    public struct Snapshot: Decodable, Sendable, Equatable {
-        public let startLine: String
-        public let headers: String
-        public let body: String
-        public let bodyState: String
-    }
+/// Metadata-only events are distinct from the explicitly started recorder.
+public struct HTTPSDiagnostic: Decodable, Identifiable, Sendable {
+    public let id: UInt64
+    public let host, phase, result: String
+    public let timeMs, durationUs: UInt64
+    public var date: Date { Date(timeIntervalSince1970: Double(timeMs) / 1_000) }
+}
 
-    public fileprivate(set) var id = ""
-    public let timestamp: Int64
-    public let phase: String
-    public let action: String
-    public let rule: String
-    public let url: String
-    public let outcome: String
-    public let durationMs: Double
-    public let before: Snapshot
-    public let after: Snapshot
+public struct CaptureSession: Decodable, Identifiable, Sendable {
+    public let id: UUID
+    public let startedMs: UInt64
+    public let stopped: String?
+    public let entries: [CaptureSummary]
+    public let bytes: Int64
+}
 
-    public var date: Date { Date(timeIntervalSince1970: Double(timestamp) / 1_000) }
+public struct SavedCapture: Decodable, Identifiable, Sendable {
+    public let id: UUID
+    public let startedMs: UInt64
+    public let count: Int
+    public let bytes: Int64
+    public var date: Date { Date(timeIntervalSince1970: Double(startedMs) / 1_000) }
+}
 
-    private enum CodingKeys: String, CodingKey {
-        case timestamp, phase, action, rule, url, outcome, durationMs, before, after
+public struct CaptureSummary: Decodable, Identifiable, Sendable {
+    public let index: Int
+    public let method, url: String
+    public let status: Int?
+    public let elapsedMs: UInt64
+    public var id: Int { index }
+    public var destination: String {
+        guard var parts = URLComponents(string: url) else { return "—" }
+        parts.user = nil
+        parts.password = nil
+        parts.query = nil
+        parts.fragment = nil
+        return parts.string ?? "—"
     }
 }
 
-public actor MitmCaptureStore {
-    public static let shared = MitmCaptureStore(directory: FilePath.mitmCaptureDirectory)
-
-    private let directory: URL
-    private var cached: [String: MitmCaptureEntry] = [:]
-
-    init(directory: URL) {
-        self.directory = directory
-    }
-
-    public func loadRecent() throws -> [MitmCaptureEntry] {
-        let files = try publishedFiles()
-        let marker = try readMarker()
-        let recent = files.filter(marker.includes).map(\.url)
-            .sorted { $0.lastPathComponent > $1.lastPathComponent }.prefix(100)
-        var entries: [MitmCaptureEntry] = []
-        for file in recent {
-            let name = file.lastPathComponent
-            // Published records are immutable. Only new arrivals need their snapshots decoded.
-            if let entry = cached[name] {
-                entries.append(entry)
-                continue
+public struct CaptureRecord: Decodable, Sendable {
+    public struct Message: Decodable, Sendable {
+        public let headers: [[String]]
+        public let bodyBase64: Data
+        public let bytes: UInt64
+        public let truncated: Bool
+        public var preview: String {
+            var lines = headers.compactMap { $0.count == 2 ? $0[0] + ": " + $0[1] : nil }
+            if !bodyBase64.isEmpty {
+                lines.append("")
+                lines.append(String(data: bodyBase64, encoding: .utf8) ?? bodyBase64.base64EncodedString())
             }
-            // Even maximally escaped JSON for one bounded pair of snapshots fits within 512 KiB.
-            let maxBytes = 512 * 1024
-            guard let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-                  size <= maxBytes,
-                  let data = try? Data(contentsOf: file, options: .mappedIfSafe),
-                  data.count <= maxBytes,
-                  var entry = try? JSONDecoder().decode(MitmCaptureEntry.self, from: data)
-            else { continue }
-            entry.id = name
-            entries.append(entry)
-        }
-        cached = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
-        return entries
-    }
-
-    public func clear() throws {
-        let generation = "g" + UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
-        try FileManager.default.createDirectory(
-            at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
-        )
-        // Writers sample this token when a rule matches, before executing the rewrite.
-        try Data(generation.utf8).write(to: clearMarker, options: .atomic)
-        cached.removeAll()
-        let files = try publishedFiles()
-        // A second clear may have completed during enumeration.
-        let marker = try readMarker()
-        for file in files where !marker.includes(file) {
-            do {
-                try FileManager.default.removeItem(at: file.url)
-            } catch where error.isFileNotFound {
-                // The extension can prune older events concurrently.
-                continue
-            }
+            if truncated { lines.append("…") }
+            return lines.joined(separator: "\n")
         }
     }
+    public let request: Message
+    public let upstreamRequest, originResponse, response: Message?
+}
 
-    private var clearMarker: URL { directory.appending(path: ".cleared-through") }
+@MainActor
+public struct MitmCaptureStore {
+    private let transport: any ControllerTransport
 
-    private struct CaptureFile {
-        let url: URL
-        let timestamp: Int64
-        let generation: String?
+    public init(transport: any ControllerTransport) {
+        self.transport = transport
     }
 
-    private struct ClearMarker {
-        var generation = "initial"
-        var legacyCutoff: Int64 = 0
-
-        func includes(_ file: CaptureFile) -> Bool {
-            if let fileGeneration = file.generation { return fileGeneration == generation }
-            return generation == "initial" && file.timestamp > legacyCutoff
-        }
+    private func send(_ method: String, _ path: String, body: Data? = nil) async throws -> Data {
+        let request = ControllerHTTPRequest(method: method, path: path, contentType: "application/json", body: body)
+        let response = try await transport.sendControllerRequest(request, timeout: 8)
+        guard response.isSuccess else { throw ProfileError.httpStatus(response.status) }
+        return response.body
     }
 
-    private func readMarker() throws -> ClearMarker {
-        do {
-            let text = try String(contentsOf: clearMarker, encoding: .utf8).trimmed
-            if text.wholeMatch(of: #/g[0-9a-f]{32}/#) != nil { return ClearMarker(generation: text) }
-            if let cutoff = Int64(text) { return ClearMarker(legacyCutoff: cutoff) }
-            throw CocoaError(.fileReadCorruptFile)
-        } catch where error.isFileNotFound {
-            return ClearMarker()
-        }
+    private func read<T: Decodable>(_ path: String) async throws -> T {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return try decoder.decode(T.self, from: await send("GET", path))
     }
 
-    private func publishedFiles() throws -> [CaptureFile] {
-        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]
-        let files: [URL]
-        do {
-            files = try FileManager.default.contentsOfDirectory(
-                at: directory, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles]
-            )
-        } catch where error.isFileNotFound {
-            return []
-        }
-        return files.compactMap { file in
-            guard let match = file.lastPathComponent.wholeMatch(
-                of: #/([0-9]{13})-[0-9]{19}-[0-9]+(?:-(initial|g[0-9a-f]{32}))?\.json/#
-            ), let timestamp = Int64(match.1),
-               let attributes = try? file.resourceValues(forKeys: keys),
-               attributes.isRegularFile == true, attributes.isSymbolicLink != true
-            else { return nil }
-            return CaptureFile(url: file, timestamp: timestamp, generation: match.2.map(String.init))
-        }
+    public func events() async throws -> [HTTPSDiagnostic] { try await read("/scripts/logs") }
+    public func current() async throws -> CaptureSession? { try await read("/capture") }
+    public func saved() async throws -> [SavedCapture] { try await read("/capture/saved") }
+    public func archived(_ id: UUID) async throws -> CaptureSession {
+        try await read("/capture/saved/" + id.uuidString)
+    }
+    public func detail(session: UUID, index: Int, saved: Bool) async throws -> CaptureRecord {
+        try await read((saved ? "/capture/saved/" : "/capture/") + session.uuidString + "/" + String(index))
+    }
+    public func start(host: String) async throws {
+        let options = try JSONEncoder().encode(["host": host])
+        _ = try await send("POST", "/capture", body: options)
+    }
+    public func stop(_ id: UUID) async throws { _ = try await send("POST", "/capture/" + id.uuidString + "/stop") }
+    public func save(_ id: UUID) async throws { _ = try await send("POST", "/capture/" + id.uuidString + "/save") }
+    public func clear(_ id: UUID, saved: Bool) async throws {
+        _ = try await send("DELETE", (saved ? "/capture/saved/" : "/capture/") + id.uuidString)
     }
 }
