@@ -8,7 +8,7 @@ from pathlib import Path
 from xml.parsers.expat import ExpatError
 from zipfile import BadZipFile, ZipFile
 
-from . import distribution, mihomo, versions, xcode
+from . import distribution, meow, versions, xcode
 from .config import (
     BUILD_DIR, BUNDLE_ID, GEO_DIR, GEO_FILES, PREVIEW_BUNDLE_ID, UI_DIR,
     BuildError, absolute_path, nonempty_file, read_plist, sha256_file,
@@ -25,10 +25,12 @@ def paths(directory: Path, version: str) -> tuple[Path, Path]:
 
 def _check_inputs() -> None:
     resources = [GEO_DIR / name for _, name in GEO_FILES] + [UI_DIR / "index.html"]
-    if not {"device", "macos"} <= mihomo.available_slices() or not all(
+    platforms = meow.BUILD_TARGETS["release"]
+    if not set(platforms) <= meow.available_slices() or not all(
         nonempty_file(path) for path in resources
     ):
         raise BuildError("missing release inputs. Run: python3 build.py setup --target release --assets")
+    meow.verify_distribution(*platforms)
 
 
 def verify_ipa(path: Path, version: str, build: str) -> None:

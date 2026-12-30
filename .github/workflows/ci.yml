@@ -16,21 +16,20 @@ concurrency:
   cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
-  go:
-    name: Go tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
+  rust:
+    name: Rust core tests (macOS)
+    runs-on: macos-26
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           submodules: recursive
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: libmihomo/go.mod
-          cache-dependency-path: libmihomo/go.sum
-      - name: Test libmihomo
-        run: python3 build.py test go
+      - uses: ./.github/actions/prepare-rust
+      - name: Check the Rust wrapper and run its locked tests
+        run: |
+          python3 build.py lint rust
+          python3 build.py test rust
 
   python:
     name: Python build script tests
@@ -49,7 +48,7 @@ jobs:
   swift:
     name: Swift tests (iOS Simulator)
     runs-on: macos-26
-    timeout-minutes: 35
+    timeout-minutes: 55
     steps:
       - &checkout-apple
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -69,7 +68,7 @@ jobs:
   swift-macos:
     name: Swift tests (macOS)
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 65
     steps:
       - *checkout-apple
       - uses: ./.github/actions/prepare-apple

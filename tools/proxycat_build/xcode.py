@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import ctypes
-import errno
 import os
 import tempfile
 from pathlib import Path
@@ -12,7 +10,7 @@ from . import project
 from .config import (
     BUILD_DIR, DEFAULT_DEVICE_DESTINATION, DEFAULT_SCHEME, DEFAULT_SIM_DESTINATION,
     PREVIEW_BUNDLE_ID, ROOT, XCODEPROJ_PATH, BuildError, app_bundle_id,
-    resolve_configuration, resolve_team,
+    replace_bundle, resolve_configuration, resolve_team,
 )
 from .process import require, run
 
@@ -172,17 +170,7 @@ def install_macos_app(app: Path, applications: Path = Path("/Applications")) -> 
         with tempfile.TemporaryDirectory(dir=applications, prefix=".ProxyCat-") as temp:
             staged = Path(temp) / app.name
             run(["/usr/bin/ditto", app, staged])
-            try:
-                staged.rename(destination)
-            except OSError as error:
-                if error.errno not in (errno.EEXIST, errno.ENOTEMPTY):
-                    raise
-                # Swap complete bundles atomically. The old copy is now in temp.
-                rename_swap = 0x00000002  # RENAME_SWAP in Darwin's sys/stdio.h
-                renamex_np = ctypes.CDLL(None, use_errno=True).renamex_np
-                renamex_np.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
-                if renamex_np(os.fsencode(staged), os.fsencode(destination), rename_swap) != 0:
-                    raise OSError(os.strerror(ctypes.get_errno()))
+            replace_bundle(staged, destination)
     except OSError as error:
         raise BuildError(f"could not install {destination}: {error}") from error
     print(f"==> Installed {destination}", flush=True)

@@ -2,20 +2,23 @@
 
 from __future__ import annotations
 
+import ctypes
+import errno
 import hashlib
 import os
 import plistlib
 import re
 import shutil
+import sys
 from pathlib import Path
 from xml.parsers.expat import ExpatError
 
 ROOT = Path(__file__).resolve().parents[2]
 
-LIBMIHOMO_DIR = ROOT / "libmihomo"
-MIHOMO_DIR = ROOT / "mihomo"
+LIBMEOW_DIR = ROOT / "libmeow"
+MEOW_DIR = ROOT / "meow-rs"
 FRAMEWORKS_DIR = ROOT / "Frameworks"
-XCFRAMEWORK_PATH = FRAMEWORKS_DIR / "Libmihomo.xcframework"
+XCFRAMEWORK_PATH = FRAMEWORKS_DIR / "MeowCore.xcframework"
 XCODEPROJ_PATH = ROOT / "ProxyCat.xcodeproj"
 VERSION_FILE = ROOT / "VERSION"
 BUNDLED_ASSETS_DIR = ROOT / "BundledAssets"
@@ -31,7 +34,7 @@ DEFAULT_GEO_BASE = (
     "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/refs/heads/release"
 )
 # `<remote>[:<local>]` — the release branch ships GeoLite2-ASN.mmdb while
-# mihomo's default geox-url points at ASN.mmdb in the home directory.
+# the app expects ASN.mmdb in its working directory.
 GEO_FILES: tuple[tuple[str, str], ...] = (
     ("geoip.dat", "geoip.dat"),
     ("geosite.dat", "geosite.dat"),
@@ -42,11 +45,6 @@ DEFAULT_UI_TARBALL = (
     "https://github.com/MetaCubeX/metacubexd/releases/latest/download/compressed-dist.tgz"
 )
 
-BUILD_TAGS = "with_gvisor with_low_memory"
-DEFAULT_GOGARBLE = (
-    "github.com/proxycat,github.com/metacubex/mihomo,github.com/metacubex/sing*"
-)
-
 DEFAULT_SCHEME = "Pcat"
 DEFAULT_CONFIGURATION = "Debug"
 DEFAULT_DEVICE_DESTINATION = "generic/platform=iOS"
@@ -55,7 +53,7 @@ DEFAULT_SIM_DESTINATION = "generic/platform=iOS Simulator"
 TOOL_ENV = {
     "xcodegen": "XCODEGEN",
     "xcodebuild": "XCODEBUILD",
-    "gomobile": "GOMOBILE",
+    "cargo": "CARGO",
 }
 
 
@@ -118,6 +116,30 @@ def remove_path(path: Path) -> bool:
     else:
         return False
     return True
+
+
+def replace_bundle(staged: Path, destination: Path) -> None:
+    """Publish a validated bundle staged in a disposable directory on the same volume."""
+    try:
+        staged.rename(destination)
+    except OSError as error:
+        if error.errno not in (errno.EEXIST, errno.ENOTEMPTY):
+            raise
+        if sys.platform == "darwin":
+            # RENAME_SWAP leaves the previous bundle in the staging directory.
+            rename_swap = 0x00000002  # Darwin sys/stdio.h
+            renamex_np = ctypes.CDLL(None, use_errno=True).renamex_np
+            renamex_np.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
+            if renamex_np(os.fsencode(staged), os.fsencode(destination), rename_swap) != 0:
+                raise OSError(os.strerror(ctypes.get_errno()))
+        else:
+            previous = staged.parent / "previous"
+            destination.rename(previous)
+            try:
+                staged.rename(destination)
+            except BaseException:
+                previous.rename(destination)
+                raise
 
 
 def sha256_file(path: Path) -> bytes:

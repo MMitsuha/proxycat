@@ -1,5 +1,5 @@
 name: Prepare ProxyCat for Xcode
-description: Install the pinned toolchain, build the requested mihomo slices and generate the project.
+description: Install the pinned toolchain, build the requested MeowCore slices and generate the project.
 inputs:
   target:
     description: XCFramework slice set for build.py setup
@@ -11,18 +11,14 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-      with:
-        python-version: '3.10'
-    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-      with:
-        go-version-file: libmihomo/go.mod
-        cache-dependency-path: libmihomo/go.sum
-    - name: Install XcodeGen and Go Mobile tools
+    - uses: ./.github/actions/prepare-rust
+    - name: Install XcodeGen and Rust targets
       shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
       run: |
         brew install xcodegen
-        python3 build.py core tools
+        python3 build.py core tools --target "$TARGET"
     - name: Prepare the XCFramework and Xcode project
       shell: bash
       env:

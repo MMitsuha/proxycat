@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import mihomo, project, versions
+from . import meow, project, versions
 from .config import (
     BUILD_DIR, BUNDLE_ID, DEFAULT_DEVICE_DESTINATION, DEFAULT_SCHEME, ROOT, XCODEPROJ_PATH,
     BuildError, absolute_path, add_configuration, add_derived_data, add_platform, add_team,
@@ -159,9 +159,11 @@ def archive(
     if path.exists() or path.is_symlink():
         raise BuildError(f"archive already exists: {path}")
     required = "device" if platform == "ios" else "macos"
-    if required not in mihomo.available_slices():
-        mihomo.initialize()
-        mihomo.build(target="all")
+    if required not in meow.available_slices():
+        meow.initialize()
+        meow.build(target="release")
+    else:
+        meow.verify_distribution(required)
     project.generate(team=team)
     root.mkdir(parents=True, exist_ok=True)
     options = ["-derivedDataPath", absolute_path(derived_data)] if derived_data else []

@@ -17,7 +17,7 @@ from . import (
     development,
     distribution,
     doctor,
-    mihomo,
+    meow,
     project,
     quality,
     release,
@@ -33,6 +33,7 @@ from .output import Display, execute, publish
 
 _EXAMPLES = """\
 Quick start
+  python3 build.py core tools
   python3 build.py setup --assets
   python3 build.py build sim
   python3 build.py build device --team ABCDE12345
@@ -47,12 +48,6 @@ Run 'python3 build.py COMMAND --help' for options. See docs/build.md for the ful
 # Translate only the command prefix. Values, refs and arguments after -- are opaque.
 _LEGACY = {
     "all": ("setup",),
-    "all-obf": ("setup",),
-    "libmihomo": ("core", "build"),
-    "libmihomo-obf": ("core", "build"),
-    "mihomo-init": ("core", "init"),
-    "mihomo-upgrade": ("core", "update"),
-    "mihomo-checkout": ("core", "checkout"),
     "sim": ("build", "sim"),
     "macos": ("build", "macos"),
     "geo-assets": ("assets", "fetch", "geo"),
@@ -103,10 +98,7 @@ def _parse_args(parser: argparse.ArgumentParser, argv: list[str]) -> argparse.Na
         not rest or (rest[0].startswith("-") and rest[0] not in ("-h", "--help"))
     ):
         argv = ["build", "device", *rest]
-    args = parser.parse_args(prefix + argv)
-    if name in ("all-obf", "libmihomo-obf"):
-        args.obfuscate = True
-    return args
+    return parser.parse_args(prefix + argv)
 
 
 def _commands(
@@ -131,28 +123,20 @@ def _commands(
 
 def _core_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
-        "--target", default="all", choices=tuple(mihomo.BUILD_TARGETS),
+        "--target", default="all", choices=tuple(meow.BUILD_TARGETS),
         type=lambda value: "macos" if value == "mac" else value,
-        help="XCFramework slices to produce (default: all)",
+        help="Apple targets (default: all)",
     )
-    group = parser.add_mutually_exclusive_group()
-    group.add_argument("--obfuscate", action="store_true", help="build through garble")
-    group.add_argument(
-        "--no-obfuscate", dest="obfuscate", action="store_false", help="force a plain build"
-    )
-    parser.set_defaults(obfuscate=None)
-    parser.add_argument("--garble-flags", help='extra flags, e.g. --garble-flags="-literals -tiny"')
-    parser.add_argument("--gomobile", help="executable path (default: $GOMOBILE or gomobile)")
 
 
 def _core_commands(parser: argparse.ArgumentParser) -> None:
     add = _commands(parser, "action")
-    add("init", "Initialize the mihomo submodule", mihomo.initialize)
-    add("tools", "Install gomobile and gobind at the pinned Go module version", mihomo.install_tools)
-    _core_options(add("build", "Build Libmihomo.xcframework", mihomo.build))
-    add("update", "Check out origin/Meta and rebuild all slices", mihomo.upgrade)
-    checkout = add("checkout", "Check out a mihomo revision and rebuild all slices", mihomo.checkout)
-    checkout.add_argument("ref", help="tag, commit or branch in the mihomo submodule")
+    add("init", "Initialize and verify the pinned meow-rs submodule", meow.initialize)
+    _core_options(add("tools", "Install Rust standard libraries for Apple targets", meow.install_tools))
+    _core_options(add("build", "Build MeowCore.xcframework with Cargo", meow.build))
+    add("update", "Check out meow-rs origin/main and refresh Cargo.lock", meow.upgrade)
+    checkout = add("checkout", "Check out a meow-rs revision and refresh Cargo.lock", meow.checkout)
+    checkout.add_argument("ref", help="tag, commit or branch in the meow-rs submodule")
 
 
 def _build_commands(parser: argparse.ArgumentParser) -> None:
@@ -177,7 +161,7 @@ def _build_commands(parser: argparse.ArgumentParser) -> None:
 def _test_commands(parser: argparse.ArgumentParser) -> None:
     add = _commands(parser, "suite")
     add("python", "Run the build tool tests", workflows.test_python)
-    add("go", "Run the libmihomo Go tests", workflows.test_go)
+    add("rust", "Run cargo test --locked in libmeow", workflows.test_rust)
     sim = add("sim", "Run tests on an iOS Simulator", xcode.test, simulator=True)
     mac = add("macos", "Run tests on this Mac", xcode.test, simulator=False)
     sim.add_argument("--destination", help="override $SIMULATOR_UDID or $SIM_DESTINATION")
@@ -221,13 +205,13 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     add = _commands(parser)
-    setup = add("setup", "Initialize mihomo, build the core and recreate the project", workflows.setup)
+    setup = add("setup", "Initialize meow-rs, build the core and recreate the project", workflows.setup)
     _core_options(setup)
     setup.add_argument(
         "--assets", dest="fetch_assets", action="store_true", help="also fetch geo and UI assets"
     )
     _build_commands(add("build", "Build the app for sim, device or macOS"))
-    _core_commands(add("core", "Manage mihomo and build the XCFramework"))
+    _core_commands(add("core", "Manage meow-rs and build the XCFramework"))
     generate = add("project", "Generate ProxyCat.xcodeproj with XcodeGen", _generate_project)
     add_team(setup, generate)
     generate.add_argument(
@@ -235,7 +219,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     _asset_commands(add("assets", "Fetch or clear assets and export the app icon"))
     development.register(add, _commands)
-    _test_commands(add("test", "Run Python, Go, Library or UI tests"))
+    _test_commands(add("test", "Run Python, Rust, Library or UI tests"))
     quality.register(add, _commands)
     signing.register(add, _commands)
     distribution.register(add, _commands)
@@ -244,8 +228,8 @@ def _parser() -> argparse.ArgumentParser:
     release.register(add, _commands)
     remove = add("clean", "Remove generated build products", clean.clean)
     remove.add_argument("target", choices=clean.TARGETS, nargs="?", default="all")
-    remove.add_argument("--go-cache", action="store_true", help="also clear the shared Go cache")
-    add("doctor", "Check the toolchain, submodule and generated files", doctor.doctor)
+    remove.add_argument("--rust-cache", action="store_true", help="also remove local libmeow/target build artifacts")
+    _core_options(add("doctor", "Check the toolchain, submodule and generated files", doctor.doctor))
     return parser
 
 

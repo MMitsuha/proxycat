@@ -28,7 +28,7 @@ class CommandOutputTests(unittest.TestCase):
             for args, action in (
                 (["--json", "setup", "--assets", "--dry-run"], "setup"),
                 (["assets", "--dry-run", "fetch", "geo", "--json"], "assets fetch"),
-                (["--dry-run", "clean", "--go-cache", "--json"], "clean"),
+                (["--dry-run", "clean", "--rust-cache", "--json"], "clean"),
                 (["--json", "sim", "--dry-run"], "build sim"),
                 (["build", "--dry-run", "sim", "--json"], "build sim"),
                 (["assets", "--json", "geo", "--dry-run"], "assets fetch"),
@@ -84,7 +84,7 @@ class CommandOutputTests(unittest.TestCase):
                 "release prepare 1.2.3", "release tag 1.2.3", "release github",
                 "asc upload macos", "asc submit ios", "asc release ios",
                 "testflight distribute --group QA", "testflight expire --build 12",
-                "testflight upload ios", "version set 1.2.3", "deps update mihomo",
+                "testflight upload ios", "version set 1.2.3", "deps update meow-rs",
             ):
                 with self.subTest(command=args):
                     code, output, _ = self.invoke(*args.split(), "--dry-run", "--json")

@@ -49,14 +49,20 @@ targets:
       - path: Library
       # Preserve the asset directory structure inside Library.framework.
       # `BundledAssets.installIfNeeded()` copies these embedded files into
-      # the App Group working directory before mihomo starts.
+      # the App Group working directory before meow-rs starts.
       - path: BundledAssets
         type: folder
         buildPhase: resources
         optional: true
     dependencies:
-      - framework: Frameworks/Libmihomo.xcframework
+      - framework: Frameworks/MeowCore.xcframework
+        link: true
         embed: false
+      - sdk: SystemConfiguration.framework
+      - sdk: Security.framework
+      - sdk: CoreFoundation.framework
+      - sdk: IOKit.framework
+        destinationFilters: [macOS]
       - sdk: libresolv.tbd
     scheme:
       testTargets:
@@ -74,6 +80,8 @@ targets:
           - "@executable_path/Frameworks"
           - "@loader_path/Frameworks"
         LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]: "$(inherited) @loader_path/../../.."
+        # BoringSSL and the meow-rs logbook use the system C++ and SQLite libraries.
+        OTHER_LDFLAGS: "$(inherited) -lc++ -lsqlite3"
         PRODUCT_BUNDLE_IDENTIFIER: io.proxycat.Library
         SKIP_INSTALL: YES
 
@@ -133,9 +141,6 @@ targets:
       - target: PcatExtension
         embed: true
         codeSign: true
-      - framework: Frameworks/Libmihomo.xcframework
-        embed: false
-      - sdk: libresolv.tbd
     scheme:
       testTargets:
         - PcatUITests
@@ -220,9 +225,6 @@ targets:
     dependencies:
       - target: Library
         embed: false
-      - framework: Frameworks/Libmihomo.xcframework
-        embed: false
-      - sdk: libresolv.tbd
     settings:
       base:
         CODE_SIGN_ENTITLEMENTS: PcatExtension/PcatExtension.entitlements

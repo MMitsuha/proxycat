@@ -33,7 +33,7 @@ jobs:
     name: Build unsigned IPA and macOS preview DMG
     needs: checks
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 90
     outputs:
       artifact: ${{ steps.upload.outputs.artifact-id }}
     steps:

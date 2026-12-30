@@ -100,7 +100,11 @@ class MainRepoDryRunAndErrorE2ETests(unittest.TestCase):
             (["build", "macos", "--adhoc", "--run", "--dry-run", "--json"], "build macos", "Launch app"),
             (["sim", "--dry-run", "--json"], "build sim", "Compile for sim"),
             (["test", "python", "--dry-run", "--json"], "test python", None),
-            (["test", "go", "--dry-run", "--json"], "test go", None),
+            (["test", "rust", "--dry-run", "--json"], "test rust", "Run cargo test --locked in libmeow"),
+            (["setup", "--target", "release", "--assets", "--dry-run", "--json"], "setup",
+             "MACOSX_DEPLOYMENT_TARGET=14.0 cargo build --locked --release --target x86_64-apple-darwin --lib (libmeow)"),
+            (["core", "tools", "--target", "device", "--dry-run", "--json"], "core tools",
+             "rustup target add aarch64-apple-ios"),
             (["test", "macos", "--ui", "--only", "MainWindowUITests", "--dry-run", "--json"], "test macos", None),
             (["test", "sim", "--destination", "id=SIM", "--dry-run", "--json"], "test sim", None),
             (["test", "snapshots", "--device", "iPhone 17 Pro", "--dry-run", "--json"], "test snapshots", None),
@@ -120,7 +124,7 @@ class MainRepoDryRunAndErrorE2ETests(unittest.TestCase):
             (["release", "package", "--dry-run", "--json"], "release package", "Save both packages locally without publishing"),
             (["release", "github", "--version", "9.9.9", "--draft", "--dry-run", "--json"], "release github", "Create the GitHub release and attach files"),
             (["clean", "--dry-run", "--json"], "clean", "Remove build/"),
-            (["clean", "core", "--go-cache", "--dry-run", "--json"], "clean", "Clear the shared Go build cache"),
+            (["clean", "core", "--rust-cache", "--dry-run", "--json"], "clean", "Remove libmeow/target/"),
             (["testflight", "notes", "--preview", "--dry-run", "--json"], "testflight notes", "Render TestFlight notes locally without contacting Apple"),
         ]
         results = _run_batch([(tuple(argv), None) for argv, _, _ in cases])
@@ -312,6 +316,36 @@ class IsolatedGitRepoE2ETests(unittest.TestCase):
     def run_repo_cli(self, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         return _run_cli(*args, script=self.repo / "build.py", cwd=self.repo, env=env or self.env)
 
+    def pin_core(self) -> str:
+        (self.repo / "libmeow").mkdir()
+        self.git("init", "--quiet", "--template=", "meow-rs")
+        (self.repo / "meow-rs/Cargo.toml").write_text('[workspace.package]\nversion = "0.34.1"\n')
+        self.git("-C", "meow-rs", "add", "Cargo.toml")
+        self.git("-C", "meow-rs", "commit", "-qm", "Core fixture")
+        self.git("add", "meow-rs")
+        self.git("commit", "-qm", "Pin core")
+        return self.git("-C", "meow-rs", "rev-parse", "HEAD")
+
+    def test_gitlink_and_clean_source_required_before_using_locked_cargo(self) -> None:
+        commit = self.pin_core()
+        version = _parse_json(self, self.run_repo_cli("version", "--json"))["result"]
+        self.assertEqual((version["meow_version"], version["meow_commit"]), ("0.34.1", commit))
+        _make_stub_tool(self.bin_dir, "cargo", '#!/bin/sh\necho "$@" > args\n')
+        env = dict(self.env, PATH=f"{self.bin_dir}{os.pathsep}{self.env['PATH']}")
+        run = self.run_repo_cli("test", "rust", "--json", env=env)
+        self.assertEqual(run.returncode, 0, run.stdout)
+        marker = self.repo / "libmeow/args"
+        self.assertEqual(marker.read_text(), "test --locked\n")
+        marker.unlink()
+        (self.repo / "meow-rs/dirty").touch()
+        dirty = self.run_repo_cli("core", "init", "--json", env=env)
+        self.assertIn("local changes", _parse_json(self, dirty)["error"])
+        (self.repo / "meow-rs/dirty").unlink()
+        self.git("-C", "meow-rs", "commit", "--allow-empty", "-qm", "Other revision")
+        mismatch = self.run_repo_cli("test", "rust", "--json", env=env)
+        self.assertIn("gitlink", _parse_json(self, mismatch)["error"])
+        self.assertFalse(marker.exists())
+
     def test_version_lifecycle_reads_and_updates_isolated_git_repo(self) -> None:
         proc = self.run_repo_cli("version", "--json")
         self.assertEqual(proc.returncode, 0)
@@ -424,19 +458,23 @@ class IsolatedGitRepoE2ETests(unittest.TestCase):
         self.assertFalse((self.repo / "build").exists())
 
         # Real doctor against synthetic toolchain directory.
-        for tool in ("go", "git", "xcodegen", "xcodebuild", "gomobile", "gobind"):
+        self.pin_core()
+        for tool in ("cargo", "rustc", "xcodegen", "xcodebuild", "xcrun", "cmake"):
             _make_stub_tool(self.bin_dir, tool)
+        (self.bin_dir / "git").symlink_to(shutil.which("git"))
+        _make_stub_tool(self.bin_dir, "rustup", "#!/bin/sh\necho 'aarch64-apple-ios aarch64-apple-ios-sim "
+                        "x86_64-apple-ios aarch64-apple-darwin x86_64-apple-darwin'\n")
         doctor_env = _clean_env(HOME=str(self.home), PATH=str(self.bin_dir))
         doc_ok = self.run_repo_cli("doctor", "--json", env=doctor_env)
         self.assertEqual(doc_ok.returncode, 0, doc_ok.stdout)
         self.assertTrue(_parse_json(self, doc_ok)["ok"])
 
-        (self.bin_dir / "gomobile").unlink()
+        (self.bin_dir / "cargo").unlink()
         doc_fail = self.run_repo_cli("doctor", "--json", env=doctor_env)
         self.assertEqual(doc_fail.returncode, 1)
         payload = _parse_json(self, doc_fail)
         self.assertFalse(payload["ok"])
-        self.assertTrue(any("gomobile" in line for line in payload.get("messages", [])))
+        self.assertTrue(any("cargo" in line for line in payload.get("messages", [])))
 
 
 if __name__ == "__main__":

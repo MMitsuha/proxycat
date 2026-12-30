@@ -1,0 +1,25 @@
+name: Prepare the ProxyCat Rust toolchain
+description: Use the toolchain pinned by the meow-rs gitlink and cache Cargo downloads.
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: '3.10'
+    - name: Verify the core checkout and install the pinned Rust toolchain
+      shell: bash
+      run: |
+        python3 build.py core init
+        toolchain=$(sed -n 's/^channel = "\([^"]*\)"/\1/p' meow-rs/rust-toolchain.toml)
+        test -n "$toolchain"
+        rustup toolchain install "$toolchain" --profile minimal --component rustfmt --no-self-update
+        echo "RUSTUP_TOOLCHAIN=$toolchain" >> "$GITHUB_ENV"
+        command -v cmake || brew install cmake
+    - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      with:
+        path: |
+          ~/.cargo/registry/index/
+          ~/.cargo/registry/cache/
+          ~/.cargo/git/db/
+        key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('libmeow/Cargo.lock', 'meow-rs/rust-toolchain.toml') }}

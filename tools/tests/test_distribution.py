@@ -30,10 +30,11 @@ class DistributionTests(unittest.TestCase):
         stack.enter_context(patch.object(dist, "BUILD_DIR", self.root))
         stack.enter_context(patch.object(dist, "require", side_effect=lambda name: name))
         self.generate = stack.enter_context(patch.object(dist.project, "generate"))
-        self.slices = stack.enter_context(patch.object(dist.mihomo, "available_slices",
+        self.slices = stack.enter_context(patch.object(dist.meow, "available_slices",
                                                        return_value={"device", "macos"}))
-        self.initialize = stack.enter_context(patch.object(dist.mihomo, "initialize"))
-        self.build = stack.enter_context(patch.object(dist.mihomo, "build"))
+        self.verify = stack.enter_context(patch.object(dist.meow, "verify_distribution"))
+        self.initialize = stack.enter_context(patch.object(dist.meow, "initialize"))
+        self.build = stack.enter_context(patch.object(dist.meow, "build"))
         self.run = stack.enter_context(patch.object(dist, "run", side_effect=self.fake_tool))
         stack.enter_context(patch("subprocess.run", side_effect=AssertionError("unexpected tool")))
         self.plists = []
@@ -65,6 +66,7 @@ class DistributionTests(unittest.TestCase):
         paths = self.invoke("archive", "all", "--output", str(output), "--team", "TEAM")
         self.assertEqual(self.generate.call_count, 2)
         self.build.assert_not_called()
+        self.assertEqual([call.args for call in self.verify.call_args_list], [("device",), ("macos",)])
         for platform, path, call in zip(("ios", "macos"), paths, self.run.call_args_list):
             self.assertEqual(path.parent, output)
             self.assertEqual(dist.latest_archive(platform, output=output), path)
@@ -81,10 +83,17 @@ class DistributionTests(unittest.TestCase):
         self.slices.return_value = {"sim", "macos"}
         path = self.invoke("archive", "ios", "-c", "Debug", "--derived-data", str(self.root))
         self.initialize.assert_called_once()
-        self.build.assert_called_once_with(target="all")
+        self.build.assert_called_once_with(target="release")
         self.assertIn("Debug", self.run.call_args.args[0])
         self.assertIn("-derivedDataPath", self.run.call_args.args[0])
         self.assertEqual(dist.latest_archive("ios"), path)
+
+    def test_signed_archive_rejects_unverified_cached_meowcore_before_invoking_xcode(self):
+        self.verify.side_effect = BuildError("wrong Apple SDK")
+        with self.assertRaisesRegex(BuildError, "wrong Apple SDK"):
+            dist.archive("ios")
+        self.run.assert_not_called()
+        self.generate.assert_not_called()
 
     def test_archive_preflight_runs_before_core_and_project(self):
         for changes in ({"XCODE_DEVELOPMENT_TEAM": ""}, {"PROXYCAT_BUILD_NUMBER": "../bad"},

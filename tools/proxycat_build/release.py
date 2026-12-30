@@ -172,7 +172,7 @@ def _unused_tag(version: str) -> None:
 def check(*, skip_tests: bool = False, team: str | None = None) -> dict:
     _clean()
     modules = _git("submodule", "status", "--recursive").splitlines()
-    if (not any(re.match(r"^ [a-f0-9]+ mihomo(?: |$)", line) for line in modules)
+    if (not any(re.match(r"^ [a-f0-9]+ meow-rs(?: |$)", line) for line in modules)
             or any(not line.startswith(" ") for line in modules)):
         raise BuildError("initialize and check out the pinned submodules before release")
     version = _version()
@@ -186,7 +186,7 @@ def check(*, skip_tests: bool = False, team: str | None = None) -> dict:
 
     signing = doctor(team=team, strict=True)
     if not skip_tests:
-        workflows.test_go()
+        workflows.test_rust()
         workflows.test_python()
         xcode.test(simulator=False, ui=False)
         _clean()
@@ -374,7 +374,7 @@ def register(add, commands) -> None:
     group = commands(add("release", "Check, prepare or publish a ProxyCat release"), "action")
     checks = group("check", "Check checkout, versions, signing, extensions and tests", check)
     add_team(checks)
-    checks.add_argument("--skip-tests", action="store_true", help="skip Go, Python and Swift tests")
+    checks.add_argument("--skip-tests", action="store_true", help="skip Rust, Python and Swift tests")
     prep = group("prepare", "Archive pending notes, update VERSION and regenerate Xcode", prepare)
     prep.add_argument("--notes-file", type=Path, help="curated Markdown groups for the new release")
     tagging = group("tag", "Create a local annotated tag on the prepared commit", tag)

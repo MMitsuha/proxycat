@@ -32,7 +32,8 @@ _STATIC_STEPS: dict[str, list[str]] = {
     "release prepare": ["Validate version and release notes",
                         "Update VERSION and archive the unreleased changelog",
                         "Regenerate the Xcode project"],
-    "release package": ["Archive an unsigned iOS device app and verify the IPA and extensions",
+    "release package": ["Verify MeowCore device and macOS slices and bundled assets",
+                        "Archive an unsigned iOS device app and verify the IPA and extensions",
                         "Build the isolated macOS preview without VPN and verify the DMG",
                         "Save both packages locally without publishing"],
     "release github": ["Verify the release tag and select release files",
@@ -45,19 +46,33 @@ def _steps(command: str, args: dict, summary: str) -> list[str]:
     if command in _STATIC_STEPS:
         return list(_STATIC_STEPS[command])
     platform = args.get("platform") or command.split()[-1]
-    if command == "setup":
-        return [
-            "Initialize the mihomo submodule",
-            *(["Fetch geo and UI assets"] if args.get("fetch_assets") else []),
-            f"Build {args['target']} XCFramework slices",
-            "Recreate ProxyCat.xcodeproj, preserving user settings",
-        ]
+    if command in ("setup", "core tools", "core build"):
+        from .meow import BUILD_TARGETS, SLICES, triples
+
+        target = args["target"]
+        if command == "core tools":
+            return ["rustup target add " + " ".join(triples(target))]
+        steps = ["Initialize and verify the meow-rs gitlink" if command == "setup" else "Verify the meow-rs gitlink"]
+        if args.get("fetch_assets"):
+            steps.append("Fetch geo and UI assets")
+        for name in BUILD_TARGETS[target]:
+            spec = SLICES[name]
+            deployment = "=".join(spec.deployment)
+            for triple in spec.architectures.values():
+                steps.append(f"{deployment} cargo build --locked --release --target {triple} --lib (libmeow)")
+            if len(spec.architectures) > 1:
+                steps.append(f"lipo -create {' '.join(spec.architectures)} for {name}")
+        steps.extend(["xcodebuild -create-xcframework with libmeowcore.a and libmeow/include",
+                      "Verify architectures, deployment targets, headers and symbols before replacing MeowCore.xcframework"])
+        if command == "setup":
+            steps.append("Recreate ProxyCat.xcodeproj, preserving user settings")
+        return steps
     if command == "clean":
-        targets = {"core": "Libmihomo.xcframework", "project": "ProxyCat.xcodeproj", "build": "build/"}
+        targets = {"core": "MeowCore.xcframework", "project": "ProxyCat.xcodeproj", "build": "build/"}
         selected = args["target"]
         steps = [f"Remove {path}" for name, path in targets.items() if selected in ("all", name)]
-        if args["go_cache"]:
-            steps.append("Clear the shared Go build cache")
+        if args["rust_cache"]:
+            steps.append("Remove libmeow/target/")
         return steps
     if command.startswith(("build ", "run ")):
         if args.get("app"):
@@ -68,9 +83,12 @@ def _steps(command: str, args: dict, summary: str) -> list[str]:
             *(["Install app"] if args.get("install") or command in ("run sim", "run device") else []),
             *(["Launch app"] if command.startswith("run ") or args.get("launch") else []),
         ]
+    if command in ("archive ios", "archive macos", "archive all"):
+        return ["Verify MeowCore slices or build missing release inputs", summary]
     if command.startswith(("asc upload", "testflight upload", "asc validate")):
         return [
-            "Read archive metadata" if args.get("archive") else f"Archive ProxyCat for {platform}",
+            *(["Read archive metadata"] if args.get("archive") else
+              ["Verify MeowCore slices or build missing release inputs", f"Archive ProxyCat for {platform}"]),
             "Verify bundle ID, platform, version and build number",
             *(["Check App Store Connect for a duplicate build"] if "upload" in command else []),
             "Run Xcode validation" if "validate" in command else "Upload the archive to App Store Connect",
@@ -82,7 +100,7 @@ def _steps(command: str, args: dict, summary: str) -> list[str]:
         if args.get("lint"):
             steps.append("Run source linters")
         if not args.get("skip_tests"):
-            steps.append(f"Run Go, Python and {args.get('swift', 'macos')} Library tests")
+            steps.append(f"Run Rust, Python and {args.get('swift', 'macos')} Library tests")
         return steps
     if command == "format" and args.get("check"):
         return ["Check formatting without editing source files"]

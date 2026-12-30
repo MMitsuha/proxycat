@@ -1,21 +1,19 @@
-"""Version discovery and ldflags assembly."""
+"""Application and embedded meow-rs version discovery."""
 
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Mapping
-from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 
 from .config import (
-    BUILD_TAGS,
-    MIHOMO_DIR,
+    MEOW_DIR,
     ROOT,
     VERSION_FILE,
     BuildError,
 )
-from .process import capture, git_capture, git_succeeds
+from .process import capture, git_capture
 
 DEFAULT_MARKETING_VERSION = "0.1.0"
 DEFAULT_BUILD_NUMBER = "1"
@@ -63,89 +61,31 @@ def print_version() -> dict:
     env = project_env()
     try:
         describe = capture(["git", "describe", "--tags", "--always", "--dirty"], cwd=ROOT)
+        revision = git_capture(MEOW_DIR, "rev-parse", "HEAD") if (MEOW_DIR / ".git").exists() else None
     except BuildError:
-        describe = None
+        describe = revision = None
+    core = meow_version() if revision else None
     print(f"MARKETING_VERSION  {env['PROXYCAT_MARKETING_VERSION']}")
     print(f"BUILD_NUMBER       {env['PROXYCAT_BUILD_NUMBER']}")
     print(f"GIT_DESCRIBE       {describe or 'unknown'}")
+    print(f"MEOW_VERSION       {core or 'unknown'}")
+    print(f"MEOW_COMMIT        {revision or 'uninitialized'}")
     print(f"DEVELOPMENT_TEAM   {env['XCODE_DEVELOPMENT_TEAM'] or '<unset>'}")
     return {
         "version": env["PROXYCAT_MARKETING_VERSION"],
         "build_number": env["PROXYCAT_BUILD_NUMBER"],
         "git_describe": describe,
+        "meow_version": core,
+        "meow_commit": revision,
         "team": env["XCODE_DEVELOPMENT_TEAM"] or None,
     }
 
 
-def _git_short(directory: Path, length: int) -> str | None:
-    return git_capture(directory, "rev-parse", f"--short={length}", "HEAD")
-
-
-def resolve_mihomo_version(mihomo_dir: Path = MIHOMO_DIR) -> str:
-    short = _git_short(mihomo_dir, 7)
-    if short is None:
-        return "unknown"
-
-    exact = git_capture(mihomo_dir, "describe", "--tags", "--exact-match", "HEAD")
-    if exact:
-        return exact
-    if git_succeeds(mihomo_dir, "merge-base", "--is-ancestor", "HEAD", "origin/Meta"):
-        return f"meta-{short}"
-    if git_succeeds(mihomo_dir, "merge-base", "--is-ancestor", "HEAD", "origin/Alpha"):
-        return f"alpha-{short}"
-    return git_capture(mihomo_dir, "describe", "--tags", "--always") or short
-
-
-def compose_ldflags(
-    *, version: str, build_time: str, wrapper_tag: str, mihomo_commit: str, wrapper_commit: str,
-) -> str:
-    values = {
-        "github.com/metacubex/mihomo/constant.Version": version,
-        "github.com/metacubex/mihomo/constant.BuildTime": build_time,
-        "github.com/proxycat/libmihomo.wrapperBuildTime": build_time,
-        "github.com/proxycat/libmihomo.wrapperBuildTag": wrapper_tag,
-        "github.com/proxycat/libmihomo.mihomoCommit": mihomo_commit,
-        "github.com/proxycat/libmihomo.wrapperCommit": wrapper_commit,
-    }
-    return " ".join(["-s", "-w", *(f"-X '{key}={val}'" for key, val in values.items())])
-
-
-@dataclass(frozen=True, slots=True)
-class MihomoBuildInfo:
-    version: str
-    mihomo_commit: str
-    wrapper_commit: str
-    build_time: str
-    build_tags: str
-    wrapper_tag: str
-    ldflags: str
-
-
-def mihomo_build_info(
-    *,
-    obfuscated: bool,
-    root: Path = ROOT,
-    mihomo_dir: Path = MIHOMO_DIR,
-    build_tags: str = BUILD_TAGS,
-    build_time: str | None = None,
-) -> MihomoBuildInfo:
-    stamp = build_time or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    version = resolve_mihomo_version(mihomo_dir)
-    mihomo_commit = _git_short(mihomo_dir, 12) or "unknown"
-    wrapper_commit = _git_short(root, 12) or "unknown"
-    wrapper_tag = build_tags + (" +public" if obfuscated else "")
-    return MihomoBuildInfo(
-        version=version,
-        mihomo_commit=mihomo_commit,
-        wrapper_commit=wrapper_commit,
-        build_time=stamp,
-        build_tags=build_tags,
-        wrapper_tag=wrapper_tag,
-        ldflags=compose_ldflags(
-            version=version,
-            build_time=stamp,
-            wrapper_tag=wrapper_tag,
-            mihomo_commit=mihomo_commit,
-            wrapper_commit=wrapper_commit,
-        ),
-    )
+def meow_version(directory: Path = MEOW_DIR) -> str:
+    # Match the workspace.package value used by libmeow/build.rs on Python 3.10 too.
+    manifest = (directory / "Cargo.toml").read_text(encoding="utf-8")
+    section = manifest.partition("[workspace.package]")[2].split("[", 1)[0]
+    match = re.search(r'^version\s*=\s*"([^"]+)"', section, re.MULTILINE)
+    if not match:
+        raise BuildError("missing meow-rs workspace package version")
+    return match[1]

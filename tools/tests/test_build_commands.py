@@ -1,20 +1,22 @@
-"""Exercise build commands without requiring the Apple or Go toolchains."""
+"""Exercise build commands without requiring the Apple or Rust toolchains."""
 
 from __future__ import annotations
 
 import io
+import json
 import os
 import plistlib
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
 import build as entrypoint
-from tools.proxycat_build import assets, clean, cli, mihomo, project, xcode
+from tools.proxycat_build import assets, clean, cli, meow, project, workflows, xcode
 from tools.proxycat_build.cli import main
 from tools.proxycat_build.config import BUILD_DIR, BuildError
 
@@ -24,12 +26,6 @@ class CompatibilityTests(unittest.TestCase):
         parser = cli._parser()
         for old, new in (
             (["all"], ["setup"]),
-            (["all-obf"], ["setup", "--obfuscate"]),
-            (["libmihomo", "--target", "mac"], ["core", "build", "--target", "macos"]),
-            (["libmihomo-obf"], ["core", "build", "--obfuscate"]),
-            (["mihomo-init"], ["core", "init"]),
-            (["mihomo-upgrade"], ["core", "update"]),
-            (["mihomo-checkout", "sim"], ["core", "checkout", "sim"]),
             (["assets"], ["assets", "fetch"]),
             (["assets", "ui"], ["assets", "fetch", "ui"]),
             (["geo-assets"], ["assets", "fetch", "geo"]),
@@ -62,42 +58,35 @@ class DiagnosticTests(unittest.TestCase):
         for value in env.values():
             self.assertIn(value, out.getvalue())
 
-    def test_doctor_checks_configured_tools_even_when_defaults_are_on_path(self) -> None:
+    def test_doctor_checks_configured_tools_and_apple_targets(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for name in ("python3", "go", "git", "xcodegen", "xcodebuild", "gomobile", "gobind"):
+            for name in ("cargo", "rustc", "rustup", "git", "xcodegen", "xcodebuild", "cmake", "xcrun"):
                 (root / name).symlink_to(sys.executable)
             env = {"PATH": tmp}
-            for name in ("xcodegen", "xcodebuild", "gomobile"):
+            for name in ("xcodegen", "xcodebuild", "cargo"):
                 tool = root / f"custom-{name}"
                 tool.symlink_to(sys.executable)
                 env[name.upper()] = os.path.relpath(tool)
-
-            with patch.dict(os.environ, env, clear=True), redirect_stdout(io.StringIO()) as out:
+            with (
+                patch.dict(os.environ, env, clear=True), redirect_stdout(io.StringIO()) as out,
+                patch.object(meow, "verify_pin", return_value="a" * 40),
+                patch.object(meow, "installed_targets", return_value=set(meow.triples("all"))) as installed,
+                patch.object(meow, "available_slices", return_value={"sim"}),
+            ):
                 self.assertEqual(main(["doctor"]), 0)
-                for name in ("xcodegen", "xcodebuild", "gomobile"):
+                for name in ("xcodegen", "xcodebuild", "cargo"):
                     self.assertIn(str(root / f"custom-{name}"), out.getvalue())
-
-            (root / "custom-gomobile").unlink()
-            with patch.dict(os.environ, env, clear=True), redirect_stdout(io.StringIO()) as out:
+                line = next(line for line in out.getvalue().splitlines() if "MeowCore.xcframework" in line)
+                self.assertIn("sim", line)
+                self.assertNotIn("device", line)
+                installed.return_value = set(meow.triples("release"))
                 self.assertEqual(main(["doctor"]), 1)
-                self.assertIn("custom-gomobile", out.getvalue())
-
-    def test_doctor_reports_only_slices_with_a_matching_binary(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            (root / "sim").mkdir()
-            (root / "sim/binary").touch()
-            (root / "Info.plist").write_bytes(plistlib.dumps({"AvailableLibraries": [
-                {"SupportedPlatform": "ios", "SupportedPlatformVariant": "simulator",
-                 "LibraryIdentifier": "sim", "BinaryPath": "binary"},
-                {"SupportedPlatform": "ios", "LibraryIdentifier": "device", "BinaryPath": "absent"},
-            ]}))
-            with patch.object(mihomo, "XCFRAMEWORK_PATH", root), redirect_stdout(io.StringIO()) as out:
-                main(["doctor"])
-            line = next(line for line in out.getvalue().splitlines() if "Libmihomo.xcframework" in line)
-            self.assertIn("sim", line)
-            self.assertNotIn("device", line)
+                self.assertIn("aarch64-apple-ios-sim", out.getvalue())
+                self.assertEqual(main(["doctor", "--target", "release"]), 0)
+                (root / "custom-cargo").unlink()
+                self.assertEqual(main(["doctor", "--target", "release"]), 1)
+                self.assertIn("custom-cargo", out.getvalue())
 
 
 class XcodeCommandTests(unittest.TestCase):
@@ -169,7 +158,7 @@ class XcodeCommandTests(unittest.TestCase):
         self.run_tool.assert_not_called()
 
     def test_macos_isolates_preview_from_signed_build(self) -> None:
-        with patch.object(mihomo, "has_macos_slice", return_value=True):
+        with patch.object(meow, "has_macos_slice", return_value=True):
             self.assertEqual(main(["build", "macos", "--adhoc"]), 0)
             self.assertEqual(main(["macos"]), 0)
         preview_gen, preview, signed_gen, signed = self.run_tool.call_args_list
@@ -183,7 +172,7 @@ class XcodeCommandTests(unittest.TestCase):
             self.assertNotIn(setting, signed.args[0])
 
     def test_unsigned_ci_build_is_separate_and_cannot_be_installed_or_launched(self) -> None:
-        with patch.object(mihomo, "has_macos_slice", return_value=True):
+        with patch.object(meow, "has_macos_slice", return_value=True):
             for option in ("--install", "--run"):
                 with redirect_stderr(io.StringIO()):
                     self.assertEqual(main(["build", "macos", "--unsigned", option]), 2)
@@ -259,26 +248,33 @@ class WorkflowTests(unittest.TestCase):
             run.call_args.kwargs["env"]["PROXYCAT_SNAPSHOT_DERIVED_DATA"], str(Path.cwd() / "ci-ui")
         )
 
-    def test_core_tools_installs_both_commands_at_the_modules_version(self) -> None:
-        with (
-            patch.object(mihomo, "is_initialized", return_value=True),
-            patch.object(mihomo, "require", return_value="go"),
-            patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, "v0.1.2\n")) as run,
-        ):
-            self.assertEqual(main(["core", "tools"]), 0)
-        query, install = run.call_args_list
-        self.assertIn("golang.org/x/mobile", query.args[0])
-        self.assertEqual(install.args[0], [
-            "go", "install", "golang.org/x/mobile/cmd/gomobile@v0.1.2",
-            "golang.org/x/mobile/cmd/gobind@v0.1.2",
+    def test_core_tools_installs_only_selected_apple_targets(self) -> None:
+        with patch.object(meow, "require", return_value="rustup"), patch.object(meow, "run") as run:
+            self.assertEqual(main(["core", "tools", "--target", "sim"]), 0)
+        self.assertEqual(run.call_args.args[0], [
+            "rustup", "target", "add", "aarch64-apple-ios-sim", "x86_64-apple-ios",
         ])
+
+    def test_rust_tests_use_locked_wrapper_and_check_pin_before_cargo(self) -> None:
+        with (
+            patch.object(workflows, "run") as run, patch.object(workflows, "require", return_value="cargo"),
+            patch.object(meow, "verify_pin") as verify,
+        ):
+            self.assertEqual(main(["test", "rust"]), 0)
+            verify.assert_called_once()
+            self.assertEqual(run.call_args.args[0], ["cargo", "test", "--locked"])
+            self.assertEqual(run.call_args.kwargs["cwd"].name, "libmeow")
+            verify.side_effect = BuildError("pin mismatch")
+            with redirect_stderr(io.StringIO()):
+                self.assertEqual(main(["test", "rust"]), 1)
+            run.assert_called_once()
 
     def test_setup_prepares_assets_and_requested_target_before_project(self) -> None:
         steps = []
         with (
-            patch.object(mihomo, "initialize", side_effect=lambda: steps.append("init")),
+            patch.object(meow, "initialize", side_effect=lambda: steps.append("init")),
             patch.object(assets, "fetch", side_effect=lambda: steps.append("assets")),
-            patch.object(mihomo, "build", side_effect=lambda **kw: steps.append(kw["target"])),
+            patch.object(meow, "build", side_effect=lambda **kw: steps.append(kw["target"])),
             patch.object(project, "generate", side_effect=lambda **kw: steps.append(kw)),
         ):
             self.assertEqual(main(["setup", "--assets", "--target", "macos", "--team", "ABC"]), 0)
@@ -286,52 +282,27 @@ class WorkflowTests(unittest.TestCase):
 
     def test_setup_without_assets_stops_if_the_framework_fails(self) -> None:
         with (
-            patch.object(mihomo, "initialize"),
+            patch.object(meow, "initialize"),
             patch.object(assets, "fetch") as fetch,
-            patch.object(mihomo, "build", side_effect=BuildError("bind failed", exit_code=7)),
+            patch.object(meow, "build", side_effect=BuildError("build failed", exit_code=7)),
             patch.object(project, "generate") as generate,
             redirect_stderr(io.StringIO()) as err,
         ):
             self.assertEqual(main(["setup"]), 7)
-        self.assertIn("bind failed", err.getvalue())
+        self.assertIn("build failed", err.getvalue())
         fetch.assert_not_called()
         generate.assert_not_called()
 
     def test_missing_macos_slice_is_rebuilt_before_xcode_runs(self) -> None:
         steps = []
         with (
-            patch.object(mihomo, "has_macos_slice", return_value=False),
-            patch.object(mihomo, "initialize", side_effect=lambda: steps.append("init")),
-            patch.object(mihomo, "build", side_effect=lambda: steps.append("framework")),
+            patch.object(meow, "has_macos_slice", return_value=False),
+            patch.object(meow, "initialize", side_effect=lambda: steps.append("init")),
+            patch.object(meow, "build", side_effect=lambda **kw: steps.append(kw["target"])),
             patch.object(xcode, "build_macos", side_effect=lambda **kw: steps.append("app")),
         ):
             self.assertEqual(main(["macos", "--adhoc"]), 0)
-        self.assertEqual(steps, ["init", "framework", "app"])
-
-    def test_framework_aliases_preserve_forced_and_optional_obfuscation(self) -> None:
-        for command, flags, expected in (
-            ("libmihomo", [], None),
-            ("libmihomo", ["--obfuscate"], True),
-            ("all", ["--no-obfuscate"], False),
-            ("all-obf", ["--no-obfuscate"], True),
-            ("libmihomo-obf", [], True),
-        ):
-            with (
-                self.subTest(command=command, flags=flags),
-                patch.object(mihomo, "initialize") as initialize,
-                patch.object(mihomo, "build") as build,
-                patch.object(project, "generate") as generate,
-            ):
-                self.assertEqual(main([command, *flags]), 0)
-                build.assert_called_once_with(
-                    target="all", obfuscate=expected, garble_flags=None, gomobile=None
-                )
-                if command in ("all", "all-obf"):
-                    initialize.assert_called_once_with()
-                    generate.assert_called_once_with(team=None, recreate=True)
-                else:
-                    initialize.assert_not_called()
-                    generate.assert_not_called()
+        self.assertEqual(steps, ["init", "macos", "app"])
 
     def test_asset_aliases_fetch_only_the_requested_subset(self) -> None:
         with patch.object(assets, "fetch_geo") as geo, patch.object(assets, "fetch_ui") as ui:
@@ -356,77 +327,173 @@ class WorkflowTests(unittest.TestCase):
             self.assertTrue((geo / ".gitkeep").is_file())
             self.assertFalse((geo / "payload").exists())
 
-    def test_selective_clean_leaves_unrelated_products_and_go_cache_intact(self) -> None:
+    def test_clean_only_removes_local_cargo_outputs_when_requested(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for name in ("build", "project", "core"):
-                (root / name).mkdir()
-            with (
-                patch.object(clean, "BUILD_DIR", root / "build"),
-                patch.object(clean, "XCODEPROJ_PATH", root / "project"),
-                patch.object(clean, "XCFRAMEWORK_PATH", root / "core"),
-                patch.object(clean, "run") as run,
-            ):
+            for name in ("build", "project", "core", "libmeow/target"):
+                (root / name).mkdir(parents=True)
+            with patch.multiple(clean, BUILD_DIR=root / "build", XCODEPROJ_PATH=root / "project",
+                                XCFRAMEWORK_PATH=root / "core", LIBMEOW_DIR=root / "libmeow"):
                 self.assertEqual(main(["clean", "core"]), 0)
-                self.assertEqual({p.name for p in root.iterdir()}, {"build", "project"})
+                self.assertEqual({p.name for p in root.iterdir()}, {"build", "project", "libmeow"})
                 self.assertEqual(main(["clean"]), 0)
-                self.assertEqual(list(root.iterdir()), [])
-                run.assert_not_called()
-                with patch.object(clean, "require", return_value="go"):
-                    self.assertEqual(main(["clean", "--go-cache"]), 0)
-                run.assert_called_once_with(["go", "clean", "-cache"], cwd=clean.LIBMIHOMO_DIR)
+                self.assertTrue((root / "libmeow/target").is_dir())
+                self.assertEqual(main(["clean", "--rust-cache"]), 0)
+                self.assertEqual(list((root / "libmeow").iterdir()), [])
 
 
 class FrameworkCommandTests(unittest.TestCase):
-    @contextmanager
-    def toolchain(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            (root / "go.mod").touch()
-            for tool in ("go", "git", "gomobile", "local-gomobile", "garble"):
-                (root / tool).symlink_to(sys.executable)
-            env = {"PATH": tmp, "GOMOBILE": "local-gomobile", "LIBMIHOMO_OBFUSCATE": "1"}
-            with (
-                patch.dict(os.environ, env, clear=True),
-                patch.object(mihomo, "MIHOMO_DIR", root),
-                patch.object(mihomo, "XCFRAMEWORK_PATH", root / "Libmihomo.xcframework"),
-                patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, "")) as run,
-                redirect_stdout(io.StringIO()),
-            ):
-                yield root, run
+    targets = {
+        "device": ("aarch64-apple-ios",),
+        "sim": ("aarch64-apple-ios-sim", "x86_64-apple-ios"),
+        "macos": ("aarch64-apple-darwin", "x86_64-apple-darwin"),
+    }
 
-    def test_bind_uses_requested_slices_and_tool_overrides(self) -> None:
-        for target, platforms, mac, override in (
-            ("all", "ios,iossimulator,macos", True, []),
-            ("sim", "iossimulator", False, ["--gomobile", "gomobile"]),
-            ("device", "ios", False, []),
-            ("mac", "macos", True, []),
-            ("release", "ios,macos", True, []),
-        ):
-            with self.subTest(target=target), self.toolchain() as (root, run):
-                args = ["libmihomo", "--target", target, "--no-obfuscate", *override]
-                self.assertEqual(main(args), 0)
-                bind = run.call_args.args[0]
-                tool = "gomobile" if override else "local-gomobile"
-                self.assertEqual(bind[:3], [str(root / tool), "bind", f"-target={platforms}"])
-                self.assertEqual("-macosversion=14.0" in bind, mac)
-                self.assertIn("-tags=with_gvisor with_low_memory", bind)
-                self.assertEqual(bind[-3:], [
-                    "-o", str(root / "Libmihomo.xcframework"), "github.com/proxycat/libmihomo",
-                ])
-                self.assertEqual(run.call_args.kwargs["env"]["PATH"], str(root))
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        self.lib = self.root / "libmeow"
+        self.bundle = self.root / "Frameworks/MeowCore.xcframework"
+        self.bundle.mkdir(parents=True)
+        (self.bundle / "previous").write_text("working")
+        (self.lib / "include").mkdir(parents=True)
+        for header in ("proxycat_core.h", "module.modulemap"):
+            (self.lib / "include" / header).write_text(header)
+        stack.enter_context(patch.dict(os.environ, {
+            "IPHONEOS_DEPLOYMENT_TARGET": "19.0", "MACOSX_DEPLOYMENT_TARGET": "25.0",
+            "TVOS_DEPLOYMENT_TARGET": "18.0", "SDKROOT": "wrong", "CARGO_TARGET_DIR": "wrong",
+        }, clear=True))
+        stack.enter_context(redirect_stdout(io.StringIO()))
+        stack.enter_context(patch.multiple(meow, ROOT=self.root, LIBMEOW_DIR=self.lib,
+                                           XCFRAMEWORK_PATH=self.bundle))
+        stack.enter_context(patch.object(meow, "verify_pin", return_value="a" * 40))
+        stack.enter_context(patch.object(meow.versions, "meow_version", return_value="0.34.1"))
+        self.installed = stack.enter_context(patch.object(meow, "installed_targets",
+                                                       return_value=set(meow.triples("all"))))
+        stack.enter_context(patch.object(meow, "require", side_effect=lambda name, **kw: name))
+        self.run = stack.enter_context(patch.object(meow, "run", side_effect=self._tool))
+        self.failure = None
 
-    def test_failed_bind_cleans_up_temporary_toolchain(self) -> None:
-        with self.toolchain() as (root, run), redirect_stderr(io.StringIO()):
-            def fail_bind(argv, **kwargs):
-                if argv[1] == "bind":
-                    shim = Path(kwargs["env"]["PATH"].split(os.pathsep)[0]) / "go"
-                    self.assertTrue(shim.is_file())
-                    return subprocess.CompletedProcess(argv, 1)
-                return subprocess.CompletedProcess(argv, 0, "")
+    def _tool(self, argv, **kwargs):
+        args = list(map(str, argv))
+        output = ""
+        if self.failure == args[0]:
+            raise BuildError("tool failed")
+        if args[0] == "cargo":
+            triple = args[args.index("--target") + 1]
+            target = next(key for key, values in self.targets.items() if triple in values)
+            path = self.lib / "target" / triple / "release/libmeowcore.a"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(target)
+        elif args[:3] == ["xcrun", "lipo", "-create"]:
+            inputs = [Path(path) for path in args[3:args.index("-output")]]
+            self.assertEqual(len(inputs), 2)
+            self.assertEqual(inputs[0].read_text(), inputs[1].read_text())
+            Path(args[-1]).write_text(inputs[0].read_text())
+        elif args[:2] == ["xcodebuild", "-create-xcframework"]:
+            staged = Path(args[-1])
+            self.assertNotEqual(staged, self.bundle)
+            self.assertTrue((self.bundle / "previous").exists())
+            entries = []
+            for i in range(2, args.index("-output"), 4):
+                self.assertEqual(args[i:i+4:2], ["-library", "-headers"])
+                binary = Path(args[i+1])
+                target = binary.read_text()
+                headers = staged / target / "Headers"
+                shutil.copytree(args[i+3], headers)
+                shutil.copy2(binary, headers.parent / binary.name)
+                if self.failure == "headers":
+                    (headers / "module.modulemap").unlink()
+                entry = {"SupportedPlatform": "macos" if target == "macos" else "ios",
+                         "SupportedArchitectures": ["arm64"] if target == "device" else ["arm64", "x86_64"],
+                         "LibraryIdentifier": target, "LibraryPath": binary.name, "HeadersPath": "Headers"}
+                if target == "sim":
+                    entry["SupportedPlatformVariant"] = "simulator"
+                entries.append(entry)
+            if self.failure == "slice":
+                entries.pop()
+            (staged / "Info.plist").write_bytes(plistlib.dumps({"AvailableLibraries": entries}))
+        elif args[:2] == ["xcrun", "lipo"]:
+            target = Path(args[-1]).read_text()
+            output = "arm64" if target == "device" or self.failure == "arch" else "arm64 x86_64"
+        elif args[:2] == ["xcrun", "otool"]:
+            target = Path(args[-1]).read_text()
+            platform = {"device": 2, "sim": 7, "macos": 1}[target]
+            minimum = "14.0" if target == "macos" else "17.0"
+            if self.failure == "minos":
+                minimum = "26.0"
+            if self.failure == "sdk":
+                platform = 3
+            output = f"      cmd LC_BUILD_VERSION\n platform {platform}\n    minos {minimum}\n"
+            if self.failure == "legacy":
+                output += "      cmd LC_VERSION_MIN_IPHONEOS\n  cmdsize 16\n  version 22.0\n"
+        elif args[:2] == ["xcrun", "nm"]:
+            self.assertIn("-u", args)
+            if self.failure == "private":
+                output = "                 U _JSContextGroupSetExecutionTimeLimit\n"
+        else:
+            raise AssertionError(args)
+        return subprocess.CompletedProcess(argv, 0, output, "")
 
-            run.side_effect = fail_bind
-            self.assertEqual(main(["libmihomo"]), 1)
-            tool_path = run.call_args.kwargs["env"]["PATH"].split(os.pathsep)[0]
-            self.assertFalse(Path(tool_path).exists())
-            self.assertEqual(os.environ["PATH"], str(root))
+    def test_target_sets_and_dry_runs(self):
+        for target, names in {"all": self.targets, "release": ("device", "macos"),
+                              **{name: (name,) for name in self.targets}}.items():
+            expected = [triple for name in names for triple in self.targets[name]]
+            with self.subTest(target=target), redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(list(meow.triples(target)), expected)
+                self.assertEqual(main(["core", "build", "--target", target, "--dry-run", "--json"]), 0)
+                plan = "\n".join(json.loads(out.getvalue())["result"]["steps"])
+                self.assertEqual(plan.count("cargo build --locked --release --target"), len(expected))
+                for triple in expected:
+                    self.assertIn(triple, plan)
+                self.assertIn("-create-xcframework", plan)
+        self.run.assert_not_called()
+
+    def test_all_builds_five_locked_targets_with_separate_deployment_versions(self):
+        self.assertEqual(main(["core", "build"]), 0)
+        calls = [c for c in self.run.call_args_list if c.args[0][0] == "cargo"]
+        self.assertEqual(len(calls), 5)
+        for triple, call in zip(meow.triples("all"), calls):
+            self.assertEqual(call.args[0][:6], ["cargo", "build", "--locked", "--release", "--target", triple])
+            self.assertEqual(call.kwargs["cwd"], self.lib)
+            env = call.kwargs["env"]
+            self.assertNotIn("SDKROOT", env)
+            self.assertEqual(env["CARGO_TARGET_DIR"], str(self.lib / "target"))
+            self.assertEqual({k: v for k, v in env.items() if k.endswith("_DEPLOYMENT_TARGET")},
+                             {"MACOSX_DEPLOYMENT_TARGET": "14.0"} if triple.endswith("darwin")
+                             else {"IPHONEOS_DEPLOYMENT_TARGET": "17.0"})
+        self.assertEqual(meow.available_slices(), set(self.targets))
+        self.assertFalse((self.bundle / "previous").exists())
+        self.assertEqual(sum("-create" in c.args[0] for c in self.run.call_args_list), 2)
+
+    def test_failed_build_or_validation_keeps_previous_xcframework(self):
+        for failure in ("cargo", "xcodebuild", "slice", "headers", "arch", "minos", "sdk", "legacy", "private"):
+            self.failure = failure
+            with self.subTest(failure=failure), self.assertRaises(BuildError):
+                meow.build(target="release")
+            self.assertEqual((self.bundle / "previous").read_text(), "working")
+            self.assertEqual(list(self.bundle.parent.iterdir()), [self.bundle])
+
+    def test_replacement_failure_preserves_previous_bundle(self):
+        rename = Path.rename
+
+        def fail_publish(path, destination):
+            if path.name == self.bundle.name and destination == self.bundle:
+                raise OSError("publication failed")
+            return rename(path, destination)
+
+        with patch.object(Path, "rename", fail_publish), self.assertRaisesRegex(OSError, "publication failed"):
+            meow.build(target="device")
+        self.assertEqual((self.bundle / "previous").read_text(), "working")
+
+    def test_missing_rust_std_stops_before_building(self):
+        self.installed.return_value = set(self.targets["device"])
+        with self.assertRaisesRegex(BuildError, "core tools"):
+            meow.build(target="release")
+        self.run.assert_not_called()
+        self.assertTrue((self.bundle / "previous").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

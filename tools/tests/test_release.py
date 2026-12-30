@@ -245,27 +245,27 @@ class LocalReleaseTests(GitFixture):
             self.command("release", "check", "--skip-tests")
 
     def test_check_runs_signing_even_when_test_suites_are_skipped(self):
-        self.git("init", "--quiet", "--template=", "mihomo")
-        self.git("-C", "mihomo", "commit", "--allow-empty", "-qm", "Core fixture")
+        self.git("init", "--quiet", "--template=", "meow-rs")
+        self.git("-C", "meow-rs", "commit", "--allow-empty", "-qm", "Core fixture")
         (self.root / ".gitmodules").write_text(
-            '[submodule "mihomo"]\n\tpath = mihomo\n\turl = ../core\n', encoding="utf-8",
+            '[submodule "meow-rs"]\n\tpath = meow-rs\n\turl = ../core\n', encoding="utf-8",
         )
-        self.git("add", ".gitmodules", "mihomo")
+        self.git("add", ".gitmodules", "meow-rs")
         self.git("commit", "-qm", "Pin core")
         self.git("submodule", "init")
         with (
             patch("tools.proxycat_build.signing.doctor", return_value={"ok": True}) as signing,
             patch.object(workflows, "test_python") as python,
-            patch.object(workflows, "test_go") as go,
+            patch.object(workflows, "test_rust") as rust,
             patch.object(xcode, "test") as swift,
         ):
             self.command("release", "check", "--skip-tests")
             signing.assert_called_once_with(team=None, strict=True)
-            for suite in (go, python, swift):
+            for suite in (rust, python, swift):
                 suite.assert_not_called()
             self.command("release", "check")
             python.assert_called_once_with()
-            go.assert_called_once_with()
+            rust.assert_called_once_with()
             swift.assert_called_once_with(simulator=False, ui=False)
             signing.side_effect = BuildError("signing failed")
             with self.assertRaisesRegex(BuildError, "signing failed"):

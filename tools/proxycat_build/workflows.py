@@ -1,4 +1,4 @@
-"""Build steps that span the Go wrapper, Xcode project, and app bundle."""
+"""Build steps that span the Rust wrapper, Xcode project, and app bundle."""
 
 from __future__ import annotations
 
@@ -6,8 +6,8 @@ import os
 import sys
 from pathlib import Path
 
-from . import assets, mihomo, project, xcode
-from .config import LIBMIHOMO_DIR, ROOT, BuildError
+from . import assets, meow, project, xcode
+from .config import LIBMEOW_DIR, ROOT, BuildError
 from .process import require, run
 
 
@@ -16,19 +16,11 @@ def setup(
     target: str = "all",
     fetch_assets: bool = False,
     team: str | None = None,
-    obfuscate: bool | None = None,
-    garble_flags: str | None = None,
-    gomobile: str | None = None,
 ) -> None:
-    mihomo.initialize()
+    meow.initialize()
     if fetch_assets:
         assets.fetch()
-    mihomo.build(
-        target=target,
-        obfuscate=obfuscate,
-        garble_flags=garble_flags,
-        gomobile=gomobile,
-    )
+    meow.build(target=target)
     project.generate(team=team, recreate=True)
 
 
@@ -49,9 +41,9 @@ def build_macos(
             raise BuildError("build macos --install requires the Release configuration", exit_code=2)
         configuration = "Release"
 
-    if not mihomo.has_macos_slice():
-        mihomo.initialize()
-        mihomo.build()
+    if not meow.has_macos_slice():
+        meow.initialize()
+        meow.build(target="macos")
 
     app = xcode.build_macos(
         configuration=configuration, team=team, adhoc=adhoc,
@@ -70,8 +62,9 @@ def test_python() -> None:
     )
 
 
-def test_go() -> None:
-    run([require("go"), "test", "./..."], cwd=LIBMIHOMO_DIR)
+def test_rust() -> None:
+    meow.verify_pin()
+    run([require("cargo"), "test", "--locked"], cwd=LIBMEOW_DIR)
 
 
 def test_snapshots(*, device: str | None, derived_data: Path | None) -> None:

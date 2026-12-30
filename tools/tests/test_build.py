@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from tools.proxycat_build import app_icon, assets, mihomo, process, project, versions, xcode
+from tools.proxycat_build import app_icon, assets, meow, process, project, versions, xcode
 from tools.proxycat_build.cli import _parser, main
 from tools.proxycat_build.config import BuildError
 
@@ -48,19 +48,13 @@ class VersionTests(unittest.TestCase):
             self.assertEqual(env["PROXYCAT_BUILD_NUMBER"], "7")
             self.assertEqual(env["XCODE_DEVELOPMENT_TEAM"], "ABCDE12345")
 
-    def test_compose_ldflags_keeps_quoted_x_flags(self) -> None:
-        flags = versions.compose_ldflags(
-            version="v1.2.3",
-            build_time="2026-01-02T03:04:05Z",
-            wrapper_tag="with_gvisor with_low_memory +public",
-            mihomo_commit="abc123",
-            wrapper_commit="def456",
-        )
-        self.assertIn("-s -w", flags)
-        self.assertIn("-X 'github.com/metacubex/mihomo/constant.Version=v1.2.3'", flags)
-        self.assertIn("wrapperBuildTag=with_gvisor with_low_memory +public", flags)
-        self.assertIn("mihomoCommit=abc123", flags)
-        self.assertIn("wrapperCommit=def456", flags)
+    def test_core_version_uses_the_workspace_package(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            (directory / "Cargo.toml").write_text(
+                '[workspace]\n[workspace.package]\nversion = "0.34.1"\n[profile.release]\nversion = "1"\n'
+            )
+            self.assertEqual(versions.meow_version(directory), "0.34.1")
 
 
 class AssetPlanTests(unittest.TestCase):
@@ -173,34 +167,28 @@ class AssetPlanTests(unittest.TestCase):
             )
 
 
-class GarbleTests(unittest.TestCase):
-    def test_parse_garble_flags(self) -> None:
-        self.assertEqual(
-            mihomo.parse_garble_flags("  -literals   -tiny "),
-            ["-literals", "-tiny"],
-        )
-        self.assertEqual(mihomo.parse_garble_flags(None), [])
-
-
 class XCFrameworkSliceTests(unittest.TestCase):
-    def test_macos_slice_requires_a_binary_on_disk(self) -> None:
+    def test_macos_slice_requires_both_architectures_headers_and_library(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             framework = Path(tmp)
-            binary = framework / "macos-arm64_x86_64/Libmihomo.framework/Versions/A/Libmihomo"
-            binary.parent.mkdir(parents=True)
-            (framework / "Info.plist").write_bytes(plistlib.dumps({
-                "AvailableLibraries": [
-                    {
-                        "SupportedPlatform": "macos",
-                        "LibraryIdentifier": "macos-arm64_x86_64",
-                        "BinaryPath": "Libmihomo.framework/Versions/A/Libmihomo",
-                    },
-                ],
-            }))
-            with patch.object(mihomo, "XCFRAMEWORK_PATH", framework):
-                self.assertFalse(mihomo.has_macos_slice())
-                binary.touch()
-                self.assertTrue(mihomo.has_macos_slice())
+            library = {
+                "SupportedPlatform": "macos", "LibraryIdentifier": "macos-arm64_x86_64",
+                "SupportedArchitectures": ["x86_64", "arm64"], "LibraryPath": "libmeowcore.a",
+                "HeadersPath": "Headers",
+            }
+            root = framework / library["LibraryIdentifier"]
+            (root / "Headers").mkdir(parents=True)
+            plist = framework / "Info.plist"
+            plist.write_bytes(plistlib.dumps({"AvailableLibraries": [library]}))
+            with patch.object(meow, "XCFRAMEWORK_PATH", framework):
+                for name in ["libmeowcore.a", "Headers/proxycat_core.h", "Headers/module.modulemap"]:
+                    self.assertFalse(meow.has_macos_slice())
+                    (root / name).write_bytes(b"fixture")
+                self.assertTrue(meow.has_macos_slice())
+                for changes in ({"SupportedArchitectures": ["arm64"]}, {"SupportedPlatform": []},
+                                {"LibraryIdentifier": "../other"}, {"HeadersPath": "../Headers"}):
+                    plist.write_bytes(plistlib.dumps({"AvailableLibraries": [dict(library, **changes)]}))
+                    self.assertFalse(meow.has_macos_slice())
 
     def test_incomplete_macos_metadata_is_treated_as_a_missing_slice(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -210,11 +198,11 @@ class XCFrameworkSliceTests(unittest.TestCase):
                     {"SupportedPlatform": "macos", "LibraryIdentifier": "macos-arm64"},
                 ],
             })
-            with patch.object(mihomo, "XCFRAMEWORK_PATH", framework):
+            with patch.object(meow, "XCFRAMEWORK_PATH", framework):
                 for contents in (metadata, metadata[:len(metadata) // 2]):
                     with self.subTest(contents=contents):
                         (framework / "Info.plist").write_bytes(contents)
-                        self.assertFalse(mihomo.has_macos_slice())
+                        self.assertFalse(meow.has_macos_slice())
 
 
 class ProjectGenerationTests(unittest.TestCase):
@@ -235,8 +223,8 @@ class ProjectGenerationTests(unittest.TestCase):
                 (bundle / "project.pbxproj").write_text("new")
 
             with (
-                patch.object(mihomo, "initialize"),
-                patch.object(mihomo, "build"),
+                patch.object(meow, "initialize"),
+                patch.object(meow, "build"),
                 patch.object(project, "ROOT", root),
                 patch.object(project, "XCODEPROJ_PATH", bundle),
                 patch.object(project, "require", return_value="xcodegen"),
@@ -291,7 +279,7 @@ class MacOSInstallTests(unittest.TestCase):
         product = Path("build/Release/ProxyCat.app")
         installed = Path("/Applications/ProxyCat.app")
         with (
-            patch.object(mihomo, "has_macos_slice", return_value=True),
+            patch.object(meow, "has_macos_slice", return_value=True),
             patch.object(xcode, "build_macos", return_value=product) as build,
             patch.object(xcode, "install_macos_app", return_value=installed) as install,
             patch.object(xcode, "open_macos_app") as launch,
@@ -339,18 +327,12 @@ class CliParserTests(unittest.TestCase):
             self.assertEqual(main(["app-icon", "--output", "preview.png"]), 0)
             render.assert_called_once_with(Path("preview.png"))
 
-    def test_core_build_options(self) -> None:
-        args = _parser().parse_args(
-            ["core", "build", "--target", "sim", "--obfuscate", "--garble-flags=-literals"]
-        )
-        self.assertEqual(args.command, "core")
-        self.assertEqual(args.target, "sim")
-        self.assertTrue(args.obfuscate)
-        self.assertEqual(args.garble_flags, "-literals")
-
-    def test_obfuscation_defaults_to_env(self) -> None:
-        args = _parser().parse_args(["core", "build"])
-        self.assertIsNone(args.obfuscate)
+    def test_core_build_and_tools_target_the_same_platform_sets(self) -> None:
+        parser = _parser()
+        for action in ("build", "tools"):
+            self.assertEqual(parser.parse_args(["core", action]).target, "all")
+            for target in ("sim", "device", "macos", "release"):
+                self.assertEqual(parser.parse_args(["core", action, "--target", target]).target, target)
 
     def test_device_build_accepts_team(self) -> None:
         args = _parser().parse_args(["build", "device", "--team", "ABCDE12345"])

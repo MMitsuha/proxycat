@@ -36,6 +36,23 @@ def write_ipa(path, *, platform="iphoneos", version="1.2.3", profile=False, widg
 
 
 class PackageTests(unittest.TestCase):
+    def test_release_requires_verified_device_and_macos_slices_and_complete_assets(self):
+        with (
+            patch.object(github_packages.meow, "available_slices", return_value={"sim", "macos"}) as slices,
+            patch.object(github_packages.meow, "verify_distribution") as verify,
+            patch.object(github_packages, "nonempty_file", return_value=True) as asset,
+        ):
+            with self.assertRaisesRegex(BuildError, "setup --target release --assets"):
+                github_packages._check_inputs()
+            slices.return_value = {"device", "macos"}
+            asset.return_value = False
+            with self.assertRaisesRegex(BuildError, "missing release inputs"):
+                github_packages._check_inputs()
+            verify.assert_not_called()
+            asset.return_value = True
+            github_packages._check_inputs()
+            verify.assert_called_once_with("device", "macos")
+
     def test_ipa_requires_unsigned_device_build_with_all_extensions(self):
         with tempfile.TemporaryDirectory() as tmp:
             ipa = Path(tmp) / "ProxyCat.ipa"
