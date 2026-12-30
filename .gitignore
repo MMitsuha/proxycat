@@ -30,6 +30,9 @@ BundledAssets/ui/*
 # Go module download cache
 libmihomo/vendor/
 
+# Rust build output
+/libmeow/target/
+
 # Go build artifacts
 *.test
 *.out

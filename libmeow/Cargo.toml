@@ -1,0 +1,68 @@
+[package]
+name = "libmeow"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "meowcore"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+# Apple feature selection based on meow-ios-ffi f72f3ec (MIT, © 2026 Max Lv).
+# http-capture enables surge-module-core. Keep the script runtime out of the extension.
+meow-api = { path = "../meow-rs/crates/meow-api", features = ["http-capture"] }
+meow-common = { path = "../meow-rs/crates/meow-common", features = ["logbook", "traffic-ledger"] }
+meow-config = { path = "../meow-rs/crates/meow-config", features = [
+    "boring-tls", "anytls", "http-capture", "tuic", "wireguard", "masque", "trusttunnel",
+] }
+meow-dns = { path = "../meow-rs/crates/meow-dns" }
+meow-http = { path = "../meow-rs/crates/meow-http", default-features = false, features = ["http-capture"] }
+meow-listener = { path = "../meow-rs/crates/meow-listener", default-features = false, features = ["listener-mixed", "http-capture"] }
+lwip = { package = "meow-lwip", path = "../meow-rs/crates/meow-lwip" }
+meow-module = { path = "../meow-rs/crates/meow-module" }
+meow-proxy = { path = "../meow-rs/crates/meow-proxy", default-features = false }
+meow-rules = { path = "../meow-rs/crates/meow-rules" }
+meow-transport = { path = "../meow-rs/crates/meow-transport", default-features = false, features = ["tls"] }
+meow-tunnel = { path = "../meow-rs/crates/meow-tunnel" }
+
+anyhow = "1"
+axum = "0.8"
+base64 = "0.22"
+dashmap = "6"
+futures = "0.3"
+http-body-util = "0.1"
+httparse = "1"
+ipnet = "2"
+# sysinfo 0.32 imports RTM_IFINFO2, removed from libc's iOS bindings in 0.2.190.
+libc = "=0.2.189"
+log = "0.4"
+maxminddb = { version = "0.31", features = ["mmap"] }
+parking_lot = "0.12"
+rand = "0.9"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+sha2 = "0.10"
+smol_str = "0.3"
+tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread", "io-util", "time", "net", "macros", "sync", "signal"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+tower = { version = "0.5", features = ["util"] }
+tracing = "0.1"
+tracing-appender = "0.2"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+url = "2"
+urlencoding = "2"
+uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+oslog = { version = "0.2", default-features = false, features = ["logger"] }
+
+[profile.release]
+opt-level = "z"
+lto = false
+codegen-units = 16
+strip = "symbols"
+panic = "abort"
