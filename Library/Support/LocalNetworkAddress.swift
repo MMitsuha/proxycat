@@ -31,7 +31,7 @@ public enum LocalNetworkAddress {
             )
             guard result == 0 else { continue }
 
-            let ip = String(cString: host)
+            let ip = String(decoding: host.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
             guard !ip.isEmpty, !ip.hasPrefix("169.254."),
                   let rawName = pointer.pointee.ifa_name,
                   let rank = interfaceRank(for: String(cString: rawName))

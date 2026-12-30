@@ -62,7 +62,11 @@ struct MitmLogsView: View {
         .proxyCatInlineTitle()
         .task(id: client.isConnected && scene == .active && !busy ? revision : -1) {
             guard client.isConnected, scene == .active, !busy else {
-                if !client.isConnected { events = []; current = nil; saved = [] }
+                if !client.isConnected {
+                    events = []
+                    current = nil
+                    saved = []
+                }
                 return
             }
             do {
@@ -82,9 +86,13 @@ struct MitmLogsView: View {
             }
         }
         .confirmationDialog("Start HTTP Capture?", isPresented: $confirmStart) {
-            Button("Start Capture") { run { try await store.start(host: host.trimmingCharacters(in: .whitespacesAndNewlines)) } }
+            Button("Start Capture") {
+                run { try await store.start(host: host.trimmingCharacters(in: .whitespacesAndNewlines)) }
+            }
         } message: {
-            Text("Headers and bodies can contain personal data. A new capture replaces the current session. Only saved captures remain after disconnecting.")
+            Text(
+                "Headers and bodies can contain personal data. A new capture replaces the current session. Only saved captures remain after disconnecting."
+            )
         }
         .errorAlert(error, title: "Capture failed") {
             error = nil
@@ -110,7 +118,9 @@ struct MitmLogsView: View {
         } header: {
             Text("HTTP Capture")
         } footer: {
-            Text("HTTPS capture requires an approved Surge hostname. Captures stop after 3 minutes or 100 requests. The last five saved sessions stay on this device.")
+            Text(
+                "HTTPS capture requires an approved Surge hostname. Captures stop after 3 minutes or 100 requests. The last five saved sessions stay on this device."
+            )
         }
         .disabled(busy)
         if let current { CaptureRows(session: current, saved: false, store: store) }
@@ -137,9 +147,13 @@ private struct ArchivedSession: View {
 
     var body: some View {
         List {
-            if let data { CaptureRows(session: data, saved: true, store: store) }
-            else if let failure { Text(verbatim: failure) }
-            else { ProgressView() }
+            if let data {
+                CaptureRows(session: data, saved: true, store: store)
+            } else if let failure {
+                Text(verbatim: failure)
+            } else {
+                ProgressView()
+            }
         }
         .navigationTitle("Saved Captures")
         .task {
@@ -159,8 +173,10 @@ private struct CaptureRows: View {
                     CaptureDetails(session: session.id, item: item, saved: saved, store: store)
                 } label: {
                     VStack(alignment: .leading) {
-                        Text(verbatim: "\(item.method)  \(item.status.map(String.init) ?? "—")  ·  \(item.elapsedMs) ms")
-                            .font(.subheadline.monospaced())
+                        Text(
+                            verbatim: "\(item.method)  \(item.status.map(String.init) ?? "—")  ·  \(item.elapsedMs) ms"
+                        )
+                        .font(.subheadline.monospaced())
                         Text(verbatim: item.destination).font(.caption).lineLimit(2)
                     }
                 }
@@ -187,13 +203,17 @@ private struct CaptureDetails: View {
                 message("Upstream Request", record.upstreamRequest)
                 message("Origin Response", record.originResponse)
                 message("HTTP Response", record.response)
-            } else if let failure { Text(verbatim: failure) }
-            else { ProgressView() }
+            } else if let failure {
+                Text(verbatim: failure)
+            } else {
+                ProgressView()
+            }
         }
         .navigationTitle("HTTP Capture")
         .task {
-            do { record = try await store.detail(session: session, index: item.index, saved: saved) }
-            catch { failure = error.localizedDescription }
+            do { record = try await store.detail(session: session, index: item.index, saved: saved) } catch {
+                failure = error.localizedDescription
+            }
         }
     }
 
@@ -201,7 +221,9 @@ private struct CaptureDetails: View {
         if let value {
             Section {
                 Text(verbatim: value.preview).font(.caption.monospaced()).textSelection(.enabled)
-            } header: { Text(title) }
+            } header: {
+                Text(title)
+            }
         }
     }
 }

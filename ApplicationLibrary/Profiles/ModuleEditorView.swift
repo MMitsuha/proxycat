@@ -9,6 +9,7 @@ struct ModuleEditorView: View {
     @State private var draft: SurgeModule
     @State private var preview: SurgeReview?
     @State private var validatedSource: String?
+    @State private var parameterError: String?
     @State private var change: ModuleChange?
     @State private var preparing = false
     @State private var error: String?
@@ -43,8 +44,7 @@ struct ModuleEditorView: View {
                     Button {
                         downloading = true
                     } label: {
-                        if downloading { ProgressView() }
-                        else { Label("Download", systemImage: "arrow.down.circle") }
+                        if downloading { ProgressView() } else { Label("Download", systemImage: "arrow.down.circle") }
                     }
                     .disabled(downloading || address.isEmpty)
                     .accessibilityIdentifier("module.download")
@@ -66,8 +66,9 @@ struct ModuleEditorView: View {
                 }
                 .disabled(draft.source.isEmpty)
                 .accessibilityIdentifier("module.validate")
-            } header: { Text(verbatim: "Surge · .sgmodule") }
-            footer: {
+            } header: {
+                Text(verbatim: "Surge · .sgmodule")
+            } footer: {
                 Text("Supports [Rule], [MITM] and [Header Rewrite]. Scripts and unsupported sections are rejected.")
             }
             if let preview {
@@ -75,16 +76,24 @@ struct ModuleEditorView: View {
                 if !preview.arguments.isEmpty {
                     Section("Module Parameters") {
                         ForEach(preview.arguments.keys.sorted(), id: \.self) { name in
-                            TextField(name, text: Binding(get: { draft.values[name] ?? preview.arguments[name] ?? "" },
-                                                         set: { draft.values[name] = $0 }))
-                                .proxyCatUncapitalizedInput()
-                                .autocorrectionDisabled()
-                                .accessibilityIdentifier("module.parameter.\(name)")
+                            TextField(
+                                name,
+                                text: Binding(
+                                    get: { draft.values[name] ?? preview.arguments[name] ?? "" },
+                                    set: { draft.values[name] = $0 })
+                            )
+                            .proxyCatUncapitalizedInput()
+                            .autocorrectionDisabled()
+                            .accessibilityIdentifier("module.parameter.\(name)")
                         }
                     }
                 }
-                permissions(preview)
-                ModulePermissionSections(review: preview)
+                if let parameterError {
+                    ProxyCatInlineErrorBanner(message: parameterError)
+                } else {
+                    permissions(preview)
+                    ModulePermissionSections(review: preview)
+                }
             }
         }
         .proxyCatForm()
@@ -104,18 +113,14 @@ struct ModuleEditorView: View {
         .onChange(of: draft.source) {
             guard validatedSource != draft.source else { return }
             preview = nil
-            draft.allowHTTPS = false
-            draft.allowPolicy = false
-            draft.caFingerprint = ""
+            parameterError = nil
             draft.values.removeAll()
         }
         .onChange(of: draft.values) {
-            // Keep the argument fields visible while editing. Invalidate
-            // consent and refresh every expanded rule before submission.
-            draft.allowHTTPS = false
-            draft.allowPolicy = false
-            draft.caFingerprint = ""
-            if let result = try? store.preview(draft) { preview = result }
+            // Preserve the parameter inputs during incomplete edits, but
+            // never present an earlier expansion as the current policy.
+            guard preview != nil else { return }
+            do { _ = try inspect() } catch { parameterError = error.localizedDescription }
         }
         .task {
             if !draft.source.isEmpty { _ = try? inspect() }
@@ -163,6 +168,7 @@ struct ModuleEditorView: View {
 
     private func inspect() throws -> SurgeReview {
         let result = try store.preview(draft)
+        parameterError = nil
         validatedSource = draft.source
         preview = result
         if draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -188,11 +194,13 @@ struct ModuleEditorView: View {
             }
             if draft.enabled && !info.rules.isEmpty && !draft.allowPolicy { throw ApprovalError.routing }
             var modules = store.modules
-            if let index = modules.firstIndex(where: { $0.id == draft.id }) { modules[index] = draft }
-            else { modules.append(draft) }
+            if let index = modules.firstIndex(where: { $0.id == draft.id }) {
+                modules[index] = draft
+            } else {
+                modules.append(draft)
+            }
             let candidate = ModuleChange(before: store.modules, after: modules)
-            if candidate.needsReview { change = candidate }
-            else { commit() }
+            if candidate.needsReview { change = candidate } else { commit() }
         } catch {
             self.error = error.localizedDescription
         }

@@ -150,6 +150,7 @@ button.primary:hover:not(:disabled) {
 .brand-name { font-size: 16px; font-weight: 700; letter-spacing: -0.025em; }
 
 .brand h1 {
+  white-space: nowrap;
   padding-inline-start: 12px;
   border-inline-start: 1px solid var(--line);
   color: var(--muted);

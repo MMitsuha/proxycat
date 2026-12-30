@@ -121,7 +121,7 @@ public enum DNSLookup {
             let info = node.pointee
             guard getnameinfo(info.ai_addr, info.ai_addrlen, &buffer, socklen_t(buffer.count),
                               nil, 0, NI_NUMERICHOST) == 0 else { continue }
-            let address = String(cString: buffer)
+            let address = String(decoding: buffer.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
             if !addresses.contains(address) { addresses.append(address) }
         }
         return addresses

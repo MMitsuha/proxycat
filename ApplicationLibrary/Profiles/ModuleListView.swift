@@ -43,9 +43,11 @@ struct ModuleListView: View {
                             section(entry.id, title: Text(verbatim: entry.name))
                         }
                     }
-                    ForEach(store.modules.filter { module in
-                        module.profileID != nil && !profiles.profiles.contains { $0.id == module.profileID }
-                    }) { module in
+                    ForEach(
+                        store.modules.filter { module in
+                            module.profileID != nil && !profiles.profiles.contains { $0.id == module.profileID }
+                        }
+                    ) { module in
                         moduleRow(module)
                     }
                 }
@@ -54,8 +56,10 @@ struct ModuleListView: View {
                 }
             }
             Section {
-                ProxyCatNavigationRow(title: "Module Permissions & Impact", systemImage: "hand.raised.fill",
-                                      tint: .orange, accessibilityID: "modules.impact") {
+                ProxyCatNavigationRow(
+                    title: "Module Permissions & Impact", systemImage: "hand.raised.fill",
+                    tint: .orange, accessibilityID: "modules.impact"
+                ) {
                     ModuleImpactView(profileID: profile?.id)
                 }
                 ProxyCatNavigationRow(title: "MITM Certificate", systemImage: "checkmark.seal", tint: .green) {
@@ -72,9 +76,13 @@ struct ModuleListView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
             }
             ToolbarItem(placement: .proxyCatTrailing) {
-                Menu { addActions } label: { Label("Add Module", systemImage: "plus") }
-                    .accessibilityIdentifier("modules.add")
-                    .disabled(store.loadError != nil)
+                Menu {
+                    addActions
+                } label: {
+                    Label("Add Module", systemImage: "plus")
+                }
+                .accessibilityIdentifier("modules.add")
+                .disabled(store.loadError != nil)
             }
         }
         .sheet(item: $editor) { item in
@@ -98,7 +106,9 @@ struct ModuleListView: View {
                 perform(store.modules.filter { $0.id != module.id }) { try store.remove(id: module.id) }
             }
             Button("Cancel", role: .cancel) {}
-        } message: { module in Text(verbatim: module.name) }
+        } message: { module in
+            Text(verbatim: module.name)
+        }
         .errorAlert($failure, title: "Action failed", hapticFeedback: true)
     }
 
@@ -110,7 +120,9 @@ struct ModuleListView: View {
                     .contextMenu { actions(module, entries) }
                     .swipeActions(allowsFullSwipe: false) { delete(module) }
             }
-        } header: { title }
+        } header: {
+            title
+        }
     }
 
     private func moduleRow(_ module: SurgeModule) -> some View {
@@ -121,8 +133,9 @@ struct ModuleListView: View {
                 editor = Editor(module: candidate, remote: !candidate.url.isEmpty)
             } label: {
                 HStack(spacing: 12) {
-                    ProxyCatIconTile(systemImage: module.url.isEmpty ? "puzzlepiece.extension" : "cloud",
-                                     tint: module.enabled ? .teal : .secondary)
+                    ProxyCatIconTile(
+                        systemImage: module.url.isEmpty ? "puzzlepiece.extension" : "cloud",
+                        tint: module.enabled ? .teal : .secondary)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(verbatim: module.name).lineLimit(2)
                         if update != nil {
@@ -140,24 +153,30 @@ struct ModuleListView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("modules.row.\(module.id.uuidString)")
-            Toggle(isOn: Binding(get: { module.enabled }, set: { enabled in
-                if enabled {
-                    var draft = module
-                    draft.enabled = true
-                    editor = Editor(module: draft, remote: !draft.url.isEmpty)
-                } else {
-                    var candidate = store.modules
-                    guard let index = candidate.firstIndex(where: { $0.id == module.id }) else { return }
-                    candidate[index].enabled = false
-                    perform(candidate) { try store.setEnabled(false, id: module.id) }
-                }
-            })) { Text("Enabled") }
+            Toggle(
+                isOn: Binding(
+                    get: { module.enabled },
+                    set: { enabled in
+                        if enabled {
+                            var draft = module
+                            draft.enabled = true
+                            editor = Editor(module: draft, remote: !draft.url.isEmpty)
+                        } else {
+                            var candidate = store.modules
+                            guard let index = candidate.firstIndex(where: { $0.id == module.id }) else { return }
+                            candidate[index].enabled = false
+                            perform(candidate) { try store.setEnabled(false, id: module.id) }
+                        }
+                    })
+            ) { Text("Enabled") }
             .labelsHidden()
             .toggleStyle(.switch)
             .accessibilityIdentifier("modules.enabled.\(module.id.uuidString)")
             Menu {
                 actions(module, store.modules.filter { $0.profileID == module.profileID })
-            } label: { Image(systemName: "ellipsis.circle") }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
             .fixedSize()
             .accessibilityIdentifier("modules.menu.\(module.id.uuidString)")
         }
@@ -174,7 +193,8 @@ struct ModuleListView: View {
 
     private func move(_ module: SurgeModule, to neighbour: SurgeModule) {
         guard let start = store.modules.firstIndex(where: { $0.id == module.id }),
-              let end = store.modules.firstIndex(where: { $0.id == neighbour.id }) else { return }
+            let end = store.modules.firstIndex(where: { $0.id == neighbour.id })
+        else { return }
         let offset = end > start ? end + 1 : end
         let indices = IndexSet(integer: start)
         var candidate = store.modules
@@ -183,14 +203,34 @@ struct ModuleListView: View {
     }
 
     private func delete(_ module: SurgeModule) -> some View {
-        Button(role: .destructive) { deletion = module } label: { Label("Delete", systemImage: "trash") }
+        Button(role: .destructive) {
+            deletion = module
+        } label: {
+            Label("Delete", systemImage: "trash")
+        }
     }
 
     @ViewBuilder private var addActions: some View {
-        Button { open(remote: true) } label: { Label("Download from URL", systemImage: "arrow.down.circle") }
-        Button { showImporter = true } label: { Label("Import File", systemImage: "doc") }
-        Button { open() } label: { Label("New / Paste Module", systemImage: "doc.on.clipboard") }
-        Button { open(source: Self.example) } label: { Label("Surge Example", systemImage: "doc.text") }
+        Button {
+            open(remote: true)
+        } label: {
+            Label("Download from URL", systemImage: "arrow.down.circle")
+        }
+        Button {
+            showImporter = true
+        } label: {
+            Label("Import File", systemImage: "doc")
+        }
+        Button {
+            open()
+        } label: {
+            Label("New / Paste Module", systemImage: "doc.on.clipboard")
+        }
+        Button {
+            open(source: Self.example)
+        } label: {
+            Label("Surge Example", systemImage: "doc.text")
+        }
     }
 
     private func open(source: String = "", remote: Bool = false) {
@@ -210,11 +250,11 @@ struct ModuleListView: View {
     }
 
     static let example = #"""
-    #!name=Example
-    #!arguments=site:api.example.test
-    [MITM]
-    hostname = %APPEND% {{{site}}}
-    [Header Rewrite]
-    http-request ^https://api\.example\.test/probe$ header-add X-Preview on
-    """#
+        #!name=Example
+        #!arguments=site:api.example.test
+        [MITM]
+        hostname = %APPEND% {{{site}}}
+        [Header Rewrite]
+        http-request ^https://api\.example\.test/probe$ header-add X-Preview on
+        """#
 }

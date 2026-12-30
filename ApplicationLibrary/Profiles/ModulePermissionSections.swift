@@ -8,21 +8,27 @@ struct ModulePermissionSections: View {
         if !review.hosts.isEmpty {
             Section {
                 lines(review.hosts)
-            } header: { Text(verbatim: "[MITM]") }
-            footer: {
+            } header: {
+                Text(verbatim: "[MITM]")
+            } footer: {
                 Text("The first matching hostname wins. A leading minus excludes a host. The default port is 443.")
             }
         }
         if !review.headers.isEmpty {
             Section {
                 lines(review.headers)
-            } header: { Text(verbatim: "[Header Rewrite]") }
-            footer: {
+            } header: {
+                Text(verbatim: "[Header Rewrite]")
+            } footer: {
                 Text("Header rules can affect every hostname selected by the combined HTTPS policy.")
             }
         }
         if !review.rules.isEmpty {
-            Section { lines(review.rules) } header: { Text(verbatim: "[Rule]") }
+            Section {
+                lines(review.rules)
+            } header: {
+                Text(verbatim: "[Rule]")
+            }
         }
     }
 
@@ -45,11 +51,29 @@ struct ModuleChange: Identifiable {
     }
 
     func affects(_ scope: UUID?) -> Bool {
-        active(before, for: scope) != active(after, for: scope)
+        let previous = active(before, for: scope)
+        let next = active(after, for: scope)
+        return !previous.elementsEqual(next) { old, new in
+            old == new && old.source.utf8.elementsEqual(new.source.utf8)
+                && old.values.allSatisfy { key, word in new.values[key]?.utf8.elementsEqual(word.utf8) == true }
+        }
+    }
+
+    // A stale policy must not prevent someone from revoking a grant.
+    func addsRules(to scope: UUID?) -> Bool {
+        let previous = active(before, for: scope)
+        return active(after, for: scope).contains { item in
+            item.allowPolicy
+                && !previous.contains { old in
+                    old.id == item.id && old.allowPolicy && item.source.utf8.elementsEqual(old.source.utf8)
+                        && item.values == old.values
+                }
+        }
     }
 
     var needsReview: Bool {
-        after.contains(where: \.enabled) && (affects(nil) || Set((before + after).compactMap(\.profileID)).contains { affects($0) })
+        after.contains(where: \.enabled)
+            && (affects(nil) || Set((before + after).compactMap(\.profileID)).contains { affects($0) })
     }
 }
 
@@ -79,12 +103,15 @@ struct ModuleReviewSheet: View {
                 }
                 ForEach(results) { scope in
                     Section {
-                        if let name = scope.name { Text(verbatim: name).bold() }
-                        else { Text("All Profiles").bold() }
+                        if let name = scope.name { Text(verbatim: name).bold() } else { Text("All Profiles").bold() }
                         if scope.review.needsHTTPS && scope.review.hosts.isEmpty {
-                            Text("No effective HTTPS hostnames. Header rules need a hostname from another enabled module.")
+                            Text(
+                                "No effective HTTPS hostnames. Header rules need a hostname from another enabled module."
+                            )
                         } else if scope.review.needsHTTPS && scope.review.headers.isEmpty {
-                            Text("Hostnames alone allow HTTPS inspection and manual capture. No header changes are configured.")
+                            Text(
+                                "Hostnames alone allow HTTPS inspection and manual capture. No header changes are configured."
+                            )
                         } else if scope.review.rules.isEmpty && !scope.review.needsHTTPS {
                             Text("No enabled modules").foregroundStyle(.secondary)
                         }
@@ -110,7 +137,10 @@ struct ModuleReviewSheet: View {
             }
         }
         .proxyCatSheetFrame(minWidth: 480, minHeight: 360)
-        .task {
+        .task(id: profiles.profiles) {
+            ready = false
+            failure = nil
+            results = []
             do {
                 let global = change.affects(nil)
                 var scopes: [Scope] = []
@@ -119,15 +149,27 @@ struct ModuleReviewSheet: View {
                     scopes.append(Scope(review: review))
                 }
                 let scoped = Set(change.after.filter(\.enabled).compactMap(\.profileID))
-                for profile in profiles.profiles where change.affects(profile.id) || (global && scoped.contains(profile.id)) {
+                let globalRules = change.addsRules(to: nil)
+                for profile in profiles.profiles {
+                    let local = change.affects(profile.id) || (global && scoped.contains(profile.id))
+                    let validate = globalRules || change.addsRules(to: profile.id)
+                    guard local || validate else { continue }
+                    let yaml: String?
+                    if validate {
+                        yaml = try await ProfileStore.readYAML(of: profile)
+                    } else {
+                        yaml = nil
+                    }
                     try Task.checkCancellation()
-                    let review = try store.review(change.after, profileID: profile.id)
-                    scopes.append(Scope(id: profile.id, name: profile.name, review: review))
+                    let review = try store.review(change.after, profileID: profile.id, yaml: yaml)
+                    // Avoid repeating an identical global preview for every profile.
+                    if local { scopes.append(Scope(id: profile.id, name: profile.name, review: review)) }
                 }
+                try Task.checkCancellation()
                 // Orphaned scopes have no running profile. Keep removal possible.
                 results = scopes
                 ready = true
-            } catch { failure = error.localizedDescription }
+            } catch { if !Task.isCancelled { failure = error.localizedDescription } }
         }
     }
 }
