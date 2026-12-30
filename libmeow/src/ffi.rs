@@ -52,7 +52,11 @@ fn dispatch(op: &str, args: &Value) -> Result<Value> {
         "grants" | "ipc" | "memory" | "sample" => crate::control::dispatch(op, args),
         "prepare" => {
             let _guard = LIFECYCLE.lock();
-            crate::session::prepare(root, args["available"].as_u64().unwrap_or(0))
+            crate::session::prepare(
+                root,
+                args["available"].as_u64().unwrap_or(0),
+                args["httpsGrant"].as_str(),
+            )
         }
         "path" => Ok(json!(crate::session::path(
             args["uplink"].as_str(),

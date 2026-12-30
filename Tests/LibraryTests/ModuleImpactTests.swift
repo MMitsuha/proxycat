@@ -12,18 +12,19 @@ struct ModuleImpactTests {
         #!name=Preview
         #!desc=Local fixture
         #!arguments=site:old.example.test
+        #!arguments=target:REJECT
         [MITM]
         hostname = %APPEND% {{{site}}}:8443
         [Header Rewrite]
         http-response ^https://example header-del X-Test
         [Rule]
-        DOMAIN,{{{site}}},REJECT
+        DOMAIN,{{{site}}},{{{target}}}
         """
         draft.values = ["site": "new.example.test"]
         let info = try store.preview(draft)
         #expect(info.name == "Preview")
         #expect(info.description == "Local fixture")
-        #expect(info.arguments == ["site": "old.example.test"])
+        #expect(info.arguments == ["site": "old.example.test", "target": "REJECT"])
         #expect(info.needsHTTPS)
         #expect(info.hosts == ["new.example.test:8443"])
         #expect(info.headers == ["http-response ^https://example header-del X-Test"])

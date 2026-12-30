@@ -264,7 +264,15 @@ impl Endpoint {
                 return Ok(Reply(204, vec![]));
             }
             ("POST", "/proxycat/reload") => {
-                let result = self.live.reload(AVAILABLE.load(Ordering::Relaxed)).await;
+                let grant = if body.is_empty() {
+                    None
+                } else {
+                    Some(std::str::from_utf8(&body)?)
+                };
+                let result = self
+                    .live
+                    .reload(AVAILABLE.load(Ordering::Relaxed), grant)
+                    .await;
                 return Ok(match result {
                     Ok(()) => Reply(204, vec![]),
                     Err(e) => Reply::text(409, &format!("{e:#}")),

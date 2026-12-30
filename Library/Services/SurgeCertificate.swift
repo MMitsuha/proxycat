@@ -122,17 +122,33 @@ public enum SurgeCertificate {
     }
 
     public static func requireTrustIfNeeded() throws {
+        _ = try verifiedGrant()
+    }
+
+    static func verifiedGrant() throws -> String? {
         let settings = RuntimeSettings.loadSnapshot(at: FilePath.runtimeSettingsFilePath)
-        try requireTrustIfNeeded(file: FilePath.moduleFilePath, profileID: settings.activeProfileID) {
+        return try requireTrustIfNeeded(file: FilePath.moduleFilePath, profileID: settings.activeProfileID) {
             try status(createIfNeeded: false)
         }
     }
 
-    static func requireTrustIfNeeded(file: URL, profileID: UUID?, certificate: () throws -> Status) throws {
+    @discardableResult
+    static func requireTrustIfNeeded(file: URL, profileID: UUID?, certificate: () throws -> Status) throws -> String? {
         let active = try SurgeCatalog.load(file).filter { $0.enabled && ($0.profileID == nil || $0.profileID == profileID) }
-        guard !active.isEmpty else { return }
-        let review = try SurgeCatalog.review(SurgeCatalog.encode(active), profileID: profileID)
-        if review.needsHTTPS { try validate(certificate(), for: active) }
+        guard !active.isEmpty else { return nil }
+        let catalog = try SurgeCatalog.encode(active)
+        let review = try SurgeCatalog.review(catalog, profileID: profileID)
+        guard review.needsHTTPS else { return nil }
+        guard let profileID else { throw ModuleStoreError.changed }
+        let verified = try certificate()
+        try validate(verified, for: active)
+        // Never reopen the catalog after the probe. Rust compares this exact
+        // approval to the candidate it actually loaded for start or reload.
+        return try CoreBridge.call("surge.grant", [
+            "catalog": try JSONSerialization.jsonObject(with: catalog),
+            "profileID": profileID.uuidString,
+            "caFingerprint": verified.fingerprint
+        ])
     }
 
     static func validate(_ status: Status?, for active: [SurgeModule]) throws {

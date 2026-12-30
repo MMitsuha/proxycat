@@ -117,13 +117,13 @@ fn headroom(reported: u64) -> u64 {
     }
 }
 
-pub fn prepare(root: &Path, available: u64) -> Result<Value> {
+pub fn prepare(root: &Path, available: u64, https_grant: Option<&str>) -> Result<Value> {
     #[cfg(target_os = "macos")]
     ensure!(UPLINK.lock().is_some(), "No physical interface bound");
-    prepare_session(root, available)
+    prepare_session(root, available, https_grant)
 }
 
-fn prepare_session(root: &Path, available: u64) -> Result<Value> {
+fn prepare_session(root: &Path, available: u64, https_grant: Option<&str>) -> Result<Value> {
     let _guard = meow_api::routes::CONFIG_MUTATION.blocking_lock();
     ensure!(current().is_none(), "A tunnel is already active");
     install_tracing();
@@ -146,12 +146,12 @@ fn prepare_session(root: &Path, available: u64) -> Result<Value> {
         &profile::ProviderChecks::startup(&config, &dir, &c.uncached_http_providers),
     )?;
     // Modules are local immutable Surge sources, never executable profile YAML.
-    let module_hash = crate::surge::grant_digest(&c.modules, &c.settings.active_id)?;
     let base_count = config.rules.len();
-    config.https = crate::surge::apply(
+    let (https, module_hash) = crate::surge::apply(
         root,
         &c.modules,
         &c.settings.active_id,
+        https_grant,
         &config.proxies,
         &mut config.rules,
     )?;
@@ -178,7 +178,7 @@ fn prepare_session(root: &Path, available: u64) -> Result<Value> {
         config.rules,
         config.sub_rules,
         config.dialer_registry,
-        config.https,
+        https,
     );
     install_dns(&tunnel, config.dns);
     health(&tunnel, &config.raw, c.settings.enable_auto_latency_test);
@@ -292,7 +292,7 @@ impl Live {
         self.tunnel.close_all_udp_sessions();
     }
 
-    pub async fn reload(&self, available: u64) -> Result<()> {
+    pub async fn reload(&self, available: u64, https_grant: Option<&str>) -> Result<()> {
         let _lane = meow_api::routes::CONFIG_MUTATION.lock().await;
         ensure!(
             !self.stopped.load(Ordering::Acquire) && !self.revoked.load(Ordering::Acquire),
@@ -368,15 +368,15 @@ impl Live {
         )
         .await?;
         let base_count = cfg.rules.len();
-        cfg.https = crate::surge::apply(
+        let (https, hash) = crate::surge::apply(
             &self.root,
             &c.modules,
             &c.settings.active_id,
+            https_grant,
             &cfg.proxies,
             &mut cfg.rules,
         )?;
         let active_modules = cfg.rules.len() > base_count;
-        let hash = crate::surge::grant_digest(&c.modules, &c.settings.active_id)?;
         let cold = hash != *self.module_hash.read()
             || self.settings.read().active_id != c.settings.active_id;
         let change_web = self.settings.read().disable_external_controller
@@ -424,7 +424,7 @@ impl Live {
                 cfg.sub_rules,
                 Some(mode),
                 cfg.dialer_registry,
-                cfg.https,
+                https,
             );
             self.tunnel.close_all_udp_sessions();
         } else {
@@ -434,7 +434,7 @@ impl Live {
                 cfg.rules,
                 cfg.sub_rules,
                 cfg.dialer_registry,
-                cfg.https,
+                https,
             );
         }
         self.rule_refresh
@@ -535,16 +535,16 @@ mod tests {
         }
         #[cfg(target_os = "macos")]
         assert_eq!(
-            prepare(root, 0).unwrap_err().to_string(),
+            prepare(root, 0, None).unwrap_err().to_string(),
             "No physical interface bound"
         );
         assert_eq!(
-            prepare_session(root, 1).unwrap_err().to_string(),
+            prepare_session(root, 1, None).unwrap_err().to_string(),
             "RELOAD_MEMORY"
         );
         assert!(current().is_none());
         // Exercise the session without a device, route changes or a real binding.
-        let plan = prepare_session(root, 0).unwrap();
+        let plan = prepare_session(root, 0, None).unwrap();
         assert_eq!(plan["installDns"], true);
         assert_eq!(plan["scoped"], false);
         let live = current().unwrap();
@@ -612,7 +612,7 @@ mod tests {
         let source = root.join("Profiles/b.yaml");
         assert!(live.verify_revision().is_err());
         std::fs::write(&source, "rules: ['MATCH,no-such-target']").unwrap();
-        assert!(runtime().block_on(live.reload(0)).is_err());
+        assert!(runtime().block_on(live.reload(0, None)).is_err());
         unchanged();
         std::fs::write(
             &source,
@@ -620,7 +620,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            runtime().block_on(live.reload(0)).unwrap_err().to_string(),
+            runtime()
+                .block_on(live.reload(0, None))
+                .unwrap_err()
+                .to_string(),
             "ROUTES_RECONNECT"
         );
         unchanged();
@@ -630,7 +633,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            runtime().block_on(live.reload(0)).unwrap_err().to_string(),
+            runtime()
+                .block_on(live.reload(0, None))
+                .unwrap_err()
+                .to_string(),
             "ROUTES_RECONNECT"
         );
         unchanged();
@@ -639,7 +645,7 @@ mod tests {
         std::fs::write(&source, large).unwrap();
         assert_eq!(
             runtime()
-                .block_on(live.reload(12 << 20))
+                .block_on(live.reload(12 << 20, None))
                 .unwrap_err()
                 .to_string(),
             "RELOAD_MEMORY"
@@ -649,14 +655,14 @@ mod tests {
         std::fs::write(&source, "rule-providers: {local: {type: file, behavior: domain, path: cache.yaml}}\nrules: ['MATCH,REJECT']").unwrap();
         assert_eq!(
             runtime()
-                .block_on(live.reload(10 << 20))
+                .block_on(live.reload(10 << 20, None))
                 .unwrap_err()
                 .to_string(),
             "RELOAD_MEMORY"
         );
         unchanged();
         std::fs::write(&source, "rules: ['MATCH,REJECT']").unwrap();
-        runtime().block_on(live.reload(12 << 20)).unwrap();
+        runtime().block_on(live.reload(12 << 20, None)).unwrap();
         assert!(!Arc::ptr_eq(&saved, &live.tunnel.route_snapshot()));
         assert_eq!(live.settings.read().active_id, second);
         assert_eq!(applied(), second.as_bytes());
@@ -685,8 +691,35 @@ mod tests {
         });
         let write =
             |item: &Value| std::fs::write(&modules, serde_json::to_vec(&[item]).unwrap()).unwrap();
+        let grant = |profile: &str, item: &Value| {
+            crate::surge::dispatch(
+                "surge.grant",
+                &serde_json::json!({
+                    "profileID":profile, "catalog":[item], "caFingerprint":cert["sha256"]
+                }),
+                root,
+            )
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .to_owned()
+        };
+        let wrong_profile = grant(first, &record);
+        let mut previous = record.clone();
+        previous["source"] = serde_json::json!("[MITM]\nhostname = previous.test");
+        let stale = grant(second, &previous);
+        let verified = grant(second, &record);
+        let approved = record.clone();
         write(&record);
-        runtime().block_on(live.reload(0)).unwrap();
+        // Swift reviewed a routing-only snapshot, but the disk candidate
+        // now contains an HTTPS module. Never publish it without fresh trust.
+        let routing = live.tunnel.route_snapshot();
+        for invalid in ["", wrong_profile.as_str(), stale.as_str()] {
+            assert_eq!(post("/proxycat/reload", invalid.as_bytes())["status"], 409);
+            assert!(Arc::ptr_eq(&routing, &live.tunnel.route_snapshot()));
+            assert!(live.tunnel.route_snapshot().https.is_none());
+        }
+        assert_eq!(post("/proxycat/reload", verified.as_bytes())["status"], 204);
         assert!(live.tunnel.route_snapshot().https.is_some());
         let session = decode(post("/capture", br#"{"host":"api.example.test"}"#));
         let id = session["id"].as_str().unwrap();
@@ -703,7 +736,7 @@ mod tests {
         record["source"] = serde_json::json!("[Rule]\nDOMAIN,example.test,DIRECT");
         record["allowHTTPS"] = serde_json::json!(false);
         write(&record);
-        runtime().block_on(live.reload(0)).unwrap();
+        runtime().block_on(live.reload(0, None)).unwrap();
         assert!(live.tunnel.route_snapshot().https.is_none());
         assert_eq!(decode(get("/capture")), Value::Null);
         std::fs::write(&modules, "[]").unwrap();
@@ -719,10 +752,24 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert!(live.revoked.load(Ordering::Acquire));
-        assert!(runtime().block_on(live.reload(0)).is_err());
+        assert!(runtime().block_on(live.reload(0, None)).is_err());
         crate::control::stop();
         stop();
         stop();
         assert!(current().is_none());
+
+        // Reuse the same real temporary identity and the two selected profiles
+        // to verify the start path independently of the running session.
+        write(&approved);
+        for invalid in [None, Some(wrong_profile.as_str()), Some(stale.as_str())] {
+            assert!(prepare_session(root, 0, invalid)
+                .unwrap_err()
+                .to_string()
+                .contains("HTTPS approval changed"));
+            assert!(current().is_none());
+        }
+        prepare_session(root, 0, Some(&verified)).unwrap();
+        assert!(current().unwrap().tunnel.route_snapshot().https.is_some());
+        stop();
     }
 }

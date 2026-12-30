@@ -61,6 +61,7 @@ public final class CommandClient: ControllerTransport {
 
     typealias SendRequest = @Sendable (ControllerHTTPRequest, Int) throws -> ControllerHTTPResponse
     private let send: SendRequest
+    private let verifiedGrant: @Sendable () throws -> String?
     private let interval: Duration
     @ObservationIgnored private var polling: Task<Void, Never>?
     @ObservationIgnored private var session = UUID()
@@ -73,9 +74,11 @@ public final class CommandClient: ControllerTransport {
         self.init(interval: .seconds(1), send: Self.ipc)
     }
 
-    init(interval: Duration, send: @escaping SendRequest) {
+    init(interval: Duration, send: @escaping SendRequest,
+         verifiedGrant: @escaping @Sendable () throws -> String? = SurgeCertificate.verifiedGrant) {
         self.interval = interval
         self.send = send
+        self.verifiedGrant = verifiedGrant
     }
 
     deinit { polling?.cancel() }
@@ -186,16 +189,20 @@ public final class CommandClient: ControllerTransport {
     }
 
     public func reload() async throws {
-        try await apply("/proxycat/reload", timeout: 120)
+        guard isConnected else { return }
+        let expected = session
+        let grant = try await Task.detached(priority: .userInitiated, operation: verifiedGrant).value
+        guard expected == session else { throw ControllerIPCError.notConnected }
+        try await apply("/proxycat/reload", timeout: 120, body: grant.map { Data($0.utf8) })
     }
 
     func refreshLogLevel() async throws {
         try await apply("/proxycat/log-level", timeout: 5)
     }
 
-    private func apply(_ path: String, timeout: TimeInterval) async throws {
+    private func apply(_ path: String, timeout: TimeInterval, body: Data? = nil) async throws {
         guard isConnected else { return }
-        let reply = try await sendControllerRequest(.init(method: "POST", path: path), timeout: timeout)
+        let reply = try await sendControllerRequest(.init(method: "POST", path: path, body: body), timeout: timeout)
         guard reply.status != 204 else { return }
         let message = String(decoding: reply.body, as: UTF8.self)
         switch (reply.status, message) {

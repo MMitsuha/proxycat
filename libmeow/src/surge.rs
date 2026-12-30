@@ -7,6 +7,7 @@ use meow_http::PolicyBuilder;
 use meow_module::{HttpsSection, Module};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, HashSet},
     path::Path,
@@ -86,6 +87,27 @@ fn parse(source: &str, values: &BTreeMap<String, String>) -> Result<Module> {
     Ok(m)
 }
 impl Review {
+    // The native parser validates and expands every declaration, but its
+    // metadata map retains only the last value per key. For the editor, read
+    // the defaults from the already validated preamble, never the body.
+    fn describe_arguments(&mut self, source: &str) {
+        for line in source.trim_start_matches('\u{feff}').lines().map(str::trim) {
+            if line.starts_with('[') {
+                break;
+            }
+            let Some((key, value)) = line.strip_prefix("#!").and_then(|s| s.split_once('=')) else {
+                continue;
+            };
+            if key.trim().eq_ignore_ascii_case("arguments") {
+                for item in value.split(',') {
+                    let (name, default) = item.split_once(':').unwrap_or((item, ""));
+                    self.arguments
+                        .insert(name.trim().into(), default.trim().into());
+                }
+            }
+        }
+    }
+
     // For display only. PolicyBuilder has already validated the directives
     // and remains solely responsible for matching and HTTPS processing.
     fn describe_hosts(&mut self, assignment: &str) {
@@ -136,14 +158,6 @@ impl Candidate {
         if record.is_none() {
             review.name = module.metadata.get("name").cloned().unwrap_or_default();
             review.description = module.metadata.get("desc").cloned().unwrap_or_default();
-            if let Some(defaults) = module.metadata.get("arguments") {
-                for item in defaults.split(',') {
-                    let (key, value) = item.split_once(':').unwrap_or((item, ""));
-                    review
-                        .arguments
-                        .insert(key.trim().into(), value.trim().into());
-                }
-            }
         }
         for line in module.https {
             self.expanded += line.value.len();
@@ -232,7 +246,6 @@ fn candidate(bytes: &[u8], profile: &str) -> Result<Candidate> {
 /// Only execution inputs of the applied profile belong to its approval.
 /// Renaming a module and refreshing a timestamp cannot revoke a live session.
 pub fn grant_digest(bytes: &[u8], profile: &str) -> Result<[u8; 32]> {
-    use sha2::{Digest, Sha256};
     let records: Vec<Record> = serde_json::from_slice(bytes)?;
     let mut digest = Sha256::new();
     for r in records.iter().filter(|r| {
@@ -257,6 +270,21 @@ pub fn grant_digest(bytes: &[u8], profile: &str) -> Result<[u8; 32]> {
     Ok(digest.finalize().into())
 }
 
+// Swift evaluates system trust on a particular in-memory snapshot. The
+// selected UUID matters even when all modules are global. This is a snapshot
+// identifier for private IPC, never a persisted grant or a trust anchor.
+fn https_grant(profile: &str, modules: &[u8; 32], fingerprint: &str) -> Result<String> {
+    ensure!(
+        fingerprint.len() == 64 && fingerprint.bytes().all(|b| b.is_ascii_hexdigit()),
+        "Invalid local certificate approval"
+    );
+    let mut digest = Sha256::new();
+    digest.update(uuid::Uuid::parse_str(profile)?.as_bytes());
+    digest.update(modules);
+    digest.update(fingerprint.as_bytes());
+    Ok(format!("{:x}", digest.finalize()))
+}
+
 // Reuse the same module order and argument expansion in offline rule tests.
 pub fn rule_lines(bytes: &[u8], profile: &str) -> Result<Vec<(String, usize, String)>> {
     if bytes.is_empty() {
@@ -274,10 +302,12 @@ pub fn apply(
     root: &Path,
     bytes: &[u8],
     profile: &str,
+    verified_grant: Option<&str>,
     proxies: &std::collections::HashMap<smol_str::SmolStr, Arc<dyn meow_common::Proxy>>,
     rules: &mut Vec<Box<dyn Rule>>,
-) -> Result<HttpsPolicy> {
+) -> Result<(HttpsPolicy, [u8; 32])> {
     let c = candidate(bytes, profile)?;
+    let digest = grant_digest(bytes, profile)?;
     let mut prefix = c.prefix()?;
     for r in &prefix {
         ensure!(
@@ -287,6 +317,11 @@ pub fn apply(
         );
     }
     let https = if let Some(expected) = c.fingerprint {
+        let required = https_grant(profile, &digest, &expected)?;
+        ensure!(
+            verified_grant == Some(required.as_str()),
+            "HTTPS approval changed. Verify the local certificate again."
+        );
         let ca = identity::authority(root)?;
         ensure!(
             expected == identity::fingerprint(&ca)?,
@@ -300,13 +335,29 @@ pub fn apply(
         prefix.append(rules);
         *rules = prefix;
     }
-    Ok(https)
+    Ok((https, digest))
 }
 
 pub fn dispatch(op: &str, args: &Value, root: &Path) -> Result<Value> {
     match op {
         "surge.identity" => identity::identity(root, args["create"].as_bool() == Some(true)),
         "surge.probe" => Ok(json!(identity::probe(root)?)),
+        "surge.grant" => {
+            let profile = args["profileID"].as_str().context("Missing profile")?;
+            let fingerprint = args["caFingerprint"]
+                .as_str()
+                .context("Missing local certificate approval")?;
+            let bytes = serde_json::to_vec(&args["catalog"])?;
+            ensure!(
+                candidate(&bytes, profile)?.fingerprint.as_deref() == Some(fingerprint),
+                "Review the local certificate before enabling HTTPS"
+            );
+            Ok(json!(https_grant(
+                profile,
+                &grant_digest(&bytes, profile)?,
+                fingerprint
+            )?))
+        }
         "surge.inspect" => {
             let source = args["source"].as_str().context("Missing Surge source")?;
             let values = match args.get("values") {
@@ -316,6 +367,7 @@ pub fn dispatch(op: &str, args: &Value, root: &Path) -> Result<Value> {
             let mut c = Candidate::default();
             c.add(parse(source, &values)?, None)?;
             c.prefix()?;
+            c.review.describe_arguments(source);
             ensure!(
                 !c.review.rules.is_empty()
                     || !c.review.headers.is_empty()
@@ -371,6 +423,24 @@ mod tests {
     use super::*;
     const ID: &str = "BB4BA329-3C2C-4F94-9FEE-E8BCDB7C1C3E";
     #[test]
+    fn inspection_keeps_defaults_across_all_argument_declarations() {
+        let source = "\u{feff}#!arguments=site:old.test, extra:abc:def\n\
+                      #!name=Example\n#! ArGuMeNtS = target : REJECT, optional\n\
+                      [Rule]\nDOMAIN,{{{site}}},{{{target}}}\n#!arguments=ignored:1";
+        let review = dispatch(
+            "surge.inspect",
+            &json!({"source":source,"values":{"site":"new.test"}}),
+            Path::new("/"),
+        )
+        .unwrap();
+        assert_eq!(
+            review["arguments"],
+            json!({"site":"old.test","target":"REJECT","extra":"abc:def","optional":""})
+        );
+        assert_eq!(review["rules"], json!(["DOMAIN,new.test,REJECT"]));
+    }
+
+    #[test]
     fn only_native_sections_are_admitted() {
         for input in [
             "mitm: {enable: true}",
@@ -408,30 +478,47 @@ mod tests {
         let mut m = json!({"id":ID,"source":"[MITM]\nhostname = %APPEND% -skip.example.test, *.example.test\n[Header Rewrite]\nhttp-request ^https://api header-add X-Demo yes\n[Rule]\nDOMAIN,example.test,REJECT", "enabled":true,"profileID":ID});
         let raw = meow_config::parse_raw_yaml("rules: ['MATCH,DIRECT']").unwrap();
         let cfg = meow_config::rebuild_from_raw(&raw).unwrap();
-        let eval = |m: &Value, id: &str| {
+        let eval = |m: &Value, id: &str, grant: Option<&str>| {
             let mut rules = vec![];
-            let https = apply(
+            let (https, _) = apply(
                 root.path(),
                 &serde_json::to_vec(&[m]).unwrap(),
                 id,
+                grant,
                 &cfg.proxies,
                 &mut rules,
             )?;
             anyhow::Ok((rules, https))
         };
-        assert!(eval(&m, ID).is_err());
-        assert!(eval(&m, "").unwrap().0.is_empty());
+        let grant = |m: &Value, fingerprint: &Value| {
+            dispatch(
+                "surge.grant",
+                &json!({"catalog":[m],"profileID":ID,"caFingerprint":fingerprint}),
+                root.path(),
+            )
+        };
+        assert!(eval(&m, ID, None).is_err());
+        assert!(eval(&m, "", None).unwrap().0.is_empty());
         m["allowPolicy"] = json!(true);
         m["allowHTTPS"] = json!(true);
-        assert!(eval(&m, ID).is_err());
+        assert!(eval(&m, ID, None).is_err());
         m["caFingerprint"] = cert["sha256"].clone();
-        let (rules, policy) = eval(&m, ID).unwrap();
+        let wrong = json!("f".repeat(64));
+        assert!(grant(&m, &wrong).is_err());
+        let verified = grant(&m, &cert["sha256"]).unwrap();
+        assert!(eval(&m, ID, None).is_err());
+        let (rules, policy) = eval(&m, ID, verified.as_str()).unwrap();
         assert_eq!(rules[0].adapter(), "REJECT");
         let policy = policy.unwrap();
         assert!(policy.matches("api.example.test", 443));
         assert!(!policy.matches("skip.example.test", 443));
         assert!(!policy.matches("api.example.test", 80));
+        // An internally consistent receipt still cannot authorize another
+        // identity on disk.
+        m["caFingerprint"] = wrong.clone();
+        let other = grant(&m, &wrong).unwrap();
+        assert!(eval(&m, ID, other.as_str()).is_err());
         m["enabled"] = json!(false);
-        assert!(eval(&m, ID).unwrap().1.is_none());
+        assert!(eval(&m, ID, None).unwrap().1.is_none());
     }
 }

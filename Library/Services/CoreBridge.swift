@@ -48,7 +48,10 @@ public enum CoreBridge {
     }
 
     public static func prepare() throws -> TunnelNetworkPlan {
-        try call("prepare", ["available": MemoryMonitor.availableBytes()])
+        var arguments: [String: Any] = [:]
+        if let grant = try SurgeCertificate.verifiedGrant() { arguments["httpsGrant"] = grant }
+        arguments["available"] = MemoryMonitor.availableBytes()
+        return try call("prepare", arguments)
     }
 
     public static func startFlow(generation: UInt64, write: @convention(c) (UInt64, UnsafePointer<UInt8>?, Int) -> Void) throws {

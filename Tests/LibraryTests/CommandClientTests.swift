@@ -125,7 +125,15 @@ import Testing
 
     @Test func reloadAndLogLevelUsePrivateRoutesAndPreserveRefusals() async throws {
         let fixture = Fixture()
-        let client = CommandClient(interval: .seconds(1), send: fixture.send)
+        let client = CommandClient(interval: .seconds(1), send: { request, timeout in
+            if request.path == "/proxycat/reload" {
+                #expect(request.method == "POST")
+                #expect(request.body == Data("verified-grant".utf8))
+            } else {
+                #expect(request.body == nil)
+            }
+            return try fixture.send(request, timeout)
+        }, verifiedGrant: { "verified-grant" })
         client.connect()
         defer { client.disconnect() }
         try await wait { client.isConnected }
@@ -145,5 +153,17 @@ import Testing
             try await client.reload()
             Issue.record("Expected a validation error")
         } catch { #expect(error.localizedDescription.contains("invalid target")) }
+    }
+
+    @Test func failedTrustCheckPreventsReloadIPC() async throws {
+        let fixture = Fixture()
+        let client = CommandClient(interval: .seconds(1), send: fixture.send, verifiedGrant: {
+            throw ModuleStoreError.certificate
+        })
+        client.connect()
+        defer { client.disconnect() }
+        try await wait { client.isConnected }
+        await #expect(throws: ModuleStoreError.certificate) { try await client.reload() }
+        #expect(!fixture.paths.contains("/proxycat/reload"))
     }
 }

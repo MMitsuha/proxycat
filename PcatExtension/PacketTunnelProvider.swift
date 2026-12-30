@@ -60,7 +60,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         try await session.step {
             _ = try await Task.detached(priority: .userInitiated) {
                 try FilePath.prepareCaptureDirectory()
-                try SurgeCertificate.requireTrustIfNeeded()
                 return BundledAssets.installIfNeeded(includeExternalUI: !settings.disableExternalController)
             }.value
         }

@@ -44,9 +44,6 @@ public final class SettingsChangeCoordinator {
         }, readAppliedProfile: {
             try? await MeowController(transport: commandClient).appliedProfileID()
         }, refreshLogLevel: { try await commandClient.refreshLogLevel() }, reload: {
-            try await Task.detached(priority: .userInitiated) {
-                try SurgeCertificate.requireTrustIfNeeded()
-            }.value
             try await commandClient.reload()
         })
     }

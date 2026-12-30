@@ -91,10 +91,45 @@ struct ModuleMitmWorkflowE2ETests {
         #expect(saved.modules.count == 3)
         #expect(saved.modules.filter(\.enabled).map(\.id) == [plain.id])
         #expect(saved.modules.allSatisfy { !$0.allowHTTPS && $0.caFingerprint.isEmpty })
-        try SurgeCertificate.requireTrustIfNeeded(file: file, profileID: id) {
+        let grant = try SurgeCertificate.requireTrustIfNeeded(file: file, profileID: id) {
             Issue.record("Routing-only rules must remain usable without a CA")
             throw CocoaError(.fileReadNoPermission)
         }
+        #expect(grant == nil)
+    }
+
+    @Test func verifiedGrantBindsTheSelectedProfileAndPreProbeSnapshot() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let id = UUID()
+        let global = approved("first.test")
+        let unrelated = approved("other.test", profileID: UUID())
+        let trusted = SurgeCertificate.Status(url: file, fingerprint: fingerprint, trusted: true)
+        func write(_ modules: [SurgeModule]) throws {
+            try JSONEncoder().encode(modules).write(to: file, options: .atomic)
+        }
+        func receipt(_ selected: UUID) throws -> String? {
+            try SurgeCertificate.requireTrustIfNeeded(file: file, profileID: selected) { trusted }
+        }
+        try write([global, unrelated])
+        let first = try #require(try receipt(id))
+        #expect(!first.isEmpty)
+        #expect(try receipt(UUID()) != first)
+        var renamed = global
+        renamed.name = "Display only"
+        renamed.updatedAt = .now
+        try write([renamed])
+        #expect(try receipt(id) == first)
+        var revised = global
+        revised.source = "[MITM]\nhostname = second.test"
+        revised.allowHTTPS = true
+        revised.caFingerprint = fingerprint
+        let inFlight = try SurgeCertificate.requireTrustIfNeeded(file: file, profileID: id) {
+            try write([revised])
+            return trusted
+        }
+        #expect(inFlight == first)
+        #expect(try receipt(id) != first)
     }
 
     @Test func startupChecksOnlyActiveHTTPSGrantsAndFailsClosed() throws {
