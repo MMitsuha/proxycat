@@ -254,6 +254,12 @@ fn udp_replies_keep_original_tuple_and_flush_reopens_flow() {
             socket.send_to(response, addr).unwrap();
             assert_eq!(&peer.reply(dst, 17, |_| true)[8..], response);
         }
+        // DIRECT permits a server to reply from a different port. The client
+        // must see that port rather than having it attributed to the first.
+        let alternate = UdpSocket::bind("127.0.0.1:0").unwrap();
+        alternate.send_to(b"other", addr).unwrap();
+        let output = peer.reply(alternate.local_addr().unwrap(), 17, |_| true);
+        assert_eq!(&output[8..], b"other");
         let info = tunnel
             .statistics()
             .active_connections()
@@ -468,4 +474,73 @@ fn udp_limits_and_flush_apply_before_any_outbound_is_polled() {
             .unwrap()
             .unwrap();
     });
+}
+
+#[test]
+fn hostless_and_partial_http_cannot_reuse_a_cached_policy() {
+    let (tunnel, _) = fixture("'DOMAIN,echo.test,DIRECT','MATCH,REJECT'");
+    runtime().block_on(async {
+        for (request, late) in [
+            (&b"GET / HTTP/1.0\r\n\r\n"[..], false),
+            (
+                b"GET / HTTP/1.1\r\nHost: alpha.test\r\nHost: echo.test\r\n\r\n",
+                false,
+            ),
+            (b"GET / HTTP/1.1\r\nHo", true),
+            (b"GET / HTTP/1.1\r\nHost: echo.test\r\n", true),
+        ] {
+            let dst = SocketAddr::from((ANSWER, 8080));
+            let mut meta = metadata(Network::Tcp, SocketAddr::new(V4.into(), SPORT), dst);
+            let inner = tunnel.inner();
+            inner.prefill_inbound_host(&mut meta);
+            assert_eq!(meta.rule_host(), "echo.test");
+            let (mut client, mut stream) = tokio::io::duplex(256);
+            client.write_all(request).await.unwrap();
+            if !late {
+                client.shutdown().await.unwrap();
+            }
+            let prefix = tokio::time::timeout(WAIT, tcp::first_payload(&mut stream, &mut meta))
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(prefix, request);
+            if late {
+                client.write_all(b"st: beta.test\r\n\r\n").await.unwrap();
+            }
+            assert!(matches!(
+                inner.pre_handle_metadata(&mut meta),
+                meow_tunnel::PreHandleVerdict::Continue
+            ));
+            assert_eq!(meta.rule_host(), dst.ip().to_string());
+            let target = inner.resolve_proxy_lazy(&mut meta).await.unwrap();
+            assert_eq!(target.adapter.name(), "REJECT");
+        }
+        // An unrelated binary protocol can still use its DNS mapping.
+        let mut meta = metadata(
+            Network::Tcp,
+            SocketAddr::new(V4.into(), SPORT),
+            (ANSWER, 2222).into(),
+        );
+        tunnel.inner().prefill_inbound_host(&mut meta);
+        let mut binary = &b"\x00\x02\x01"[..];
+        tcp::first_payload(&mut binary, &mut meta).await.unwrap();
+        assert_eq!(meta.rule_host(), "echo.test");
+    });
+}
+
+#[test]
+fn udp_reply_attribution_respects_local_and_delegated_peers() {
+    let requested = SocketAddr::from((ANSWER, 1234));
+    let peer = SocketAddr::from(([192, 0, 2, 10], 1234));
+    let unknown = SocketAddr::from(([0, 0, 0, 0], 0));
+    let alt = SocketAddr::from(([192, 0, 2, 10], 9876));
+    let source =
+        |from, local, delegated| udp::reply_source(requested, requested, from, local, delegated);
+    assert_eq!(source(peer, None, false), None);
+    assert_eq!(source(peer, Some(peer), false), Some(requested));
+    assert_eq!(source(requested, Some(peer), false), None);
+    assert_eq!(source(unknown, Some(peer), false), Some(requested));
+    assert_eq!(source(peer, None, true), Some(requested));
+    assert_eq!(source(requested, Some(peer), true), None);
+    assert_eq!(source(alt, Some(peer), false), Some((ANSWER, 9876).into()));
 }

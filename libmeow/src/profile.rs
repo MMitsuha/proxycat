@@ -5,7 +5,10 @@ use ipnet::IpNet;
 use meow_config::raw::RawConfig;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::{
+    fs::File,
+    io::Read,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     path::{Component, Path},
 };
@@ -17,6 +20,7 @@ pub struct NetworkPlan {
     pub ipv4: Vec<Route4>,
     pub ipv6: Vec<Route6>,
     pub hide_badge: bool,
+    pub install_dns: bool,
     pub loopback: Vec<IpAddr>,
     pub dns: Vec<DnsRule>,
 }
@@ -73,47 +77,145 @@ pub struct Candidate {
     pub plan: NetworkPlan,
     pub raw: RawConfig,
     pub modules: Vec<u8>,
-    pub revision: [u8; 32],
+    pub revision: Revision,
 }
 
-// The host atomically replaces each source file. Read one coherent candidate,
-// then compare its digest after any slow provider loads, before publication.
-fn read(path: &Path, max: u64) -> Result<Vec<u8>> {
-    use std::io::Read;
-    let file = std::fs::File::open(path).context("Cannot open a configuration file")?;
-    let info = file.metadata()?;
-    ensure!(
-        info.is_file() && info.len() <= max && !path.is_symlink(),
-        "Invalid configuration file"
-    );
-    let mut data = Vec::with_capacity(info.len() as usize);
-    file.take(max + 1).read_to_end(&mut data)?;
-    ensure!(data.len() as u64 <= max, "Configuration file too large");
-    Ok(data)
+// Allow for traffic and the live session while building a replacement.
+// The multipliers estimate parser nodes, decoded strings and routing tables.
+// They are admission heuristics, not device-specific memory guarantees.
+struct Budget(u64);
+
+impl Budget {
+    fn new(available: u64) -> Result<Self> {
+        let mut budget = Self(available);
+        budget.charge(6 << 20, 1)?;
+        Ok(budget)
+    }
+
+    fn charge(&mut self, bytes: u64, expansion: u64) -> Result<()> {
+        self.0 = self
+            .0
+            .checked_sub(bytes.saturating_mul(expansion))
+            .context("RELOAD_MEMORY")?;
+        Ok(())
+    }
+
+    fn providers(&mut self, root: &Path, raw: &RawConfig) -> Result<()> {
+        let Ok(dir) = root.join("Working").canonicalize() else {
+            return Ok(());
+        };
+        // Match meow-config's implicit cache names. Uncached remote payloads
+        // have no known size yet. Never fetch them during this preflight.
+        let mut charge = |kind: &str, path: Option<&str>, default: String| -> Result<()> {
+            if matches!(kind, "file" | "http") {
+                if let Ok(path) = dir.join(path.unwrap_or(&default)).canonicalize() {
+                    ensure!(path.starts_with(&dir), "Invalid provider path");
+                    let info = path.metadata()?;
+                    if info.is_file() {
+                        self.charge(info.len(), 6)?;
+                    }
+                }
+            }
+            Ok(())
+        };
+        for (name, provider) in raw.rule_providers.iter().flatten() {
+            charge(
+                &provider.provider_type,
+                provider.path.as_deref(),
+                format!("rule-providers/{name}.yaml"),
+            )?;
+        }
+        for (name, provider) in raw.proxy_providers.iter().flatten() {
+            charge(
+                &provider.provider_type,
+                provider.path.as_deref(),
+                format!("provider_{name}.yaml"),
+            )?;
+        }
+        Ok(())
+    }
 }
+
+// Stat the same descriptor we read. In-place growth must not bypass the
+// size check, and an atomic replacement must not change the admitted file.
+struct Source {
+    file: File,
+    len: u64,
+}
+
+impl Source {
+    fn open(path: &Path, max: u64) -> Result<Self> {
+        let file = File::open(path).context("Cannot open a configuration file")?;
+        let info = file.metadata()?;
+        ensure!(
+            info.is_file() && info.len() <= max && !path.is_symlink(),
+            "Invalid configuration file"
+        );
+        Ok(Self {
+            file,
+            len: info.len(),
+        })
+    }
+
+    fn read(mut self) -> Result<Vec<u8>> {
+        let mut bytes = vec![0; self.len as usize];
+        self.file.read_exact(&mut bytes)?;
+        ensure!(self.file.read(&mut [0])? == 0, "Configuration size changed");
+        Ok(bytes)
+    }
+
+    fn hash(self, digest: &mut Sha256) -> Result<()> {
+        digest.update(self.len.to_be_bytes());
+        let read = std::io::copy(&mut self.file.take(self.len + 1), digest)?;
+        ensure!(read == self.len, "Configuration size changed");
+        Ok(())
+    }
+}
+
+fn catalog(root: &Path) -> Result<Option<Source>> {
+    let path = root.join("surge.json");
+    match path.symlink_metadata() {
+        Ok(_) => Ok(Some(Source::open(&path, 8 << 20)?)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
 pub fn settings(root: &Path) -> Result<Settings> {
-    let s: Settings = serde_json::from_slice(&read(&root.join("runtime_settings.json"), 1 << 20)?)?;
+    let s: Settings = serde_json::from_slice(
+        &Source::open(&root.join("runtime_settings.json"), 1 << 20)?.read()?,
+    )?;
     ensure!(s.log_level <= 4, "Invalid recording level");
     Ok(s)
 }
-struct Sources {
-    settings: Settings,
-    yaml: Vec<u8>,
-    modules: Vec<u8>,
+
+pub struct Revision {
+    file_name: String,
     digest: [u8; 32],
 }
-fn sources(root: &Path) -> Result<Sources> {
-    let prefs = read(&root.join("runtime_settings.json"), 1 << 20)?;
+
+pub fn load(root: &Path, available: u64) -> Result<Candidate> {
+    let mut budget = Budget::new(available)?;
+    let profiles = root.join("Profiles");
+    ensure!(!profiles.is_symlink(), "Invalid profiles directory");
+    let prefs = Source::open(&root.join("runtime_settings.json"), 1 << 20)?;
+    let index = Source::open(&profiles.join("index.json"), 8 << 20)?;
+    let modules = catalog(root)?;
+    budget.charge(prefs.len, 4)?;
+    budget.charge(index.len, 6)?;
+    if let Some(file) = &modules {
+        budget.charge(file.len, 6)?;
+    }
+
+    let prefs = prefs.read()?;
     let settings: Settings = serde_json::from_slice(&prefs)?;
     ensure!(settings.log_level <= 4, "Invalid recording level");
     let id =
         uuid::Uuid::parse_str(&settings.active_id).context("Select a profile before connecting")?;
-    let profiles = root.join("Profiles");
-    ensure!(!profiles.is_symlink(), "Invalid profiles directory");
-    let index = read(&profiles.join("index.json"), 8 << 20)?;
+    let index = index.read()?;
     let entries: Vec<ProfileEntry> = serde_json::from_slice(&index)?;
     let mut found = entries
-        .iter()
+        .into_iter()
         .filter(|e| uuid::Uuid::parse_str(&e.id).ok() == Some(id));
     let entry = found.next().context("Selected profile is missing")?;
     let mut parts = Path::new(&entry.name).components();
@@ -123,44 +225,55 @@ fn sources(root: &Path) -> Result<Sources> {
             && parts.next().is_none(),
         "Invalid profile index"
     );
-    let yaml = read(&profiles.join(&entry.name), 32 << 20)?;
-    let catalog = root.join("surge.json");
-    let modules = match catalog.symlink_metadata() {
-        Ok(_) => read(&catalog, 8 << 20)?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => b"[]".to_vec(),
-        Err(e) => return Err(e.into()),
+    let yaml = Source::open(&profiles.join(&entry.name), 32 << 20)?;
+    budget.charge(yaml.len, 12)?;
+    let yaml = yaml.read()?;
+    let modules = match modules {
+        Some(file) => file.read()?,
+        None => b"[]".to_vec(),
     };
-    use sha2::{Digest, Sha256};
     let mut digest = Sha256::new();
     for data in [&prefs, &index, &yaml, &modules] {
         digest.update((data.len() as u64).to_be_bytes());
         digest.update(data);
     }
-    Ok(Sources {
-        settings,
-        yaml,
-        modules,
-        digest: digest.finalize().into(),
-    })
-}
-pub fn load(root: &Path) -> Result<Candidate> {
-    let source = sources(root)?;
+    drop((prefs, index));
     let (raw, plan) = parse(
-        std::str::from_utf8(&source.yaml)?,
-        &source.settings,
+        std::str::from_utf8(&yaml)?,
+        &settings,
         cfg!(target_os = "ios"),
     )?;
+    budget.providers(root, &raw)?;
     Ok(Candidate {
-        settings: source.settings,
+        settings,
         plan,
         raw,
-        modules: source.modules,
-        revision: source.digest,
+        modules,
+        revision: Revision {
+            file_name: entry.name,
+            digest: digest.finalize().into(),
+        },
     })
 }
-pub fn unchanged(root: &Path, revision: [u8; 32]) -> Result<()> {
+
+// Recheck the snapshot after provider loads and again before starting the
+// packet flow. Stream the admitted files instead of decoding a second copy
+// of a potentially much larger replacement while the candidate is resident.
+pub fn unchanged(root: &Path, revision: &Revision) -> Result<()> {
+    let profiles = root.join("Profiles");
+    ensure!(!profiles.is_symlink(), "Invalid profiles directory");
+    let mut digest = Sha256::new();
+    Source::open(&root.join("runtime_settings.json"), 1 << 20)?.hash(&mut digest)?;
+    Source::open(&profiles.join("index.json"), 8 << 20)?.hash(&mut digest)?;
+    Source::open(&profiles.join(&revision.file_name), 32 << 20)?.hash(&mut digest)?;
+    if let Some(catalog) = catalog(root)? {
+        catalog.hash(&mut digest)?;
+    } else {
+        digest.update(2u64.to_be_bytes());
+        digest.update(b"[]");
+    }
     ensure!(
-        sources(root)?.digest == revision,
+        <[u8; 32]>::from(digest.finalize()) == revision.digest,
         "Configuration changed during preparation. Try again."
     );
     Ok(())
@@ -260,16 +373,18 @@ fn network(raw: &mut RawConfig, settings: &Settings, ios: bool) -> Result<Networ
         .transpose()?
         .unwrap_or("hijack");
     ensure!(
-        matches!(mode, "native" | "disabled" | "hijack" | ""),
-        "Invalid tun.dns-mode"
+        matches!(mode, "disabled" | "hijack" | ""),
+        "Unsupported tun.dns-mode (expected hijack or disabled)"
     );
     for input in tun.dns_hijack.iter().flatten() {
         dns.push(dns_rule(input)?);
     }
-    if mode == "disabled" || mode == "native" {
-        dns.clear();
-    }
-    if !scoped {
+    ensure!(
+        mode != "disabled" || dns.is_empty(),
+        "tun.dns-mode disabled conflicts with tun.dns-hijack"
+    );
+    let install_dns = !scoped && mode != "disabled";
+    if install_dns {
         // These two addresses belong to the extension, even when arbitrary
         // third-party DNS destinations are excluded from interception.
         dns.push(dns_rule("198.18.0.2:53")?);
@@ -280,6 +395,7 @@ fn network(raw: &mut RawConfig, settings: &Settings, ios: bool) -> Result<Networ
         ipv4,
         ipv6,
         hide_badge: !scoped && settings.hide_vpn_icon,
+        install_dns,
         loopback,
         dns,
     })
@@ -443,11 +559,89 @@ mod tests {
         assert_eq!(scoped.ipv4[0].address.to_string(), "10.7.0.1");
         assert!(plan(yaml, false).is_err());
         assert!(plan("proxycat-ios-route-mode: profile", true).is_err());
+        for routes in [
+            "[]",
+            "['10.7.0.1/33']",
+            "['not-a-cidr']",
+            "['2001:db8::/129']",
+        ] {
+            let yaml =
+                format!("proxycat-ios-route-mode: profile\ntun: {{route-address: {routes}}}");
+            assert!(plan(&yaml, true).is_err(), "{routes}");
+        }
         assert!(plan("tun: {dns-hijack: [bogus]}", true).is_err());
         let full = plan("rules: ['MATCH,DIRECT']", true).unwrap();
         assert_eq!(full.ipv4[0].mask.to_string(), "0.0.0.0");
         assert_eq!(full.ipv6[0].bits, 0);
     }
+    #[test]
+    fn system_dns_and_protocol_specific_interception_are_explicit() {
+        let dns4 = "198.18.0.2:53".parse().unwrap();
+        let dns6 = "[fd00:7f::2]:53".parse().unwrap();
+        let public = "192.0.2.8:53".parse().unwrap();
+        for mode in ["", "hijack"] {
+            let full = plan(&format!("tun: {{dns-mode: '{mode}'}}"), true).unwrap();
+            assert!(full.install_dns);
+            for tcp in [false, true] {
+                assert!(full.hijack(dns4, tcp) && full.hijack(dns6, tcp));
+                assert!(!full.hijack(public, tcp));
+            }
+        }
+        for scope in ["", "proxycat-ios-route-mode: profile\n"] {
+            let build = |args: &str| {
+                plan(
+                    &format!("{scope}tun: {{route-address: ['10.7.0.1/32'], {args}}}"),
+                    true,
+                )
+            };
+            let disabled = build("dns-mode: disabled").unwrap();
+            assert!(!disabled.install_dns);
+            for tcp in [false, true] {
+                assert!(!disabled.hijack(dns4, tcp) && !disabled.hijack(dns6, tcp));
+                assert!(!disabled.hijack(public, tcp));
+                let proto = if tcp { "tcp" } else { "udp" };
+                let rule = format!("dns-hijack: ['{proto}://any:53']");
+                let custom = build(&format!("dns-mode: hijack, {rule}")).unwrap();
+                assert_eq!(custom.install_dns, scope.is_empty());
+                assert!(custom.hijack(public, tcp));
+                assert!(!custom.hijack(public, !tcp));
+                assert!(!custom.hijack("192.0.2.8:54".parse().unwrap(), tcp));
+                assert!(build(&format!("dns-mode: disabled, {rule}")).is_err());
+                assert!(build(&format!("dns-mode: native, {rule}")).is_err());
+            }
+            assert!(build("dns-mode: native").is_err());
+            assert!(build("dns-mode: invalid").is_err());
+        }
+    }
+
+    #[test]
+    fn candidate_files_are_charged_before_decoding() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        std::fs::create_dir(root.join("Profiles")).unwrap();
+        std::fs::write(
+            root.join("runtime_settings.json"),
+            r#"{"activeProfileID":"BB4BA329-3C2C-4F94-9FEE-E8BCDB7C1C3E"}"#,
+        )
+        .unwrap();
+        std::fs::write(root.join("Profiles/index.json"), "[]").unwrap();
+        // Invalid bytes would produce a decoding error if they were loaded.
+        for file in ["surge.json", "Profiles/index.json", "runtime_settings.json"] {
+            let path = root.join(file);
+            let previous = std::fs::read(&path).ok();
+            std::fs::write(&path, vec![0xff; 512 << 10]).unwrap();
+            assert_eq!(
+                load(root, 7 << 20).err().unwrap().to_string(),
+                "RELOAD_MEMORY"
+            );
+            if let Some(bytes) = previous {
+                std::fs::write(path, bytes).unwrap();
+            } else {
+                std::fs::remove_file(path).unwrap();
+            }
+        }
+    }
+
     #[test]
     fn profile_may_not_configure_interception() {
         for extra in [
@@ -469,7 +663,7 @@ mod tests {
     fn malformed_snapshot_or_escaping_name_error_before_start() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
-        assert!(load(root).is_err());
+        assert!(load(root, u64::MAX).is_err());
         std::fs::write(
             root.join("runtime_settings.json"),
             r#"{"activeProfileID":"BB4BA329-3C2C-4F94-9FEE-E8BCDB7C1C3E"}"#,
@@ -482,6 +676,6 @@ mod tests {
         )
         .unwrap();
         std::fs::write(root.join("settings.yaml"), "rules: ['MATCH,DIRECT']").unwrap();
-        assert!(load(root).is_err());
+        assert!(load(root, u64::MAX).is_err());
     }
 }

@@ -47,7 +47,7 @@ final class NetworkPathMonitor {
             usesLoopback = path.usesInterfaceType(.loopback)
             usesOther = path.usesInterfaceType(.other)
             #if os(macOS)
-            // The finder uses this only when the OS selects our own utun.
+            // A virtual or loopback route cannot carry the tunnel's own dials.
             let active = path.availableInterfaces.first { interface in
                 switch interface.type {
                 case .wifi, .wiredEthernet, .cellular:
@@ -118,43 +118,51 @@ final class NetworkPathMonitor {
     }
 
     #if os(macOS)
+    private var uplink = TunnelUplink()
+
+    func requireUplink() throws {
+        try queue.sync { try uplink.requireUsable() }
+    }
+
     /// Provider downloads and DNS queries can begin inside the core's Start.
     /// Bound the wait even if Network.framework never delivers a first path.
-    func startAndWaitForPath() async {
+    func startAndWaitForPath() async throws {
         let (ready, signal) = AsyncStream<Void>.makeStream()
         start(onUpdate: { signal.finish() })
         queue.asyncAfter(deadline: .now() + 1) { signal.finish() }
         for await _ in ready {}
+        try Task.checkCancellation()
+        try requireUplink()
     }
     #endif
 
     func start(onUpdate: (@Sendable () -> Void)? = nil) {
-        guard monitor == nil else { return }
-        let capturedGeneration: Int = queue.sync {
+        queue.sync {
+            guard monitor == nil else { return }
             resetState()
             startupSettleDeadline = .now() + Self.startupSettleWindow
-            return generation
+            let capturedGeneration = generation
+            let monitor = NWPathMonitor()
+            monitor.pathUpdateHandler = { [weak self] path in
+                guard let self, capturedGeneration == self.generation else { return }
+                self.handlePathUpdate(path, generation: capturedGeneration)
+                #if os(macOS)
+                guard self.uplink.isUsable else { return }
+                #endif
+                onUpdate?()
+            }
+            self.monitor = monitor
+            monitor.start(queue: queue)
+            logger.info("started NWPathMonitor generation=\(capturedGeneration)")
         }
-
-        let monitor = NWPathMonitor()
-        monitor.pathUpdateHandler = { [weak self] path in
-            self?.handlePathUpdate(path, generation: capturedGeneration)
-            onUpdate?()
-        }
-        monitor.start(queue: queue)
-        self.monitor = monitor
-        logger.info("started NWPathMonitor generation=\(capturedGeneration)")
     }
 
     func stop() {
-        if monitor != nil {
-            logger.info("stopping NWPathMonitor")
+        queue.sync {
+            monitor?.cancel()
+            monitor = nil
+            resetState()
         }
-        monitor?.cancel()
-        monitor = nil
-        // Bump generation so any callback or work item still queued from
-        // the canceled monitor bails before reaching meow-rs.
-        queue.sync { resetState() }
         TrafficAnalysisCollector.setNetworkType("unavailable")
     }
 
@@ -163,7 +171,7 @@ final class NetworkPathMonitor {
     /// like a tunnel outage.
     func handleWake() {
         queue.async { [weak self] in
-            guard let self else { return }
+            guard let self, monitor != nil else { return }
             let closeConnections = self.shouldCloseConnectionsForWake()
             self.performPathRefresh(closeConnections: closeConnections, reason: "wake")
         }
@@ -176,6 +184,9 @@ final class NetworkPathMonitor {
     /// Must be called from `queue`.
     private func resetState() {
         generation += 1
+        #if os(macOS)
+        uplink = TunnelUplink()
+        #endif
         timeline = NetworkPathRecorder()
         pendingWorkItem?.cancel()
         pendingWorkItem = nil
@@ -199,9 +210,21 @@ final class NetworkPathMonitor {
         #if os(macOS)
         // New dials must switch immediately, before the debounced DNS reset.
         do {
-            _ = try CoreBridge.updatePath(uplink: signature.uplink)
+            try uplink.update(signature.uplink) { name in
+                _ = try CoreBridge.updatePath(uplink: name)
+            }
         } catch {
-            logger.error("Cannot bind physical interface: \(error.localizedDescription)")
+            // Do not clear the previous physical binding. During a transient
+            // loss, new sockets must never fall back to the tunnel route.
+            pendingWorkItem?.cancel()
+            pendingWorkItem = nil
+            pendingClosesConnections = false
+            pendingReason = nil
+            baseline = .sawUnsatisfied
+            currentSignature = signature
+            TrafficAnalysisCollector.setNetworkType("unavailable")
+            logger.warning("Physical uplink unavailable, waiting for recovery: \(error.localizedDescription)")
+            return
         }
         #endif
         let network = signature.networkType
@@ -265,6 +288,9 @@ final class NetworkPathMonitor {
     }
 
     private func performPathRefresh(closeConnections: Bool, reason: String) {
+        #if os(macOS)
+        guard uplink.isUsable else { return }
+        #endif
         do {
             let closed = try CoreBridge.updatePath(close: closeConnections)
             logger.info("refreshed meow-rs path reason=\(reason), closed \(closed) connections")

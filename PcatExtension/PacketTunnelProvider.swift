@@ -14,25 +14,31 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     #if os(iOS)
     private let activity = TunnelActivityPublisher()
     #endif
+    private let lifecycle = TunnelLifecycle()
     private var pump: PacketFlowPump?
     private var memoryObserverToken: UUID?
-    private lazy var pathMonitor = NetworkPathMonitor(logger: Self.logger)
+    private let pathMonitor = NetworkPathMonitor(logger: PacketTunnelProvider.logger)
 
     // MARK: - Lifecycle
 
     override func startTunnel(options _: [String: NSObject]?) async throws {
-        startProxyCatLogFile()
         do {
-            try await startTunnelImpl()
-            #if os(iOS)
-            if #available(iOS 18.0, *) {
-                await activity.start { Self.reloadWidgets() }
+            try await lifecycle.start { [self] session in
+                startProxyCatLogFile()
+                try await startTunnelImpl(session)
+                #if os(iOS)
+                if #available(iOS 18.0, *) {
+                    try await session.step { await activity.start { Self.reloadWidgets() } }
+                }
+                #endif
+            } cleanup: { [self] in
+                await tearDownTunnelResources()
             }
-            #endif
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
             NetworkEventStore.shared.record(.tunnelStartFailed)
             Self.logger.error("startTunnel failed: \(error.localizedDescription)")
-            await tearDownTunnelResources()
             throw error
         }
     }
@@ -45,54 +51,66 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
     #endif
 
-    private func startTunnelImpl() async throws {
+    private func startTunnelImpl(_ session: TunnelLifecycle.Session) async throws {
         Self.logger.info("startTunnel")
 
         startMemoryMonitor()
         let settings = RuntimeSettings.loadSnapshot(at: FilePath.runtimeSettingsFilePath)
-        _ = await Task.detached(priority: .userInitiated) {
-            BundledAssets.installIfNeeded(includeExternalUI: !settings.disableExternalController)
-        }.value
+        try await session.step {
+            _ = await Task.detached(priority: .userInitiated) {
+                BundledAssets.installIfNeeded(includeExternalUI: !settings.disableExternalController)
+            }.value
+        }
         #if os(macOS)
-        await pathMonitor.startAndWaitForPath()
+        try await session.step { try await pathMonitor.startAndWaitForPath() }
         #endif
 
         // Resolve providers before the system changes its default routes. The
         // same immutable candidate supplies both the NE settings and lwIP.
-        let plan = try await Task.detached(priority: .userInitiated) { try CoreBridge.prepare() }.value
-        try Task.checkCancellation()
-        try await configureNetworkSettings(plan)
-        try Task.checkCancellation()
-        let pump = PacketFlowPump(packetFlow)
-        try pump.start()
-        self.pump = pump
-        TrafficAnalysisCollector.start()
-        #if os(iOS)
-        pathMonitor.start()
-        #endif
+        let plan = try await session.step {
+            try await Task.detached(priority: .userInitiated) { try CoreBridge.prepare() }.value
+        }
+        try await session.step {
+            #if os(macOS)
+            try pathMonitor.requireUplink()
+            #endif
+            try await configureNetworkSettings(plan)
+        }
+        try await session.step {
+            let pump = PacketFlowPump(packetFlow, session: session)
+            self.pump = pump
+            try pump.start()
+        }
+        try await session.step {
+            TrafficAnalysisCollector.start()
+            #if os(iOS)
+            pathMonitor.start()
+            #endif
+        }
         Self.logger.info("meow-rs packet flow started")
     }
 
     override func stopTunnel(with reason: NEProviderStopReason) async {
         Self.logger.info("stopTunnel reason=\(reason.rawValue)")
-        await tearDownTunnelResources()
+        await lifecycle.stop()
     }
 
     /// Single teardown path shared by `stopTunnel` and a failed
     /// `startTunnel`. Every step is idempotent, so calling it after a
     /// partial start is safe.
     private func tearDownTunnelResources() async {
+        // The lifecycle has already revoked the packet gate and joined startup.
+        pump?.stop()
+        pump = nil
+        pathMonitor.stop()
+        TrafficAnalysisCollector.stop()
+        await Task.detached { CoreBridge.stop() }.value
         #if os(iOS)
         if #available(iOS 18.0, *) {
             await activity.stop()
             Self.reloadWidgets()
         }
         #endif
-        TrafficAnalysisCollector.stop()
-        pathMonitor.stop()
-        pump?.stop()
-        pump = nil
-        await Task.detached { CoreBridge.stop() }.value
         if let token = memoryObserverToken {
             MemoryMonitor.shared.remove(token)
             memoryObserverToken = nil
@@ -139,7 +157,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             }
             settings.ipv6Settings = ipv6
         }
-        if !plan.scoped {
+        if plan.installDns && !plan.scoped {
             let dns = NEDNSSettings(servers: ["198.18.0.2", "fd00:7f::2"])
             dns.matchDomains = [""]
             settings.dnsSettings = dns

@@ -247,6 +247,36 @@ async fn dial(tunnel: &Tunnel, (src, dst): Key) -> Result<(Outbound, SocketAddr)
     ))
 }
 
+// ProxyPacketConn may report no source on a bound transport. A delegated
+// hostname may also resolve to a different IP remotely. Where we do know
+// the peer, avoid attributing a foreign datagram to the requested address.
+// DIRECT can change its selected candidate, so ask again for each reply.
+pub(super) fn reply_source(
+    mut claimed: SocketAddr,
+    requested: SocketAddr,
+    sender: SocketAddr,
+    local_peer: Option<SocketAddr>,
+    delegated: bool,
+) -> Option<SocketAddr> {
+    let ip = sender.ip().to_canonical();
+    if ip.is_unspecified() {
+        return Some(claimed);
+    }
+    let peer = local_peer.or_else(|| (!delegated).then_some(requested));
+    if let Some(peer) = peer {
+        let expected = peer.ip().to_canonical();
+        if !expected.is_unspecified() && expected != ip {
+            return None;
+        }
+        // A server can answer from a second port (e.g. TFTP). Expose its
+        // actual port instead of passing it off as the original service.
+        if peer.port() != sender.port() {
+            claimed.set_port(sender.port());
+        }
+    }
+    Some(claimed)
+}
+
 async fn relay(
     tunnel: Tunnel,
     key: Key,
@@ -268,8 +298,17 @@ async fn relay(
     let download = async {
         let mut buf = vec![0; u16::MAX as usize];
         loop {
-            let (n, _) = session.conn.read_packet(&mut buf).await?;
-            replies.send(key, &buf[..n]);
+            let (n, sender) = session.conn.read_packet(&mut buf).await?;
+            let Some(source) = reply_source(
+                key.1,
+                address,
+                sender,
+                session.conn.local_udp_destination(address),
+                session.conn.udp_target_is_delegated(),
+            ) else {
+                continue;
+            };
+            replies.send((key.0, source), &buf[..n]);
             session.touch();
         }
     };

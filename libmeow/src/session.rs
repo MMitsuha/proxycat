@@ -49,7 +49,7 @@ pub struct Live {
     pub proxies: Arc<DashMap<String, Arc<ProxyProvider>>>,
     pub plan: NetworkPlan,
     pub stopped: AtomicBool,
-    revision: RwLock<[u8; 32]>,
+    revision: RwLock<profile::Revision>,
     raw: Arc<RwLock<RawConfig>>,
     rules: Arc<RwLock<HashMap<String, Arc<RuleProvider>>>>,
     rule_refresh: Arc<RefreshSupervisor>,
@@ -95,20 +95,36 @@ fn install_dns(tunnel: &Tunnel, dns: meow_config::DnsConfig) {
     tunnel.set_resolver(dns.resolver, dns.enabled);
 }
 
-fn guard_memory(available: u64) -> Result<()> {
-    ensure!(
-        available == 0 || available >= 6 * 1024 * 1024,
-        "RELOAD_MEMORY"
-    );
-    Ok(())
+// The controller can receive a reload before its first memory sample. Query
+// the extension itself at admission time. Zero on an iOS device can mean the
+// process has already exhausted its allowance. macOS has no such API.
+fn headroom(reported: u64) -> u64 {
+    let limit = if reported == 0 { u64::MAX } else { reported };
+    #[cfg(all(target_os = "ios", not(target_abi = "sim")))]
+    {
+        unsafe extern "C" {
+            fn os_proc_available_memory() -> usize;
+        }
+        // SAFETY: Apple's public os/proc.h function takes no arguments.
+        limit.min(unsafe { os_proc_available_memory() } as u64)
+    }
+    #[cfg(not(all(target_os = "ios", not(target_abi = "sim"))))]
+    {
+        limit
+    }
 }
 
 pub fn prepare(root: &Path, available: u64) -> Result<Value> {
-    guard_memory(available)?;
+    #[cfg(target_os = "macos")]
+    ensure!(UPLINK.lock().is_some(), "No physical interface bound");
+    prepare_session(root, available)
+}
+
+fn prepare_session(root: &Path, available: u64) -> Result<Value> {
     let _guard = meow_api::routes::CONFIG_MUTATION.blocking_lock();
     ensure!(current().is_none(), "A tunnel is already active");
     install_tracing();
-    let c = profile::load(root)?;
+    let c = profile::load(root, headroom(available))?;
     let dir = root.join("Working");
     std::fs::create_dir_all(&dir)?;
     meow_common::set_home_dir(dir.clone());
@@ -131,7 +147,7 @@ pub fn prepare(root: &Path, available: u64) -> Result<Value> {
         &mut config.rules,
     )?;
     let keepalive = meow_config::resolve_outbound_tcp_keepalive(&config.raw)?;
-    profile::unchanged(root, c.revision)?;
+    profile::unchanged(root, &c.revision)?;
     let _rt = runtime().enter();
     let tunnel = Tunnel::new_with_policy(
         config.dns.resolver_slot.clone(),
@@ -219,7 +235,7 @@ pub fn prepare(root: &Path, available: u64) -> Result<Value> {
 
 impl Live {
     pub fn verify_revision(&self) -> Result<()> {
-        profile::unchanged(&self.root, *self.revision.read())
+        profile::unchanged(&self.root, &self.revision.read())
     }
 
     pub fn refresh_level(&self) -> Result<()> {
@@ -230,11 +246,11 @@ impl Live {
     }
 
     pub async fn reload(&self, available: u64) -> Result<()> {
-        guard_memory(available)?;
         let _lane = meow_api::routes::CONFIG_MUTATION.lock().await;
         ensure!(!self.stopped.load(Ordering::Acquire), "Tunnel stopped");
         let root = self.root.clone();
-        let c = tokio::task::spawn_blocking(move || profile::load(&root)).await??;
+        let c = tokio::task::spawn_blocking(move || profile::load(&root, headroom(available)))
+            .await??;
         if c.plan != self.plan {
             bail!("ROUTES_RECONNECT");
         }
@@ -311,7 +327,7 @@ impl Live {
         } else {
             None
         };
-        profile::unchanged(&self.root, c.revision)?;
+        profile::unchanged(&self.root, &c.revision)?;
         ensure!(!self.stopped.load(Ordering::Acquire), "Tunnel stopped");
         // All fallible work precedes publication. Reuse the live provider and
         // selection registries so refreshes cannot publish to a retired table.
@@ -393,15 +409,15 @@ impl Live {
 pub fn path(uplink: Option<&str>, close: bool) -> Result<usize> {
     if let Some(name) = uplink {
         let mut guard = UPLINK.lock();
-        if name.is_empty() {
-            return Ok(0);
-        }
-        if guard.as_ref().is_none_or(|v| v.interface() != name) {
-            ensure!(!name.starts_with("utun"), "Invalid physical interface");
-            let next = meow_common::install_outbound_interface(name)?;
-            next.commit();
-            *guard = Some(next);
-        }
+        ensure!(
+            !name.trim().is_empty() && !name.starts_with("utun") && !name.starts_with("lo"),
+            "Invalid physical interface"
+        );
+        // Even the same name may refer to a new index after a path change.
+        // Keep the last committed binding until replacement succeeds.
+        let next = meow_common::install_outbound_interface(name)?;
+        next.commit();
+        *guard = Some(next);
         return Ok(0);
     }
     let Some(live) = current() else { return Ok(0) };
@@ -449,7 +465,23 @@ mod tests {
         .unwrap();
         let source = root.join("Profiles/a.yaml");
         std::fs::write(&source, "rules: ['MATCH,DIRECT']").unwrap();
-        let plan = prepare(root, 0).unwrap();
+        for interface in ["", "utun42", "lo0", "no-such-interface-12345"] {
+            assert!(path(Some(interface), false).is_err());
+            assert!(UPLINK.lock().is_none());
+        }
+        #[cfg(target_os = "macos")]
+        assert_eq!(
+            prepare(root, 0).unwrap_err().to_string(),
+            "No physical interface bound"
+        );
+        assert_eq!(
+            prepare_session(root, 1).unwrap_err().to_string(),
+            "RELOAD_MEMORY"
+        );
+        assert!(current().is_none());
+        // Exercise the session without a device, route changes or a real binding.
+        let plan = prepare_session(root, 0).unwrap();
+        assert_eq!(plan["installDns"], true);
         assert_eq!(plan["scoped"], false);
         let live = current().unwrap();
         crate::control::start(live.clone()).unwrap();
@@ -481,13 +513,87 @@ mod tests {
             )
             .unwrap();
         assert_eq!(resp.status(), 401);
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        let applied = || {
+            STANDARD
+                .decode(get("/proxycat/applied-profile")["body"].as_str().unwrap())
+                .unwrap()
+        };
         let saved = live.tunnel.route_snapshot();
+        let first = "BB4BA329-3C2C-4F94-9FEE-E8BCDB7C1C3E";
+        let second = "C762813C-00FF-48CA-9AB4-9D996A409CD7";
+        let unchanged = || {
+            assert!(Arc::ptr_eq(&saved, &live.tunnel.route_snapshot()));
+            assert_eq!(live.settings.read().active_id, first);
+            assert_eq!(applied(), first.as_bytes());
+            assert_eq!(serde_json::to_value(&live.plan).unwrap(), plan);
+        };
+        live.verify_revision().unwrap();
+        std::fs::write(
+            root.join("Profiles/index.json"),
+            serde_json::json!([
+                {"id": first, "fileName":"a.yaml"}, {"id":second, "fileName":"b.yaml"}
+            ])
+            .to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("runtime_settings.json"),
+            serde_json::json!({"activeProfileID":second}).to_string(),
+        )
+        .unwrap();
+        let source = root.join("Profiles/b.yaml");
+        assert!(live.verify_revision().is_err());
         std::fs::write(&source, "rules: ['MATCH,no-such-target']").unwrap();
         assert!(runtime().block_on(live.reload(0)).is_err());
-        assert!(Arc::ptr_eq(&saved, &live.tunnel.route_snapshot()));
+        unchanged();
+        std::fs::write(
+            &source,
+            "tun: {loopback-address: [10.7.0.1]}\nrules: ['MATCH,REJECT']",
+        )
+        .unwrap();
+        assert_eq!(
+            runtime().block_on(live.reload(0)).unwrap_err().to_string(),
+            "ROUTES_RECONNECT"
+        );
+        unchanged();
+        std::fs::write(
+            &source,
+            "tun: {dns-mode: disabled}\nrules: ['MATCH,REJECT']",
+        )
+        .unwrap();
+        assert_eq!(
+            runtime().block_on(live.reload(0)).unwrap_err().to_string(),
+            "ROUTES_RECONNECT"
+        );
+        unchanged();
+        // The raw YAML fits, but its estimated expansion plus headroom does not.
+        let large = format!("rules: ['MATCH,REJECT']\n#{}", "x".repeat(1 << 20));
+        std::fs::write(&source, large).unwrap();
+        assert_eq!(
+            runtime()
+                .block_on(live.reload(12 << 20))
+                .unwrap_err()
+                .to_string(),
+            "RELOAD_MEMORY"
+        );
+        unchanged();
+        std::fs::write(root.join("Working/cache.yaml"), vec![0; 1 << 20]).unwrap();
+        std::fs::write(&source, "rule-providers: {local: {type: file, behavior: domain, path: cache.yaml}}\nrules: ['MATCH,REJECT']").unwrap();
+        assert_eq!(
+            runtime()
+                .block_on(live.reload(10 << 20))
+                .unwrap_err()
+                .to_string(),
+            "RELOAD_MEMORY"
+        );
+        unchanged();
         std::fs::write(&source, "rules: ['MATCH,REJECT']").unwrap();
-        runtime().block_on(live.reload(0)).unwrap();
+        runtime().block_on(live.reload(12 << 20)).unwrap();
         assert!(!Arc::ptr_eq(&saved, &live.tunnel.route_snapshot()));
+        assert_eq!(live.settings.read().active_id, second);
+        assert_eq!(applied(), second.as_bytes());
+        live.verify_revision().unwrap();
         crate::control::stop();
         stop();
         stop();

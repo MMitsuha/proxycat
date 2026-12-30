@@ -94,6 +94,7 @@ pub(super) async fn first_payload(
 ) -> std::io::Result<Vec<u8>> {
     const LIMIT: usize = 8192;
     let mut prefix = Vec::new();
+    let mut web = false;
     let gather = async {
         let mut buf = [0; 2048];
         while prefix.len() < LIMIT {
@@ -104,9 +105,26 @@ pub(super) async fn first_payload(
             }
             prefix.extend_from_slice(&buf[..n]);
             let result = if prefix[0] == 0x16 {
+                web = true;
                 inspect_tls(&prefix)
             } else {
-                inspect_http(&prefix)
+                // The core inspector can return a name after just one Host
+                // line. Wait for the entire header so a split duplicate or
+                // missing terminator cannot lend the request that authority.
+                let mut headers = [httparse::EMPTY_HEADER; 32];
+                let mut request = httparse::Request::new(&mut headers);
+                let parsed = request.parse(&prefix);
+                web |= request.method.is_some();
+                match parsed {
+                    Ok(httparse::Status::Complete(_)) => inspect_http(&prefix),
+                    Ok(httparse::Status::Partial)
+                        if web || matches!(inspect_http(&prefix), SniffResult::NeedMore) =>
+                    {
+                        web = true;
+                        SniffResult::NeedMore
+                    }
+                    _ => SniffResult::NoMatch,
+                }
             };
             match result {
                 SniffResult::NeedMore => continue,
@@ -123,10 +141,9 @@ pub(super) async fn first_payload(
         // Align rule and dial names without replacing the real destination IP.
         meta.host = host.clone();
         meta.sniff_host = host;
-    } else if prefix.is_empty() || prefix[0] == 0x16 {
-        // A late or unnamed ClientHello must never inherit HTTPS policy
-        // for another site via the reverse cache. rule_host() prefers this
-        // literal, which the core's HTTPS matcher explicitly excludes.
+    } else if prefix.is_empty() || web {
+        // Ambiguous HTTP and unnamed TLS must never inherit a different
+        // site's policy from reverse DNS. rule_host() prefers this literal.
         if let Some(ip) = meta.dst_ip {
             meta.sniff_host = ip.to_string().into();
         }
