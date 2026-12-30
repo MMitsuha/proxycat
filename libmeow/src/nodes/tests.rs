@@ -539,3 +539,26 @@ fn cannot_guess_target_in_an_unknown_rule() {
     let source = PROFILE.replace("MATCH,DIRECT", "UNKNOWN,x,A,extra");
     assert!(apply(&source, &json!({"originalName":"A","fields":{"name":"B"}})).is_err());
 }
+
+#[test]
+fn rename_sub_rule_fallback_without_touching_block_or_flag_names() -> Result<()> {
+    let source = r#"proxies: [{name: src, type: direct}]
+rules:
+  - SUB-RULE,(NETWORK,tcp),src, src
+  - DOMAIN,src,src,no-resolve
+  - IP-CIDR,192.0.2.0/24,DIRECT,src
+sub-rules:
+  src: ['SUB-RULE,(DOMAIN,src),nested,src']
+  nested: ['DOMAIN-REGEX,^a{1,2}$,src']
+"#;
+    let output = apply(
+        source,
+        &json!({"originalName":"src","fields":{"name":"New"}}),
+    )?;
+    assert!(output.contains("SUB-RULE,(NETWORK,tcp),src, New"));
+    assert!(output.contains("DOMAIN,src,New,no-resolve"));
+    assert!(output.contains("IP-CIDR,192.0.2.0/24,DIRECT,src"));
+    assert!(output.contains("src: ['SUB-RULE,(DOMAIN,src),nested,New']"));
+    assert!(output.contains("DOMAIN-REGEX,^a{1,2}$,New"));
+    validate(&output)
+}

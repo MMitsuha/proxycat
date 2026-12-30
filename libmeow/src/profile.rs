@@ -2,6 +2,7 @@
 //! commits a prepared configuration. User YAML is never rewritten here.
 use anyhow::{bail, ensure, Context, Result};
 use ipnet::IpNet;
+use meow_common::{Rule, RuleType};
 use meow_config::raw::RawConfig;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -579,17 +580,86 @@ pub fn parse(yaml: &str, settings: &Settings, ios: bool) -> Result<(RawConfig, N
     Ok((raw, plan))
 }
 
-// Strict rule syntax alone doesn't prove a policy exists. Check the concrete
-// adapter table, including all sub-rule blocks, on each of the three paths.
-pub fn targets(
-    proxies: &std::collections::HashMap<smol_str::SmolStr, std::sync::Arc<dyn meow_common::Proxy>>,
-    rules: &[Box<dyn meow_common::Rule>],
-    blocks: &std::collections::HashMap<String, meow_rules::sub_rule::SubRuleBlock>,
+// In offline mode the kernel deliberately creates empty indexes when
+// databases are absent. An empty registered provider can also stand for a
+// failed download or an unreadable cache. Check the installed objects,
+// including predicates nested under logic and conditional sub-rules.
+pub(crate) fn unverified(rule: &dyn Rule) -> Option<&'static str> {
+    use meow_rules::logic::{AndRule, NotRule, OrRule};
+    use meow_rules::sub_rule::SubRuleRule;
+    match rule.rule_type() {
+        RuleType::GeoIp
+        | RuleType::SrcGeoIp
+        | RuleType::IpAsn
+        | RuleType::SrcIpAsn
+        | RuleType::GeoSite
+            if rule.never_matches() =>
+        {
+            Some("geo")
+        }
+        RuleType::RuleSet if rule.size() == 0 => Some("provider"),
+        RuleType::SubRule => rule
+            .as_any()?
+            .downcast_ref::<SubRuleRule>()?
+            .cond()
+            .and_then(unverified),
+        RuleType::And => rule
+            .as_any()?
+            .downcast_ref::<AndRule>()?
+            .sub_rules()
+            .iter()
+            .find_map(|r| unverified(r.as_ref())),
+        RuleType::Or => rule
+            .as_any()?
+            .downcast_ref::<OrRule>()?
+            .sub_rules()
+            .iter()
+            .find_map(|r| unverified(r.as_ref())),
+        RuleType::Not => unverified(rule.as_any()?.downcast_ref::<NotRule>()?.inner()),
+        _ => None,
+    }
+}
+
+type Adapters =
+    std::collections::HashMap<smol_str::SmolStr, std::sync::Arc<dyn meow_common::Proxy>>;
+type Blocks = meow_config::sub_rules_parser::SubRuleBlocks;
+
+// Called by start and reload after their real dependency load. Saving an
+// offline profile only checks its syntax and policy references.
+pub fn targets(proxies: &Adapters, rules: &[Box<dyn Rule>], blocks: &Blocks) -> Result<()> {
+    check_policies(proxies, rules, blocks)?;
+    for rule in rules.iter().chain(blocks.values().flat_map(|b| b.iter())) {
+        if let Some(reason) = unverified(rule.as_ref()) {
+            bail!("Unavailable {reason} dependency for {}", rule.rule_type());
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn check_policies(
+    proxies: &Adapters,
+    rules: &[Box<dyn Rule>],
+    blocks: &Blocks,
 ) -> Result<()> {
     for rule in rules.iter().chain(blocks.values().flat_map(|b| b.iter())) {
         let name = rule.adapter();
         if rule.rule_type() == meow_common::RuleType::SubRule {
             ensure!(blocks.contains_key(name), "Unknown sub-rule: {name}");
+            // The compiled adapter is the block name. The kernel exposes the
+            // conditional fallback only in the structured display payload.
+            let reference = meow_rules::sub_rule_cond::parse_sub_rule_reference(&format!(
+                "SUB-RULE,{}",
+                rule.payload()
+            ))
+            .map_err(anyhow::Error::msg)?
+            .context("Invalid sub-rule")?;
+            ensure!(reference.name == name, "Inconsistent sub-rule reference");
+            if let Some(policy) = reference.fallback {
+                ensure!(
+                    proxies.contains_key(policy.as_str()),
+                    "Unknown rule policy: {policy}"
+                );
+            }
         } else {
             ensure!(proxies.contains_key(name), "Unknown rule policy: {name}");
         }
@@ -609,7 +679,7 @@ pub fn validate(mut raw: RawConfig, root: &Path) -> Result<()> {
             cfg.dropped_providers.is_empty(),
             "A provider could not be loaded"
         );
-        targets(&cfg.proxies, &cfg.rules, &cfg.sub_rules)
+        check_policies(&cfg.proxies, &cfg.rules, &cfg.sub_rules)
     })
 }
 
@@ -760,5 +830,62 @@ mod tests {
         .unwrap();
         std::fs::write(root.join("settings.yaml"), "rules: ['MATCH,DIRECT']").unwrap();
         assert!(load(root, u64::MAX).is_err());
+    }
+
+    #[test]
+    fn reject_missing_conditional_fallback_in_root_or_nested_rules() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let top = "rules: ['SUB-RULE,(NETWORK,tcp),block,Absent']\nsub-rules: {block: []}";
+        let nested = "rules: ['SUB-RULE,block']\nsub-rules:\n  block: ['SUB-RULE,(DOMAIN,x),inner,Absent']\n  inner: []";
+        for yaml in [top, nested] {
+            for ios in [false, true] {
+                let check =
+                    |text: &str| validate(parse(text, &Settings::default(), ios)?.0, root.path());
+                let error = check(yaml).unwrap_err();
+                assert!(error.to_string().contains("Absent"), "{error:#}");
+                check(&yaml.replace("Absent", "DIRECT"))?;
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn saving_offline_does_not_certify_runtime_dependencies() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let work = tmp.path().join("Working");
+        std::fs::create_dir_all(work.join("rule-providers"))?;
+        let yaml = r#"rule-providers:
+  sites: {type: http, behavior: domain, url: 'https://example.invalid/sites'}
+rules: ['SUB-RULE,(NETWORK,tcp),block,DIRECT']
+sub-rules:
+  block: ['AND,((NETWORK,tcp),(RULE-SET,sites)),REJECT']
+"#;
+        let raw = parse(yaml, &Settings::default(), false)?.0;
+        validate(raw.clone(), tmp.path())?;
+        let ready = || {
+            crate::offline(|| {
+                let cfg = meow_config::rebuild_from_raw_with_cache_dir(&raw, Some(&work), None)?;
+                assert!(cfg.dropped_providers.is_empty());
+                targets(&cfg.proxies, &cfg.rules, &cfg.sub_rules)
+            })
+        };
+        let path = work.join("rule-providers/sites.yaml");
+        assert!(!path.exists());
+        assert!(ready().is_err());
+        std::fs::write(&path, "payload: [")?;
+        assert!(ready().is_err());
+        std::fs::write(&path, "payload: [example.org]")?;
+        ready()?;
+        let yaml = r#"geodata: {asn-path: missing.mmdb}
+rules: ['SUB-RULE,(IP-ASN,12345),inner,DIRECT']
+sub-rules: {inner: []}
+"#;
+        let raw = parse(yaml, &Settings::default(), false)?.0;
+        validate(raw.clone(), tmp.path())?;
+        let cfg = crate::offline(|| {
+            meow_config::rebuild_from_raw_with_cache_dir(&raw, Some(&work), None)
+        })?;
+        assert!(targets(&cfg.proxies, &cfg.rules, &cfg.sub_rules).is_err());
+        Ok(())
     }
 }

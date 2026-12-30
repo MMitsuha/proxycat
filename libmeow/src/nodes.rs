@@ -252,12 +252,18 @@ fn rename(profile: &mut Value, old: &str, new: &str) -> Result<()> {
             }
         }
     }
+    let syntax = crate::diagnostics::RuleSyntax::new(
+        profile["rule-providers"]
+            .as_object()
+            .into_iter()
+            .flat_map(|providers| providers.keys()),
+    );
     if let Some(rules) = profile.get_mut("rules") {
-        rename_rules(rules, old, new)?;
+        rename_rules(&syntax, rules, old, new)?;
     }
     if let Some(blocks) = profile.get_mut("sub-rules").and_then(Value::as_object_mut) {
         for rules in blocks.values_mut() {
-            rename_rules(rules, old, new)?;
+            rename_rules(&syntax, rules, old, new)?;
         }
     }
     Ok(())
@@ -306,61 +312,21 @@ fn rename_nameservers(value: &mut Value, old: &str, new: &str) -> Result<()> {
     Ok(())
 }
 
-fn rename_rules(rules: &mut Value, old: &str, new: &str) -> Result<()> {
+fn rename_rules(
+    syntax: &crate::diagnostics::RuleSyntax,
+    rules: &mut Value,
+    old: &str,
+    new: &str,
+) -> Result<()> {
     for rule in rules.as_array_mut().into_iter().flatten() {
         let line = rule.as_str().context("Expected a text rule")?;
-        let (kind, tail) = line.split_once(',').context("Ambiguous routing rule")?;
-        let kind = meow_common::RuleType::from_mihomo_name(kind.trim())
-            .map(|k| k.as_str())
-            .unwrap_or(kind.trim());
-        // Match meow-rules' grammar. SUB-RULE names a block. Only regex
-        // and logic payloads reserve all intervening comma fields.
-        let start = match kind {
-            _ if kind.eq_ignore_ascii_case("SUB-RULE") => continue,
-            "MATCH" => line.len() - tail.len(),
-            "AND" | "OR" | "NOT" | "DOMAIN-REGEX" | "PROCESS-NAME-REGEX" | "PROCESS-PATH-REGEX" => {
-                line.rfind(',').context("Missing policy")? + 1
+        if line.trim().is_empty() || line.trim_start().starts_with('#') {
+            continue;
+        }
+        if let Some(span) = syntax.reference(line)?.policy {
+            if &line[span.clone()] == old {
+                *rule = syntax.replace(line, span, new)?.into();
             }
-            "DOMAIN"
-            | "DOMAIN-SUFFIX"
-            | "DOMAIN-KEYWORD"
-            | "DOMAIN-WILDCARD"
-            | "GEOIP"
-            | "SRC-GEOIP"
-            | "GEOSITE"
-            | "IP-CIDR"
-            | "IP-CIDR6"
-            | "SRC-IP-CIDR"
-            | "IP-ASN"
-            | "SRC-IP-ASN"
-            | "IP-SUFFIX"
-            | "SRC-IP-SUFFIX"
-            | "SRC-PORT"
-            | "DST-PORT"
-            | "IN-PORT"
-            | "IN-NAME"
-            | "IN-TYPE"
-            | "IN-USER"
-            | "DSCP"
-            | "PROCESS-NAME"
-            | "PROCESS-PATH"
-            | "PROCESS-NAME-WILDCARD"
-            | "PROCESS-PATH-WILDCARD"
-            | "NETWORK"
-            | "UID"
-            | "RULE-SET"
-            | "REMATCH-NAME" => {
-                line.len() - tail.len() + tail.find(',').context("Missing policy")? + 1
-            }
-            _ => bail!("Cannot safely rename a policy in an unrecognized rule"),
-        };
-        let field = line[start..].split(',').next().context("Missing policy")?;
-        ensure!(!field.trim().is_empty(), "Missing policy");
-        if field.trim() == old {
-            let start = start + field.len() - field.trim_start().len();
-            let mut updated = line.to_owned();
-            updated.replace_range(start..start + old.len(), new);
-            *rule = updated.into();
         }
     }
     Ok(())

@@ -1,23 +1,75 @@
 //! Reuse the kernel rule objects for local simulation. Keep locations in the
 //! submitted YAML, not an intermediate serialized RawConfig.
 use anyhow::{bail, ensure, Context, Result};
-use meow_common::{ConnType, Metadata, Network, Rule, RuleMatchHelper, RuleType};
-use serde::Deserialize;
+use meow_common::{
+    AdapterType, ConnType, Metadata, Network, Rule, RuleMatchHelper, RuleType, TargetCheck,
+    TargetProbe,
+};
+use meow_rules::sub_rule_cond::{parse_cond, parse_sub_rule_reference};
+use serde::{
+    de::{IgnoredAny, MapAccess, Visitor},
+    Deserialize, Deserializer,
+};
 use serde_json::{json, Value};
 use serde_saphyr::Spanned;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     net::IpAddr,
+    ops::Range,
     path::Path,
+    sync::Arc,
 };
 
-#[derive(Deserialize, Default)]
-#[serde(default, rename_all = "kebab-case")]
+#[derive(Default)]
 struct Document {
+    keys: Vec<Spanned<String>>,
+    providers: BTreeMap<String, IgnoredAny>,
     rules: Vec<Spanned<String>>,
     sub_rules: BTreeMap<String, Vec<Spanned<String>>>,
     proxies: Vec<Spanned<Named>>,
     proxy_groups: Vec<Spanned<Named>>,
+}
+// Collect key spans during the same walk as rule spans. A quoted key,
+// a flow map and a block map all use the same source coordinates.
+impl<'de> Deserialize<'de> for Document {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        struct Top;
+        impl<'de> Visitor<'de> for Top {
+            type Value = Document;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a profile mapping")
+            }
+            fn visit_map<M: MapAccess<'de>>(
+                self,
+                mut map: M,
+            ) -> std::result::Result<Document, M::Error> {
+                let mut doc = Document::default();
+                while let Some(key) = map.next_key::<Spanned<String>>()? {
+                    match key.value.as_str() {
+                        "rules" => doc.rules = map.next_value::<Option<_>>()?.unwrap_or_default(),
+                        "sub-rules" => {
+                            doc.sub_rules = map.next_value::<Option<_>>()?.unwrap_or_default()
+                        }
+                        "proxies" => {
+                            doc.proxies = map.next_value::<Option<_>>()?.unwrap_or_default()
+                        }
+                        "proxy-groups" => {
+                            doc.proxy_groups = map.next_value::<Option<_>>()?.unwrap_or_default()
+                        }
+                        "rule-providers" => {
+                            doc.providers = map.next_value::<Option<_>>()?.unwrap_or_default()
+                        }
+                        _ => {
+                            map.next_value::<IgnoredAny>()?;
+                        }
+                    }
+                    doc.keys.push(key);
+                }
+                Ok(doc)
+            }
+        }
+        deserializer.deserialize_map(Top)
+    }
 }
 #[derive(Default, Deserialize)]
 #[serde(default)]
@@ -65,27 +117,97 @@ impl Document {
             .collect()
     }
 }
-fn target(text: &str) -> Option<(usize, usize)> {
-    let (kind, _) = text.split_once(',')?;
-    if kind.trim().eq_ignore_ascii_case("SUB-RULE") {
-        return None;
-    }
-    let mut end = text.len();
-    loop {
-        let offset = text[..end].rfind(',')?;
-        let value = text[offset + 1..end].trim();
-        if matches!(
-            value.to_ascii_lowercase().as_str(),
-            "no-resolve" | "src" | "no-drop"
-        ) {
-            end = offset;
-            continue;
+// Parse only the syntax when editing. Empty indexes and declared set
+// names give the kernel its required context without reading databases,
+// opening providers or changing global validation mode.
+pub(crate) struct RuleSyntax {
+    context: meow_rules::ParserContext,
+    providers: meow_rules::RuleSets,
+}
+pub(crate) struct Reference {
+    pub block: Option<String>,
+    pub policy: Option<Range<usize>>,
+}
+impl RuleSyntax {
+    pub fn new<'a>(names: impl Iterator<Item = &'a String>) -> Self {
+        let set: Arc<dyn meow_rules::RuleSet> =
+            Arc::new(meow_rules::DomainRuleSet::from_entries(&[]));
+        Self {
+            context: meow_rules::ParserContext {
+                geoip: Some(Arc::default()),
+                asn: Some(Arc::default()),
+                geosite: None,
+            },
+            providers: names.map(|name| (name.clone(), Arc::clone(&set))).collect(),
         }
-        let start =
-            offset + 1 + text[offset + 1..end].len() - text[offset + 1..end].trim_start().len();
-        return (!value.is_empty()).then_some((start, start + value.len()));
+    }
+
+    pub fn reference(&self, text: &str) -> Result<Reference> {
+        let mut block = None;
+        let (offset, adapter) = if let Some(sub) =
+            parse_sub_rule_reference(text).map_err(anyhow::Error::msg)?
+        {
+            if let Some(cond) = sub.cond {
+                parse_cond(&cond)
+                    .map_err(anyhow::Error::msg)?
+                    .build(&self.context, &self.providers)
+                    .map_err(anyhow::Error::msg)?;
+            }
+            block = Some(sub.name);
+            let Some(fallback) = sub.fallback else {
+                return Ok(Reference {
+                    block,
+                    policy: None,
+                });
+            };
+            (text.rfind(',').context("Missing fallback")?, fallback)
+        } else {
+            let rule =
+                meow_rules::parse_rule_with_rule_sets(text.trim(), &self.context, &self.providers)
+                    .map_err(anyhow::Error::msg)?;
+            let offset = match rule.rule_type() {
+                RuleType::Match => text.find(','),
+                RuleType::And
+                | RuleType::Or
+                | RuleType::Not
+                | RuleType::DomainRegex
+                | RuleType::ProcessNameRegex
+                | RuleType::ProcessPathRegex => text.rfind(','),
+                _ => text.match_indices(',').nth(1).map(|(index, _)| index),
+            }
+            .context("Missing policy")?;
+            (offset, rule.adapter().to_owned())
+        };
+        let field = text[offset + 1..]
+            .split(',')
+            .next()
+            .context("Missing policy")?;
+        ensure!(
+            !adapter.is_empty() && field.trim() == adapter,
+            "Ambiguous policy location"
+        );
+        let start = offset + 1 + field.len() - field.trim_start().len();
+        Ok(Reference {
+            block,
+            policy: Some(start..start + adapter.len()),
+        })
+    }
+
+    pub fn replace(&self, text: &str, span: Range<usize>, replacement: &str) -> Result<String> {
+        let mut updated = text.to_owned();
+        updated.replace_range(span, replacement);
+        let actual = self
+            .reference(&updated)?
+            .policy
+            .context("Missing replacement policy")?;
+        ensure!(
+            &updated[actual] == replacement,
+            "Replacement changes rule syntax"
+        );
+        Ok(updated)
     }
 }
+
 fn location(yaml: &str, args: &Value) -> Result<Value> {
     let doc = document(yaml)?;
     let scope = args["scope"].as_str().unwrap_or_default();
@@ -99,8 +221,9 @@ fn location(yaml: &str, args: &Value) -> Result<Value> {
         args["line"] == row.referenced.line() && args["text"] == text,
         "The source rule changed"
     );
-    let span = target(text);
-    let policy = span.map(|(a, b)| &text[a..b]).unwrap_or_default();
+    let syntax = RuleSyntax::new(doc.providers.keys());
+    let span = syntax.reference(text)?.policy;
+    let policy = span.clone().map(|range| &text[range]).unwrap_or_default();
     let names = doc.names();
     let Some(replacement) = args["target"].as_str() else {
         return Ok(json!({"policy":policy,"choices":names}));
@@ -112,7 +235,7 @@ fn location(yaml: &str, args: &Value) -> Result<Value> {
             && !replacement.contains([',', '\r', '\n', '\0']),
         "Invalid policy"
     );
-    let (start, end) = span.context("Edit this rule in YAML")?;
+    let span = span.context("Edit this rule in YAML")?;
     ensure!(
         row.referenced == row.defined && !text.contains(['\n', '\r']),
         "Edit aliased or multiline rules in YAML"
@@ -128,9 +251,9 @@ fn location(yaml: &str, args: &Value) -> Result<Value> {
         rest[quote..].starts_with(text),
         "Edit escaped rules in YAML"
     );
-    let next = format!("{}{}{}", &text[..start], replacement, &text[end..]);
+    let next = syntax.replace(text, span, replacement)?;
     let mut patched = yaml.to_owned();
-    patched.replace_range(offset + quote + start..offset + quote + end, replacement);
+    patched.replace_range(offset + quote..offset + quote + text.len(), &next);
     let mut expected = meow_config::parse_raw_yaml(yaml)?;
     let entries = if scope.is_empty() {
         expected.rules.as_mut()
@@ -181,11 +304,18 @@ fn doctor(yaml: &str, args: &Value) -> Result<Value> {
             }
         }
     }
-    for entries in std::iter::once(&doc.rules).chain(doc.sub_rules.values()) {
+    let syntax = RuleSyntax::new(doc.providers.keys());
+    for (index, entries) in std::iter::once(&doc.rules)
+        .chain(doc.sub_rules.values())
+        .enumerate()
+    {
         let mut prior = HashMap::new();
         let mut fallback = None;
         for row in entries {
             let text = row.value.trim();
+            if text.is_empty() || text.starts_with('#') {
+                continue;
+            }
             let line = row.referenced.line();
             let kind = text
                 .split(',')
@@ -206,13 +336,6 @@ fn doctor(yaml: &str, args: &Value) -> Result<Value> {
                 out.push(issue);
             }
             prior.entry(text).or_insert(line);
-            if kind == "SUB-RULE" {
-                let name = text.rsplit(',').next().unwrap_or_default().trim();
-                if !doc.sub_rules.contains_key(name) {
-                    out.push(finding("missingSubRule", line, name));
-                }
-                continue;
-            }
             if kind == "RULE-SET" {
                 let p = text.split(',').nth(1).unwrap_or_default().trim();
                 if !raw
@@ -221,26 +344,27 @@ fn doctor(yaml: &str, args: &Value) -> Result<Value> {
                     .is_some_and(|m| m.contains_key(p))
                 {
                     out.push(finding("missingProvider", line, p));
+                    continue;
                 }
             }
-            if let Some((a, b)) = target(text) {
-                let policy = &text[a..b];
+            let Ok(reference) = syntax.reference(text) else {
+                out.push(finding("invalidRule", line, ""));
+                continue;
+            };
+            if let Some(name) = reference.block {
+                if !doc.sub_rules.contains_key(&name) {
+                    out.push(finding("missingSubRule", line, &name));
+                }
+            }
+            if let Some(span) = reference.policy {
+                let policy = &text[span];
                 used.insert(policy);
                 if !names.contains(&policy) {
                     out.push(finding("missingTarget", line, policy));
                 }
-                if kind == "MATCH" && !matches!(policy, "PASS" | "PASS-RULE") {
+                if kind == "MATCH" && policy != "PASS" && (policy != "PASS-RULE" || index == 0) {
                     fallback = Some(line);
                 }
-                if !matches!(
-                    kind.as_str(),
-                    "RULE-SET" | "GEOSITE" | "GEOIP" | "IP-ASN" | "SRC-GEOIP" | "SRC-IP-ASN"
-                ) && meow_rules::parse_rule(text, &meow_rules::ParserContext::empty()).is_err()
-                {
-                    out.push(finding("invalidRule", line, ""));
-                }
-            } else {
-                out.push(finding("invalidRule", line, ""));
             }
         }
     }
@@ -261,18 +385,33 @@ fn doctor(yaml: &str, args: &Value) -> Result<Value> {
         .extra
         .get("proxycat-ios-route-mode")
         .is_some_and(|v| v.0 == "profile");
-    for (i, line) in yaml.lines().enumerate() {
-        let Some((key, _)) = line.split_once(':') else {
-            continue;
-        };
-        let n = i as u64 + 1;
-        match key{
-            "external-controller"|"external-controller-tls"|"external-controller-unix"|"external-controller-pipe"|"external-ui"|"external-ui-name"|"external-ui-url"|"secret"=>out.push(finding("controller",n,key)),
-            "proxycat-ios-route-mode" if scoped=>out.push(finding("scopedRoutes",n,key)),
-            "tun" if !scoped=>out.push(finding("managedTunnel",n,key)),
-            "log-level" if raw.log_level.as_deref()!=Some(*level)=>out.push(json!({"code":"override","subject":key,"line":n,"value":level})),
-            "dns" if raw.dns.as_ref().and_then(|v|v.enhanced_mode.as_deref()).is_some_and(|s|s!="redir-host")=>out.push(json!({"code":"override","subject":"dns.enhanced-mode","line":n,"value":"redir-host"})),
-            _=>{}
+    for item in &doc.keys {
+        let key = item.value.as_str();
+        let n = item.referenced.line();
+        match key {
+            "external-controller"
+            | "external-controller-tls"
+            | "external-controller-unix"
+            | "external-controller-pipe"
+            | "external-ui"
+            | "external-ui-name"
+            | "external-ui-url"
+            | "secret" => out.push(finding("controller", n, key)),
+            "proxycat-ios-route-mode" if scoped => out.push(finding("scopedRoutes", n, key)),
+            "tun" if !scoped => out.push(finding("managedTunnel", n, key)),
+            "log-level" if raw.log_level.as_deref() != Some(*level) => {
+                out.push(json!({"code":"override","subject":key,"line":n,"value":level}));
+            }
+            "dns"
+                if raw
+                    .dns
+                    .as_ref()
+                    .and_then(|v| v.enhanced_mode.as_deref())
+                    .is_some_and(|s| s != "redir-host") =>
+            {
+                out.push(json!({"code":"override","subject":"dns.enhanced-mode","line":n,"value":"redir-host"}));
+            }
+            _ => {}
         }
     }
     if crate::profile::parse(yaml, &Default::default(), true).is_err() {
@@ -423,6 +562,54 @@ fn reason(rule: &dyn Rule, m: &Metadata) -> (&'static str, bool) {
         false,
     )
 }
+// Match the tunnel's read-only unwrap walk. PASS skips a top-level
+// candidate. PASS-RULE skips only a member inside a sub-rule block.
+struct Probe<'a> {
+    built: &'a meow_config::RebuildResult,
+    meta: &'a Metadata,
+}
+impl Probe<'_> {
+    fn unwraps_to(&self, name: &str, kind: AdapterType) -> bool {
+        let Some(mut proxy) = self.built.proxies.get(name).cloned() else {
+            return false;
+        };
+        for _ in 0..16 {
+            if proxy.adapter_type() == kind {
+                return true;
+            }
+            let Some(next) = proxy.unwrap_proxy(self.meta, false) else {
+                return false;
+            };
+            proxy = next;
+        }
+        proxy.adapter_type() == kind
+    }
+}
+impl TargetProbe for Probe<'_> {
+    fn check(&self, name: &str) -> TargetCheck {
+        let Some(proxy) = self.built.proxies.get(name) else {
+            return TargetCheck::Missing;
+        };
+        if self.unwraps_to(name, AdapterType::Pass) {
+            return TargetCheck::Pass;
+        }
+        if self.unwraps_to(name, AdapterType::Rematch) {
+            return TargetCheck::Rematch;
+        }
+        if self.meta.network == Network::Udp && !proxy.support_udp() {
+            return if proxy.is_dialer_proxy_non_transparent() {
+                TargetCheck::Unusable
+            } else {
+                TargetCheck::Missing
+            };
+        }
+        TargetCheck::Usable
+    }
+    fn is_pass_rule(&self, name: &str) -> bool {
+        self.unwraps_to(name, AdapterType::PassRule)
+    }
+}
+
 struct Simulation<'a> {
     doc: &'a Document,
     built: &'a meow_config::RebuildResult,
@@ -442,41 +629,73 @@ impl Simulation<'_> {
             self.issues.push(step);
         }
     }
-    fn check(&mut self, rule: &dyn Rule, loc: Value, depth: usize) -> Option<(String, Value)> {
-        let (miss, uncertain) = reason(rule, &self.meta);
-        let found = rule.match_and_resolve(&self.meta, &RuleMatchHelper, &|name: &str| {
-            self.built.proxies.contains_key(name)
-        });
+    fn check(&mut self, rule: &dyn Rule, mut loc: Value, depth: usize) -> Option<(String, Value)> {
+        let probe = Probe {
+            built: self.built,
+            meta: &self.meta,
+        };
+        let found = rule.match_and_resolve(&self.meta, &RuleMatchHelper, &probe);
+        // Record the source of an unavailable predicate before a successful
+        // inner trace can replace the location with that of its winning rule.
+        if let Some(reason) = crate::profile::unverified(rule) {
+            self.step(&loc, reason, true);
+            found?;
+        }
+        let mut miss = reason(rule, &self.meta);
         if let Some(sub) = rule
             .as_any()
             .and_then(|a| a.downcast_ref::<meow_rules::sub_rule::SubRuleRule>())
         {
-            if depth < 16
-                && sub
-                    .cond()
-                    .is_none_or(|cond| cond.match_metadata(&self.meta, &RuleMatchHelper))
-            {
+            // A plain block with outstanding IP demand must wait as a unit.
+            // A conditional block first checks its predicate. The recursive
+            // walk recovers source locations only, never the routing verdict.
+            let blocked = !sub.is_staged() && rule.should_resolve_ip() && !self.meta.resolved();
+            let enter = sub
+                .cond()
+                .is_none_or(|cond| cond.match_metadata(&self.meta, &RuleMatchHelper));
+            if !enter {
+                if let Some(cond) = sub.cond() {
+                    miss = reason(cond, &self.meta);
+                }
+            } else if depth < 16 && !blocked {
                 if let Some(block) = self.built.sub_rules.get(rule.adapter()) {
-                    if let Some(result) = self.walk(block, rule.adapter(), depth + 1) {
-                        return Some(result);
+                    self.step(&loc, "enter", false);
+                    if let Some((candidate, inner)) = self.walk(block, rule.adapter(), depth + 1) {
+                        if found == Some(candidate.as_str()) {
+                            loc = inner;
+                        }
                     }
                 }
             }
         }
-        if let Some(name) = found {
-            if name == "PASS" || name == "PASS-RULE" {
-                self.step(&loc, "pass", true);
+        let Some(name) = found else {
+            self.step(&loc, miss.0, miss.1);
+            return None;
+        };
+        let probe = Probe {
+            built: self.built,
+            meta: &self.meta,
+        };
+        if depth != 0 {
+            if name == "PASS-RULE" || probe.is_pass_rule(name) {
+                self.step(&loc, "pass", false);
                 return None;
             }
-            if !self.built.proxies.contains_key(name) {
+            return Some((name.to_owned(), loc));
+        }
+        match probe.check(name) {
+            TargetCheck::Pass => {
+                self.step(&loc, "pass", false);
+                return None;
+            }
+            TargetCheck::Missing => {
                 self.step(&loc, "unsupported", true);
                 return None;
             }
-            self.step(&loc, "match", false);
-            return Some((name.to_owned(), loc));
+            TargetCheck::Unusable | TargetCheck::Rematch => self.step(&loc, "unsupported", true),
+            TargetCheck::Usable => self.step(&loc, "match", false),
         }
-        self.step(&loc, miss, uncertain);
-        None
+        Some((name.to_owned(), loc))
     }
     fn walk(
         &mut self,
@@ -499,11 +718,82 @@ impl Simulation<'_> {
         None
     }
 }
+// A missing file yields an empty index/set in offline mode, while a
+// corrupt local file aborts the whole rebuild. For simulation only, send
+// the latter through the same missing-file path so the real rules and
+// earlier deterministic hits survive. Never alter the stored profile,
+// touch the cache, weaken strict parsing or retry a configuration error.
+fn simulation_config(
+    raw: &mut meow_config::raw::RawConfig,
+    home: &Path,
+) -> Result<meow_config::RebuildResult> {
+    crate::offline(|| {
+        let build = |config: &meow_config::raw::RawConfig| {
+            meow_config::rebuild_from_raw_with_cache_dir(config, Some(home), None)
+        };
+        let mut failure = match build(raw) {
+            Ok(built) => return Ok(built),
+            Err(error) => error,
+        };
+        let missing = format!(".unavailable-{}", uuid::Uuid::new_v4());
+        ensure!(!home.join(&missing).try_exists()?, "Ambiguous cache path");
+        // The pinned loader wraps MMDB failures as strings. Limit retries
+        // to the two exact load/index error families and a single pass over
+        // strict local providers. Path and definition defects stay errors.
+        let mut checked_files = false;
+        for _ in 0..3 {
+            let message = failure.to_string();
+            if message.starts_with("Failed to load GeoIP database at ")
+                || message.starts_with("failed to build GeoIP country index:")
+            {
+                raw.geodata.get_or_insert_default().mmdb_path = Some(missing.clone());
+            } else if message.starts_with("Failed to load GeoLite2-ASN database at ")
+                || message.starts_with("failed to build ASN index:")
+            {
+                raw.geodata.get_or_insert_default().asn_path = Some(missing.clone());
+            } else if !checked_files && failure.is::<meow_config::RuleAdmissionRejection>() {
+                checked_files = true;
+                let mut changed = false;
+                let syntax = RuleSyntax::new(std::iter::empty());
+                for (name, file) in raw
+                    .rule_providers
+                    .iter_mut()
+                    .flatten()
+                    .filter(|(_, p)| p.provider_type == "file")
+                {
+                    let one = HashMap::from([(name.clone(), file.clone())]);
+                    let probe = meow_config::rule_provider::load_providers(
+                        &one,
+                        Some(home),
+                        &syntax.context,
+                        None,
+                        true,
+                    );
+                    if probe.is_err_and(|e| e.is::<meow_config::RuleAdmissionRejection>()) {
+                        file.path = Some(missing.clone());
+                        changed = true;
+                    }
+                }
+                if !changed {
+                    return Err(failure);
+                }
+            } else {
+                return Err(failure);
+            }
+            failure = match build(raw) {
+                Ok(built) => return Ok(built),
+                Err(error) => error,
+            };
+        }
+        Err(failure)
+    })
+}
+
 fn simulate(yaml: &str, args: &Value, root: &Path) -> Result<Value> {
     let q = &args["batch"];
     let cases = q["cases"].as_array().context("Missing cases")?;
     let doc = document(yaml)?;
-    let (raw, _) = crate::profile::parse(yaml, &Default::default(), cfg!(target_os = "ios"))?;
+    let (mut raw, _) = crate::profile::parse(yaml, &Default::default(), cfg!(target_os = "ios"))?;
     let mode = raw.mode.as_deref().unwrap_or("rule").to_ascii_lowercase();
     let modules = args["modules"].as_str().unwrap_or_default();
     let prefix = crate::surge::rule_lines(
@@ -513,9 +803,8 @@ fn simulate(yaml: &str, args: &Value, root: &Path) -> Result<Value> {
     let lines: Vec<_> = prefix.iter().map(|v| v.2.clone()).collect();
     let extra =
         meow_config::rule_parser::parse_rules(&lines, &meow_rules::ParserContext::empty(), true)?;
-    let built = crate::offline(|| {
-        meow_config::rebuild_from_raw_with_cache_dir(&raw, Some(&root.join("Working")), None)
-    })?;
+    let built = simulation_config(&mut raw, &root.join("Working"))?;
+    crate::profile::check_policies(&built.proxies, &built.rules, &built.sub_rules)?;
     let mut results = Vec::new();
     for (i, case) in cases.iter().enumerate() {
         let answer = q["resolvedIPs"][i].as_str().unwrap_or_default();
@@ -616,5 +905,277 @@ mod tests {
         assert_eq!(result[0]["match"]["module"], true);
         assert_eq!(result[1]["issues"][0]["reason"], "dns");
         assert_eq!(result[1]["match"]["line"], 3);
+    }
+
+    #[test]
+    fn targets_follow_the_kernel_grammar() -> Result<()> {
+        for (line, target, expected) in [
+            ("DOMAIN,example.org,src", "src", "DOMAIN,example.org,REJECT"),
+            ("MATCH,no-drop", "no-drop", "MATCH,REJECT"),
+            (
+                "IP-CIDR,192.0.2.0/24, no-resolve ,src,no-resolve",
+                "no-resolve",
+                "IP-CIDR,192.0.2.0/24, REJECT ,src,no-resolve",
+            ),
+            (
+                "DOMAIN-REGEX,^a{1,2}$,src",
+                "src",
+                "DOMAIN-REGEX,^a{1,2}$,REJECT",
+            ),
+            (
+                "PROCESS-PATH-REGEX,a,b,no-resolve",
+                "no-resolve",
+                "PROCESS-PATH-REGEX,a,b,REJECT",
+            ),
+            (
+                "AND,((NETWORK,tcp),(DOMAIN,x)),src",
+                "src",
+                "AND,((NETWORK,tcp),(DOMAIN,x)),REJECT",
+            ),
+            (
+                "SUB-RULE,(NETWORK,tcp),inner,src",
+                "src",
+                "SUB-RULE,(NETWORK,tcp),inner,REJECT",
+            ),
+            (
+                "RULE-SET,src,no-drop,src",
+                "no-drop",
+                "RULE-SET,src,REJECT,src",
+            ),
+        ] {
+            let yaml=format!("rules: ['{line}'] # keep\nproxy-providers: {{}}\nrule-providers: {{src: {{type: inline, behavior: domain, payload: [example.org]}}}}\nsub-rules: {{inner: ['MATCH,DIRECT']}}");
+            let mut args = json!({"position":1,"line":1,"text":line});
+            assert_eq!(location(&yaml, &args)?["policy"], target, "{line}");
+            args["target"] = json!("REJECT");
+            assert_eq!(location(&yaml, &args)?, yaml.replacen(line, expected, 1));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn doctor_distinguishes_block_names_fallbacks_and_quoted_setting_keys() -> Result<()> {
+        let src = r#"{"log-level": debug, 'secret': value, dns: {enhanced-mode: fake-ip},
+        rules: ['SUB-RULE,(NETWORK,tcp),outer,Unknown'],
+        sub-rules: {outer: ['SUB-RULE,(DOMAIN,x),nested,DIRECT'], nested: []}}"#;
+        let findings = doctor(src, &json!({}))?;
+        let findings = findings.as_array().unwrap();
+        assert_eq!(findings.len(), 4, "{findings:?}");
+        for subject in ["log-level", "secret", "dns.enhanced-mode"] {
+            assert!(findings
+                .iter()
+                .any(|v| v["subject"] == subject && v["line"] == 1));
+        }
+        assert!(findings
+            .iter()
+            .any(|v| v["code"] == "missingTarget" && v["subject"] == "Unknown" && v["line"] == 2));
+        assert!(
+            doctor("rules: ['SUB-RULE,(NETWORK,tcp),lost,DIRECT']", &json!({}))?
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v["code"] == "missingSubRule" && v["subject"] == "lost")
+        );
+        Ok(())
+    }
+
+    fn batch(host: &str) -> Value {
+        json!({"batch":{"cases":[{"destination":host,"network":"TCP"}],"trace":true}})
+    }
+
+    #[test]
+    fn unresolved_plain_subrule_cannot_win_through_its_trace() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let yaml="rules: ['SUB-RULE,block', 'MATCH,DIRECT']\nsub-rules:\n  block: ['DOMAIN,example.org,REJECT', 'IP-CIDR,192.0.2.0/24,REJECT']";
+        let result = simulate(yaml, &batch("example.org"), tmp.path())?;
+        assert_eq!(result[0]["policy"], "DIRECT");
+        assert_eq!(result[0]["match"]["position"], 2);
+        assert_eq!(result[0]["issues"][0]["reason"], "dns");
+        assert_eq!(result[0]["trace"].as_array().unwrap().len(), 2);
+        let mut resolved = batch("example.org");
+        resolved["batch"]["resolvedIPs"] = json!(["192.0.2.4"]);
+        let result = simulate(yaml, &resolved, tmp.path())?;
+        assert_eq!(result[0]["match"]["scope"], "block");
+        assert_eq!(result[0]["policy"], "REJECT");
+        Ok(())
+    }
+
+    #[test]
+    fn conditional_exhaustion_pass_rule_and_pass_use_kernel_verdicts() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let yaml="proxy-groups: [{name: selectPass, type: select, proxies: [PASS-RULE]}]\nrules: ['SUB-RULE,(NETWORK,tcp),block,REJECT','MATCH,DIRECT']\nsub-rules:\n  block: ['MATCH,selectPass','MATCH,PASS-RULE']";
+        let result = simulate(yaml, &batch("example.org"), tmp.path())?;
+        assert_eq!(result[0]["policy"], "REJECT");
+        assert_eq!(result[0]["match"]["scope"], "");
+        assert_eq!(result[0]["match"]["position"], 1);
+        let nested = simulate(
+            &yaml.replace("MATCH,PASS-RULE", "MATCH,DIRECT"),
+            &batch("example.org"),
+            tmp.path(),
+        )?;
+        assert_eq!(nested[0]["policy"], "DIRECT");
+        assert_eq!(nested[0]["match"]["scope"], "block");
+        assert_eq!(nested[0]["match"]["position"], 2);
+        let pass = simulate(
+            &yaml.replace("MATCH,PASS-RULE", "MATCH,PASS"),
+            &batch("example.org"),
+            tmp.path(),
+        )?;
+        assert_eq!(pass[0]["policy"], "DIRECT");
+        assert_eq!(pass[0]["match"]["position"], 2);
+        let root_pass = simulate(
+            "rules: ['MATCH,PASS-RULE','MATCH,DIRECT']",
+            &batch("example.org"),
+            tmp.path(),
+        )?;
+        assert_eq!(root_pass[0]["policy"], "PASS-RULE");
+        Ok(())
+    }
+
+    #[test]
+    fn simulation_uses_the_installed_provider_not_just_its_registration() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let work = dir.path().join("Working");
+        std::fs::create_dir_all(work.join("rules"))?;
+        let cache = work.join("rules/sites.yaml");
+        for vehicle in ["http", "file"] {
+            let yaml=format!("rule-providers:\n  sites: {{type: {vehicle}, behavior: domain, format: yaml, path: rules/sites.yaml, url: 'https://example.invalid/sites'}}\nrules:\n  - DOMAIN,early.example,DIRECT\n  - RULE-SET,sites,REJECT\n  - MATCH,DIRECT");
+            for data in [
+                None,
+                Some("payload: ["),
+                Some("payload: []"),
+                Some("payload: [example.org]"),
+            ] {
+                if let Some(data) = data {
+                    std::fs::write(&cache, data)?;
+                } else {
+                    let _ = std::fs::remove_file(&cache);
+                }
+                let result = simulate(&yaml, &batch("example.org"), dir.path())?;
+                let row = &result[0];
+                if data == Some("payload: [example.org]") {
+                    assert_eq!(row["policy"], "REJECT");
+                    assert_eq!(row["issues"], json!([]));
+                    let miss = simulate(&yaml, &batch("absent.example"), dir.path())?;
+                    assert_eq!(miss[0]["trace"][1]["reason"], "outsideSet");
+                    assert_eq!(miss[0]["issues"], json!([]));
+                } else {
+                    assert_eq!(row["policy"], "DIRECT");
+                    assert_eq!(
+                        row["issues"][0]["reason"], "provider",
+                        "{vehicle} {data:?} {row}"
+                    );
+                    assert_eq!(row["issues"][0]["rule"]["line"], 5);
+                    let early = simulate(&yaml, &batch("early.example"), dir.path())?;
+                    assert_eq!(early[0]["issues"], json!([]));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn missing_and_corrupt_geo_resources_are_unverified() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let work = dir.path().join("Working");
+        std::fs::create_dir_all(&work)?;
+        for (key, rule) in [
+            ("mmdb", "GEOIP,US"),
+            ("asn", "IP-ASN,12345"),
+            ("geosite", "GEOSITE,test"),
+        ] {
+            let yaml = format!(
+                "geodata: {{{key}-path: test-{key}}}\nrules: ['{rule},REJECT','MATCH,DIRECT']"
+            );
+            for corrupt in [false, true] {
+                if corrupt {
+                    std::fs::write(work.join(format!("test-{key}")), b"bad data")?;
+                }
+                let result = simulate(&yaml, &batch("192.0.2.2"), dir.path())?;
+                assert_eq!(result[0]["issues"][0]["reason"], "geo", "{key} {result}");
+                assert_eq!(result[0]["issues"][0]["rule"]["line"], 2);
+            }
+        }
+        // One V2Ray GeoSite entry for category test and exact domain example.org.
+        std::fs::write(
+            work.join("test-geosite"),
+            b"\x0a\x17\x0a\x04test\x12\x0f\x08\x03\x12\x0bexample.org",
+        )?;
+        let yaml =
+            "geodata: {geosite-path: test-geosite}\nrules: ['GEOSITE,test,REJECT','MATCH,DIRECT']";
+        let hit = simulate(yaml, &batch("example.org"), dir.path())?;
+        assert_eq!(hit[0]["policy"], "REJECT");
+        assert_eq!(hit[0]["issues"], json!([]));
+        let miss = simulate(yaml, &batch("other.example"), dir.path())?;
+        assert_eq!(miss[0]["issues"], json!([]));
+        Ok(())
+    }
+
+    #[test]
+    fn nested_conditions_propagate_missing_resources_only_when_reached() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let yaml="geodata: {mmdb-path: missing.mmdb}\nrules: ['SUB-RULE,(NETWORK,tcp),nested,DIRECT','MATCH,REJECT']\nsub-rules:\n  nested: ['NOT,((GEOIP,US)),REJECT']";
+        let hit = simulate(yaml, &batch("192.0.2.2"), tmp.path())?;
+        assert_eq!(hit[0]["issues"][0]["reason"], "geo");
+        assert_eq!(hit[0]["issues"][0]["rule"]["scope"], "nested");
+        let miss = simulate(
+            &yaml.replace("NETWORK,tcp", "NETWORK,udp"),
+            &batch("192.0.2.2"),
+            tmp.path(),
+        )?;
+        assert_eq!(miss[0]["issues"], json!([]));
+        assert_eq!(miss[0]["match"]["position"], 2);
+        let gate="geodata: {mmdb-path: missing.mmdb}\nrules: ['SUB-RULE,(!(GEOIP,US)),nested,DIRECT']\nsub-rules:\n  nested: ['MATCH,REJECT']";
+        let gated = simulate(gate, &batch("192.0.2.2"), tmp.path())?;
+        assert_eq!(gated[0]["issues"][0]["rule"]["scope"], "");
+        assert_eq!(gated[0]["issues"][0]["reason"], "geo");
+        let invalid="rule-providers: {sites: {type: file, behavior: domain, path: data, format: bogus}}\nrules: ['RULE-SET,sites,DIRECT']";
+        assert!(simulate(invalid, &batch("example.org"), tmp.path()).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn bundled_country_and_asn_indexes_resolve_when_installed() -> Result<()> {
+        // The Geo bundle is generated and absent in a source-only checkout.
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../BundledAssets/geo");
+        if !source.join("country.mmdb").is_file() || !source.join("ASN.mmdb").is_file() {
+            return Ok(());
+        }
+        let dir = tempfile::tempdir()?;
+        let work = dir.path().join("Working");
+        std::fs::create_dir_all(&work)?;
+        for file in ["country.mmdb", "ASN.mmdb"] {
+            std::fs::copy(source.join(file), work.join(file))?;
+        }
+        // The two databases are updated independently. Use their direct
+        // lookups as the oracle instead of hard-coding an anycast location.
+        use maxminddb::{PathElement::Key, Reader};
+        let country = Reader::from_source(std::fs::read(work.join("country.mmdb"))?)?;
+        let asns = Reader::from_source(std::fs::read(work.join("ASN.mmdb"))?)?;
+        let mut verified = false;
+        for ip in ["8.8.8.8", "1.1.1.1", "9.9.9.9", "223.5.5.5"] {
+            let country = country
+                .lookup(ip.parse()?)?
+                .decode_path::<&str>(&[Key("country"), Key("iso_code")])?;
+            let asn = asns
+                .lookup(ip.parse()?)?
+                .decode_path::<u32>(&[Key("autonomous_system_number")])?;
+            let (Some(country), Some(asn)) = (country, asn) else {
+                continue;
+            };
+            let yaml=format!("geodata: {{mmdb-path: country.mmdb, asn-path: ASN.mmdb}}\nrules: ['AND,((GEOIP,{country}),(IP-ASN,{asn})),REJECT', 'MATCH,DIRECT']");
+            let result = simulate(&yaml, &batch(ip), dir.path())?;
+            assert_eq!(result[0]["issues"], json!([]));
+            assert_eq!(
+                result[0]["policy"], "REJECT",
+                "{ip} {country} {asn}: {result}"
+            );
+            verified = true;
+            break;
+        }
+        assert!(
+            verified,
+            "No shared sample address in GeoIP and ASN databases"
+        );
+        Ok(())
     }
 }
