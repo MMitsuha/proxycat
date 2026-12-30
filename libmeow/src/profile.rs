@@ -181,6 +181,38 @@ fn catalog(root: &Path) -> Result<Option<Source>> {
     }
 }
 
+// The catalog writer publishes by atomic replacement. A stat of its inode
+// and nanosecond timestamps avoids re-parsing megabytes every three seconds.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct CatalogStamp(u64, u64, u64, i64, i64, i64, i64);
+pub fn catalog_stamp(root: &Path) -> Result<Option<CatalogStamp>> {
+    use std::os::unix::fs::MetadataExt;
+    match root.join("surge.json").symlink_metadata() {
+        Ok(m) => {
+            ensure!(m.is_file() && m.len() <= 8 << 20, "Invalid module catalog");
+            Ok(Some(CatalogStamp(
+                m.dev(),
+                m.ino(),
+                m.len(),
+                m.mtime(),
+                m.mtime_nsec(),
+                m.ctime(),
+                m.ctime_nsec(),
+            )))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+pub fn module_digest(root: &Path, profile: &str) -> Result<[u8; 32]> {
+    let bytes = match catalog(root)? {
+        Some(source) => source.read()?,
+        None => b"[]".to_vec(),
+    };
+    crate::surge::grant_digest(&bytes, profile)
+}
+
 pub fn settings(root: &Path) -> Result<Settings> {
     let s: Settings = serde_json::from_slice(
         &Source::open(&root.join("runtime_settings.json"), 1 << 20)?.read()?,
@@ -400,6 +432,51 @@ fn network(raw: &mut RawConfig, settings: &Settings, ios: bool) -> Result<Networ
         dns,
     })
 }
+// Provider caches share Working with the UI and the recorder. In
+// particular, an HTTP provider must never overwrite a served web asset.
+fn validate_provider_paths(raw: &RawConfig) -> Result<()> {
+    let rules = raw.rule_providers.iter().flatten().map(|(name, provider)| {
+        provider
+            .path
+            .clone()
+            .unwrap_or_else(|| format!("rule-providers/{name}.yaml"))
+    });
+    let proxies = raw
+        .proxy_providers
+        .iter()
+        .flatten()
+        .map(|(name, provider)| {
+            provider
+                .path
+                .clone()
+                .unwrap_or_else(|| format!("provider_{name}.yaml"))
+        });
+    for name in rules.chain(proxies) {
+        let mut parts = Path::new(&name)
+            .components()
+            .filter(|p| *p != Component::CurDir);
+        let Some(Component::Normal(first)) = parts.next() else {
+            bail!("Expected a relative provider path");
+        };
+        let first = first.to_string_lossy().to_lowercase();
+        ensure!(
+            !matches!(
+                first.as_str(),
+                "ui" | "capture"
+                    | "cache.db"
+                    | "geoip.metadb"
+                    | "geoip.dat"
+                    | "geosite.dat"
+                    | "country.mmdb"
+                    | "asn.mmdb"
+            ) && !first.starts_with('.')
+                && parts.all(|p| matches!(p, Component::Normal(_))),
+            "Reserved or invalid provider path"
+        );
+    }
+    Ok(())
+}
+
 pub fn parse(yaml: &str, settings: &Settings, ios: bool) -> Result<(RawConfig, NetworkPlan)> {
     ensure!(
         !yaml.trim().is_empty() && yaml.len() <= 32 << 20,
@@ -434,6 +511,7 @@ pub fn parse(yaml: &str, settings: &Settings, ios: bool) -> Result<(RawConfig, N
             && raw.script.is_none(),
         "Import HTTPS rules separately as Surge modules"
     );
+    validate_provider_paths(&raw)?;
     let plan = network(&mut raw, settings, ios)?;
     // The NE owns system listeners and routing. A subscription must not
     // make the private administration channel reachable on another socket.
@@ -538,6 +616,21 @@ pub fn validate(mut raw: RawConfig, root: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn provider_writes_do_not_overlap_app_storage() {
+        for path in [
+            "./ui/app.js",
+            "UI/index.html",
+            "capture/x",
+            "../Private/identity.json",
+            "cache/../ui/file",
+            "/tmp/file",
+        ] {
+            let yaml = format!("proxy-providers:\n  test: {{type: http, url: 'https://example.test/x', path: '{path}'}}\nrules: ['MATCH,DIRECT']");
+            assert!(plan(&yaml, true).is_err(), "{path}");
+            assert!(plan(&yaml.replace(path, "./providers/a.yaml"), true).is_ok());
+        }
+    }
     fn plan(yaml: &str, ios: bool) -> Result<NetworkPlan> {
         Ok(parse(yaml, &Settings::default(), ios)?.1)
     }

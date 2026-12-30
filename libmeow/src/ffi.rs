@@ -49,7 +49,7 @@ fn dispatch(op: &str, args: &Value) -> Result<Value> {
         key if key.starts_with("nodes.") => crate::nodes::dispatch(key, args),
         key if key.starts_with("rules.") => crate::diagnostics::dispatch(key, args, root),
         key if key.starts_with("surge.") => crate::surge::dispatch(key, args, root),
-        "ipc" | "memory" | "sample" => crate::control::dispatch(op, args),
+        "grants" | "ipc" | "memory" | "sample" => crate::control::dispatch(op, args),
         "prepare" => {
             let _guard = LIFECYCLE.lock();
             crate::session::prepare(root, args["available"].as_u64().unwrap_or(0))
@@ -120,6 +120,23 @@ pub unsafe extern "C" fn pc_call(
             );
             let op = CStr::from_ptr(op).to_str()?;
             let args = serde_json::from_slice(std::slice::from_raw_parts(payload, len))?;
+            // Swift cooperative workers have small stacks. Keep deeply nested
+            // YAML, DNS and policy construction on a bounded, joinable stack.
+            // Polling, IPC and per-packet operations stay on the caller.
+            if matches!(op, "validate" | "prepare")
+                || op.starts_with("nodes.")
+                || op.starts_with("rules.")
+                || op.starts_with("surge.")
+            {
+                return std::thread::scope(|scope| {
+                    std::thread::Builder::new()
+                        .name("meow-admission".into())
+                        .stack_size(8 << 20)
+                        .spawn_scoped(scope, || dispatch(op, &args))?
+                        .join()
+                        .map_err(|_| anyhow::anyhow!("Core admission failed"))?
+                });
+            }
             dispatch(op, &args)
         })
     }
