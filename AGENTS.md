@@ -4,12 +4,12 @@
 
 ## 仓库速览
 
-- ProxyCat 是 mihomo 的原生 iOS / macOS 客户端：SwiftUI 界面 + 系统 VPN 扩展 + 内置 mihomo 内核。
+- ProxyCat 是 meow-rs 的原生 iOS / macOS 客户端，使用 SwiftUI 和系统 VPN 扩展。
 - `ApplicationLibrary/`：两端共用的界面与视图模型；`Library/`：模型、存储与服务。
 - `Pcat/` 包含 iOS 与 macOS 的共享宿主入口，桌面菜单与配置在 `Pcat/macOS/`。`PcatExtension/` 包含两端的 Packet Tunnel 扩展，`PcatControl/` 包含 iOS 控制中心开关。
-- `libmihomo/`：用 gomobile 打包成 `Frameworks/Libmihomo.xcframework` 的 Go 封装，节点编辑、YAML 校验等逻辑也在其中。
+- `meow-rs/` 是个人 fork 子模块，`libmeow/` 通过 Cargo 路径依赖编译为 `Frameworks/MeowCore.xcframework`。代理和分流使用 YAML，模块和 MITM 使用内核原生 Surge 接口。
 - `tools/proxycat_build/`：`build.py` 的实现；`Tests/`：Swift 单元测试与 UI 测试。
-- 以下产物由脚本生成，不要提交：`ProxyCat.xcodeproj/`、`Frameworks/`、`build/`、`BundledAssets/geo/`、`BundledAssets/ui/`、`libmihomo/vendor/`。
+- 以下产物由脚本生成，不要提交：`ProxyCat.xcodeproj/`、`Frameworks/`、`build/`、`BundledAssets/geo/`、`BundledAssets/ui/`、`libmeow/target/`。
 
 ## 必须遵守的三条规则
 
@@ -17,7 +17,7 @@
 
 **每次改动 `README.md` 后，必须重新拍摄截图，并在同一份提交里替换 `assets/` 下的图片。**
 
-1. 用当前构建运行应用：iOS 用 `python3 build.py sim`，macOS 用 `python3 build.py macos --adhoc --run`；首次构建见 README。可选用 UI 测试里的截图附件辅助取图。
+1. 用当前构建运行应用：iOS 用 `python3 build.py build sim`，macOS 用 `python3 build.py build macos --adhoc --run`；首次构建见 README。可选用 UI 测试里的截图附件辅助取图。
 2. 界面语言切到简体中文，连接状态用示例数据（示例订阅、示例节点、示例流量），不要出现真实服务器地址、令牌或个人信息。
 3. 逐项对照 README「截图」表格重拍：已有文件名保持不变；新增页面要补 PNG 并同步增加表格列，删除页面时一并删掉图片与表格列。
 4. 图片宽度与现有表格一致（手机截图对应 `width="200"` 的列，网页编辑器为 720），替换后确认图片与下方说明文字对应。
@@ -46,9 +46,9 @@
 
 ## 提交前检查
 
-- `cd libmihomo && go test ./...`
+- `python3 build.py test rust`
 - `python3 -m unittest discover -s tools/tests -t . -v`
 - `xcodebuild test -scheme Library`
 - 新增或修改界面文案时，同步更新 `Localizable.xcstrings` 中的简体中文、日本語、Русский 与 العربية 翻译。
-- 提交信息用英文祈使句作标题（如 `Rework MITM profile editing and preserve unrelated YAML fields`），正文说明动机与影响。
+- 提交信息用英文祈使句作标题（如 `Review Surge permissions before enabling modules`），正文说明动机与影响。
 - 版本号写在 `VERSION`，构建号由当前提交数自动递增；发布流程见上文规则 3。

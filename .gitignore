@@ -16,7 +16,7 @@ build/
 # XcodeGen output (regenerable from project.yml)
 ProxyCat.xcodeproj/
 
-# gomobile output (regenerable via `python3 build.py core build`)
+# Rust XCFramework (regenerable via `python3 build.py core build`)
 Frameworks/
 
 # Compile-time bundled assets (regenerable via `python3 build.py assets fetch`). The
@@ -27,16 +27,8 @@ BundledAssets/geo/*
 BundledAssets/ui/*
 !BundledAssets/ui/.gitkeep
 
-# Go module download cache
-libmihomo/vendor/
-
 # Rust build output
 /libmeow/target/
-
-# Go build artifacts
-*.test
-*.out
-coverage.txt
 
 # macOS
 .DS_Store

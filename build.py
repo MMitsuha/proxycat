@@ -2,7 +2,7 @@
 """ProxyCat build entry point.
 
 Run ``./build.py --help`` for the command list. The implementation lives
-in ``tools/proxycat_build`` so individual phases (mihomo, xcodegen,
+in ``tools/proxycat_build`` so individual phases (meow-rs, xcodegen,
 assets, xcodebuild) can be imported and tested independently.
 """
 
