@@ -70,6 +70,33 @@ struct ModuleMitmWorkflowE2ETests {
         #expect(try saved.review(saved.modules, profileID: id).hosts == ["foo.test", "*.test"])
     }
 
+    @Test func lostTrustAllowsOneAtomicRevocationWithoutRemovingPlainRules() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("surge.json")
+        let id = UUID()
+        var trusted = true
+        let store = ModuleStore(file: file, activeProfileID: { id }, certificate: {
+            .init(url: file, fingerprint: fingerprint, trusted: trusted)
+        })
+        var plain = SurgeModule()
+        plain.source = "[Rule]\nDOMAIN,example.test,REJECT"
+        plain.enabled = true
+        plain.allowPolicy = true
+        try store.save(plain)
+        try store.save(approved("-private.test"))
+        try store.save(approved("%APPEND% *.test", profileID: id))
+        trusted = false
+        try store.disableHTTPSModules()
+        let saved = ModuleStore(file: file)
+        #expect(saved.modules.count == 3)
+        #expect(saved.modules.filter(\.enabled).map(\.id) == [plain.id])
+        #expect(saved.modules.allSatisfy { !$0.allowHTTPS && $0.caFingerprint.isEmpty })
+        try SurgeCertificate.requireTrustIfNeeded(file: file, profileID: id) {
+            Issue.record("Routing-only rules must remain usable without a CA")
+            throw CocoaError(.fileReadNoPermission)
+        }
+    }
+
     @Test func startupChecksOnlyActiveHTTPSGrantsAndFailsClosed() throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let id = UUID()

@@ -25,6 +25,7 @@ struct ModuleListView: View {
     @State private var editor: Editor?
     @State private var showImporter = false
     @State private var deletion: SurgeModule?
+    @State private var revokeHTTPS = false
     @State private var change: ModuleChange?
     @State private var applyChange: (() throws -> Void)?
     @State private var failure: String?
@@ -65,6 +66,10 @@ struct ModuleListView: View {
                 ProxyCatNavigationRow(title: "MITM Certificate", systemImage: "checkmark.seal", tint: .green) {
                     MitmCertificateSettingsView()
                 }
+                if store.modules.contains(where: { $0.enabled && $0.allowHTTPS }) {
+                    Button("Disable All HTTPS Modules", role: .destructive) { revokeHTTPS = true }
+                        .accessibilityIdentifier("modules.revokeHTTPS")
+                }
             } footer: {
                 Text("Global modules run first, followed by this profile’s modules. The subscription stays unchanged.")
             }
@@ -91,6 +96,14 @@ struct ModuleListView: View {
         }
         .sheet(item: $change, onDismiss: { applyChange = nil }) { change in
             ModuleReviewSheet(change: change) { try applyChange?() }
+        }
+        .alert("Disable All HTTPS Modules?", isPresented: $revokeHTTPS) {
+            Button("Disable", role: .destructive) {
+                do { try store.disableHTTPSModules() } catch { failure = error.localizedDescription }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Disables HTTPS modules across all profiles, including their routing rules. Other modules stay enabled.")
         }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.data]) { result in
             Task {

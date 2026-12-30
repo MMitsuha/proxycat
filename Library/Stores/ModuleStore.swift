@@ -210,6 +210,20 @@ public final class ModuleStore {
         }
     }
 
+    /// One atomic revocation is always possible after losing CA trust,
+    /// including when removing only an exclusion would expand another grant.
+    public func disableHTTPSModules() throws {
+        var next = modules
+        var changed = Set<UUID>()
+        for index in next.indices where next[index].allowHTTPS {
+            next[index].enabled = false
+            next[index].clearGrants()
+            changed.insert(next[index].id)
+        }
+        guard !changed.isEmpty else { return }
+        try publish(next, changed: changed)
+    }
+
     public func remove(id: UUID) throws {
         guard modules.contains(where: { $0.id == id }) else { throw ModuleStoreError.changed }
         try publish(modules.filter { $0.id != id }, changed: [id])
