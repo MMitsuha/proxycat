@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import plistlib
 import re
 import shutil
 import tempfile
@@ -12,7 +13,7 @@ from pathlib import Path
 from . import versions
 from .config import (
     LIBMEOW_DIR, MEOW_DIR, ROOT, XCFRAMEWORK_PATH,
-    BuildError, human_size, nonempty_file, read_plist, replace_bundle,
+    BuildError, human_size, nonempty_file, read_plist, replace_bundle, sha256_file,
 )
 from .process import git_capture, require, run
 
@@ -39,6 +40,7 @@ SLICES = {
 BUILD_TARGETS = {"all": tuple(SLICES), **{name: (name,) for name in SLICES}, "release": ("device", "macos")}
 _LIBRARY = "libmeowcore.a"
 _HEADERS = ("proxycat_core.h", "module.modulemap")
+_PROVENANCE = "ProxyCatBuild.plist"
 
 
 def triples(target: str) -> list[str]:
@@ -168,7 +170,16 @@ def _verify_binary(binary: Path, spec: Slice) -> None:
         raise BuildError(f"private JavaScriptCore API in {binary}")
 
 
-def verify_slices(bundle: Path, required: tuple[str, ...]) -> None:
+def _build_inputs() -> dict:
+    files = [LIBMEOW_DIR / name for name in ("Cargo.toml", "Cargo.lock", "build.rs")]
+    files.extend(path for path in (LIBMEOW_DIR / "src").rglob("*") if path.is_file())
+    return {
+        "gitlink": verify_pin(),
+        "wrapper": {str(path.relative_to(LIBMEOW_DIR)): sha256_file(path) for path in files},
+    }
+
+
+def verify_slices(bundle: Path, required: tuple[str, ...]) -> dict[str, bytes]:
     libraries = _libraries(bundle)
     for name in required:
         if name not in libraries:
@@ -178,12 +189,22 @@ def verify_slices(bundle: Path, required: tuple[str, ...]) -> None:
             if (binary.parent / "Headers" / file).read_bytes() != (LIBMEOW_DIR / "include" / file).read_bytes():
                 raise BuildError(f"stale {file} in {name} slice")
         _verify_binary(binary, SLICES[name])
+    return {name: sha256_file(libraries[name]) for name in required}
 
 
 def verify_distribution(*required: str) -> None:
-    """Check cached slices too, before using them in any distributable archive."""
-    verify_pin()
-    verify_slices(XCFRAMEWORK_PATH, required)
+    """Only distribute slices produced with the current gitlink and locked wrapper."""
+    stale = "stale or unverified MeowCore. Run: python3 build.py core build --target release"
+    try:
+        recorded = read_plist(XCFRAMEWORK_PATH / _PROVENANCE)
+    except BuildError as error:
+        raise BuildError(stale) from error
+    binaries = recorded.get("libraries")
+    if recorded.get("inputs") != _build_inputs() or not isinstance(binaries, dict):
+        raise BuildError(stale)
+    for name, digest in verify_slices(XCFRAMEWORK_PATH, required).items():
+        if binaries.get(name) != digest:
+            raise BuildError(stale)
 
 
 def _build_library(work: Path, name: str, cargo: str) -> Path:
@@ -209,7 +230,7 @@ def _build_library(work: Path, name: str, cargo: str) -> Path:
 
 def build(*, target: str = "all") -> Path:
     requested = triples(target)
-    revision = verify_pin()
+    inputs = _build_inputs()
     cargo, xcodebuild = require("cargo"), require("xcodebuild")
     require("cmake", hint="install with: brew install cmake")
     missing = set(requested) - installed_targets()
@@ -218,7 +239,7 @@ def build(*, target: str = "all") -> Path:
             f"missing Rust targets: {', '.join(sorted(missing))}. "
             f"Run: python3 build.py core tools --target {target}"
         )
-    print(f"==> Building meow-rs {versions.meow_version()} ({revision}) for {target}")
+    print(f"==> Building meow-rs {versions.meow_version()} ({inputs['gitlink']}) for {target}")
     XCFRAMEWORK_PATH.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=XCFRAMEWORK_PATH.parent, prefix=".meow-") as tmp:
         work = Path(tmp)
@@ -232,7 +253,10 @@ def build(*, target: str = "all") -> Path:
             binary = _build_library(work, name, cargo)
             command.extend(["-library", binary, "-headers", headers])
         run([*command, "-output", staged], cwd=ROOT)
-        verify_slices(staged, BUILD_TARGETS[target])
+        binaries = verify_slices(staged, BUILD_TARGETS[target])
+        if _build_inputs() != inputs:
+            raise BuildError("meow-rs or libmeow changed during the build. Retry the core build")
+        (staged / _PROVENANCE).write_bytes(plistlib.dumps({"inputs": inputs, "libraries": binaries}))
         replace_bundle(staged, XCFRAMEWORK_PATH)
     size = sum(file.stat().st_size for file in XCFRAMEWORK_PATH.rglob("*") if file.is_file())
     print(f"==> Built {XCFRAMEWORK_PATH} ({human_size(size)})")

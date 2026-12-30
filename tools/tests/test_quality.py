@@ -146,10 +146,13 @@ class QualityTests(unittest.TestCase):
         self.run.assert_not_called()
 
     def test_core_update_checks_for_local_changes_before_fetching(self) -> None:
-        with (patch.object(quality.meow, "initialize", side_effect=BuildError("local changes")),
-              self.assertRaisesRegex(BuildError, "local changes")):
+        with (
+            patch.object(quality.meow, "initialize", side_effect=BuildError("local changes")),
+            patch.object(quality.meow, "run") as run,
+            self.assertRaisesRegex(BuildError, "local changes"),
+        ):
             self._invoke("deps", "update", "meow-rs")
-        self.run.assert_not_called()
+        run.assert_not_called()
 
     def test_size_does_not_double_count_framework_links(self) -> None:
         binary = self._write("MeowCore.xcframework/Versions/A/binary", "123456")

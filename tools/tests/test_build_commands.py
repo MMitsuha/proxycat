@@ -358,6 +358,9 @@ class FrameworkCommandTests(unittest.TestCase):
         self.bundle.mkdir(parents=True)
         (self.bundle / "previous").write_text("working")
         (self.lib / "include").mkdir(parents=True)
+        (self.lib / "src").mkdir()
+        for name in ("Cargo.toml", "Cargo.lock", "build.rs", "src/lib.rs"):
+            (self.lib / name).write_text(name)
         for header in ("proxycat_core.h", "module.modulemap"):
             (self.lib / "include" / header).write_text(header)
         stack.enter_context(patch.dict(os.environ, {
@@ -367,7 +370,7 @@ class FrameworkCommandTests(unittest.TestCase):
         stack.enter_context(redirect_stdout(io.StringIO()))
         stack.enter_context(patch.multiple(meow, ROOT=self.root, LIBMEOW_DIR=self.lib,
                                            XCFRAMEWORK_PATH=self.bundle))
-        stack.enter_context(patch.object(meow, "verify_pin", return_value="a" * 40))
+        self.pin = stack.enter_context(patch.object(meow, "verify_pin", return_value="a" * 40))
         stack.enter_context(patch.object(meow.versions, "meow_version", return_value="0.34.1"))
         self.installed = stack.enter_context(patch.object(meow, "installed_targets",
                                                        return_value=set(meow.triples("all"))))
@@ -415,10 +418,10 @@ class FrameworkCommandTests(unittest.TestCase):
                 entries.pop()
             (staged / "Info.plist").write_bytes(plistlib.dumps({"AvailableLibraries": entries}))
         elif args[:2] == ["xcrun", "lipo"]:
-            target = Path(args[-1]).read_text()
+            target = Path(args[-1]).read_text().splitlines()[0]
             output = "arm64" if target == "device" or self.failure == "arch" else "arm64 x86_64"
         elif args[:2] == ["xcrun", "otool"]:
-            target = Path(args[-1]).read_text()
+            target = Path(args[-1]).read_text().splitlines()[0]
             platform = {"device": 2, "sim": 7, "macos": 1}[target]
             minimum = "14.0" if target == "macos" else "17.0"
             if self.failure == "minos":
@@ -466,6 +469,49 @@ class FrameworkCommandTests(unittest.TestCase):
         self.assertEqual(meow.available_slices(), set(self.targets))
         self.assertFalse((self.bundle / "previous").exists())
         self.assertEqual(sum("-create" in c.args[0] for c in self.run.call_args_list), 2)
+
+    def test_changed_gitlink_rejects_valid_cached_slices_for_archives_and_packages(self):
+        meow.build(target="release")
+        meow.verify_distribution("device", "macos")
+        self.pin.return_value = "b" * 40
+        meow.verify_slices(self.bundle, ("device", "macos"))
+        for requested in (("device",), ("macos",), ("device", "macos")):
+            with self.subTest(requested=requested), self.assertRaisesRegex(BuildError, "core build"):
+                meow.verify_distribution(*requested)
+
+    def test_distribution_requires_matching_wrapper_inputs_and_binary(self):
+        meow.build(target="release")
+        for file in ("Cargo.toml", "Cargo.lock", "build.rs", "src/lib.rs", "src/nested/mod.rs"):
+            path = self.lib / file
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("changed")
+            with self.subTest(file=file), self.assertRaisesRegex(BuildError, "core build"):
+                meow.verify_distribution("device")
+            if file == "src/nested/mod.rs":
+                path.unlink()
+            else:
+                path.write_text(file)
+        meow.verify_distribution("device")
+        (self.bundle / "device/libmeowcore.a").write_text("device\ndifferent archive")
+        meow.verify_slices(self.bundle, ("device",))
+        with self.assertRaisesRegex(BuildError, "core build"):
+            meow.verify_distribution("device")
+
+    def test_unrecorded_framework_cannot_be_distributed(self):
+        meow.build(target="release")
+        manifest = self.bundle / "ProxyCatBuild.plist"
+        manifest.unlink()
+        with self.assertRaisesRegex(BuildError, "core build"):
+            meow.verify_distribution("device")
+        manifest.write_bytes(b"truncated")
+        with self.assertRaisesRegex(BuildError, "core build"):
+            meow.verify_distribution("macos")
+
+    def test_inputs_changed_while_building_preserve_previous_bundle(self):
+        self.pin.side_effect = ["a" * 40, "b" * 40]
+        with self.assertRaisesRegex(BuildError, "changed during"):
+            meow.build(target="release")
+        self.assertEqual((self.bundle / "previous").read_text(), "working")
 
     def test_failed_build_or_validation_keeps_previous_xcframework(self):
         for failure in ("cargo", "xcodebuild", "slice", "headers", "arch", "minos", "sdk", "legacy", "private"):
