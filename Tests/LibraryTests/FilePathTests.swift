@@ -267,31 +267,45 @@ import Testing
         #expect(info.st_mode & S_IFMT == S_IFIFO)
     }
 
-    @Test func clearCacheRotatesClearTokenAndExcludesInternalMarkersFromSize() throws {
+    @Test func clearingCachePreservesCapturesAndSelectedProxies() throws {
         let fm = FileManager.default
         let working = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? fm.removeItem(at: working) }
         try fm.createDirectory(at: working, withIntermediateDirectories: true)
-
-        let staleLock = working.appendingPathComponent(".bundled-assets.lock")
-        let cacheFile = working.appendingPathComponent("cache.db")
-        try Data("lock".utf8).write(to: staleLock)
-        try Data(repeating: 0x22, count: 4096).write(to: cacheFile)
+        try FilePath.prepareCaptureDirectory(in: working)
+        let archive = working.appendingPathComponent("capture", isDirectory: true)
+        let saved = archive.appendingPathComponent("saved.sqlite")
+        let selection = working.appendingPathComponent("selector-cache.json")
+        let cache = working.appendingPathComponent("provider_test.yaml")
+        for file in [cache, saved, selection] { try Data(repeating: 0x22, count: 4096).write(to: file) }
+        #expect(try archive.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+        #expect(try fm.attributesOfItem(atPath: archive.path)[.posixPermissions] as? Int == 0o700)
         #expect(StorageMaintenance.cacheSize(in: working) > 0)
-
         try StorageMaintenance.clearCache(in: working)
-        #expect(!fm.fileExists(atPath: cacheFile.path))
-        #expect(!fm.fileExists(atPath: staleLock.path))
-
-        let tokenURL = working.appendingPathComponent(StorageMaintenance.cacheClearTokenName)
-        let firstToken = try String(contentsOf: tokenURL, encoding: .utf8)
-        #expect(!firstToken.isEmpty)
+        try StorageMaintenance.clearCache(in: working)
+        #expect(!fm.fileExists(atPath: cache.path))
+        #expect(fm.fileExists(atPath: saved.path))
+        #expect(fm.fileExists(atPath: selection.path))
         #expect(StorageMaintenance.cacheSize(in: working) == 0)
+    }
 
-        try StorageMaintenance.clearCache(in: working)
-        let secondToken = try String(contentsOf: tokenURL, encoding: .utf8)
-        #expect(!secondToken.isEmpty)
-        #expect(secondToken != firstToken)
+    @Test func captureDirectoryRejectsAliases() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        try fm.createSymbolicLink(at: root.appendingPathComponent("capture"), withDestinationURL: root)
+        #expect(throws: (any Error).self) { try FilePath.prepareCaptureDirectory(in: root) }
+    }
+
+    @Test func bootstrapUsesNewNamespace() {
+        let base = FilePath.sharedDirectory.appendingPathComponent("Meow", isDirectory: true)
+        #expect(FilePath.workingDirectory.path == base.appendingPathComponent("Working").path)
+        #expect(FilePath.profilesDirectory.path == base.appendingPathComponent("Profiles").path)
+        #expect(FilePath.runtimeSettingsFilePath == base.appendingPathComponent("runtime_settings.json").path)
+        #expect(FilePath.moduleFilePath.path == base.appendingPathComponent("surge.json").path)
+        #expect(FilePath.iCloudSyncStateFilePath == base.appendingPathComponent("icloud_sync_state.json").path)
+        #expect(AppConfiguration.iCloudBackupFileName == "meow-profile-settings-v2.json")
     }
 }
 
@@ -299,7 +313,7 @@ import Testing
     private let logsDirectory = URL(fileURLWithPath: "/tmp/proxycat-current/Logs", isDirectory: true)
 
     @Test func prefersStoredPathWhenItStillExists() {
-        let stored = "/tmp/proxycat-old/Logs/mihomo-20261124-201500.log"
+        let stored = "/tmp/proxycat-old/Logs/proxycat-20261124-201500.log"
         let resolved = FilePath.resolvedActiveLogPath(
             storedPath: stored,
             logsDirectory: logsDirectory,
@@ -309,8 +323,8 @@ import Testing
     }
 
     @Test func resolvesStaleContainerPathByFilename() {
-        let stored = "/tmp/proxycat-old/Logs/mihomo-20261124-201500.log"
-        let expected = logsDirectory.appendingPathComponent("mihomo-20261124-201500.log").path
+        let stored = "/tmp/proxycat-old/Logs/proxycat-20261124-201500.log"
+        let expected = logsDirectory.appendingPathComponent("proxycat-20261124-201500.log").path
         let resolved = FilePath.resolvedActiveLogPath(
             storedPath: stored,
             logsDirectory: logsDirectory,
@@ -321,7 +335,7 @@ import Testing
 
     @Test func returnsNilWhenNeitherPathExists() {
         let resolved = FilePath.resolvedActiveLogPath(
-            storedPath: "/tmp/proxycat-old/Logs/mihomo-gone.log",
+            storedPath: "/tmp/proxycat-old/Logs/proxycat-gone.log",
             logsDirectory: logsDirectory,
             fileExists: { _ in false }
         )

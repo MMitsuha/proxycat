@@ -17,7 +17,7 @@ public final class ProfileStore {
     /// Posted whenever the active profile selection changes, or the
     /// active profile's YAML on disk is rewritten. Picked up by
     /// `SettingsChangeCoordinator` (composed inside
-    /// `ExtensionEnvironment`), which fires the gRPC `Reload` RPC so
+    /// `ExtensionEnvironment`), which fires a reload command so
     /// the running tunnel hot-applies the new config without a full
     /// restart.
     public static let activeContentDidChange = Notification.Name("io.proxycat.ProfileStore.activeContentDidChange")
@@ -51,7 +51,7 @@ public final class ProfileStore {
     @ObservationIgnored private var catalogLoaded = false
     @ObservationIgnored private var isSeeding = false
 
-    init(root: URL = FilePath.sharedDirectory, runtime: RuntimeSettings = .shared,
+    init(root: URL = FilePath.coreDirectory, runtime: RuntimeSettings = .shared,
          requiresProfile: @escaping @MainActor () -> Bool = { false }, subscriptionAlerts: SubscriptionAlerts? = nil,
          comparisons: RuleComparisonStore? = nil) {
         self.comparisons = comparisons
@@ -81,7 +81,7 @@ public final class ProfileStore {
         // RuntimeSettings is the single source of truth across host /
         // extension. Repair it when the stored id is missing from the
         // index; otherwise SwiftUI would show the first profile as
-        // selected while the Go core still reads the stale id from disk.
+        // selected while the extension still reads the stale id from disk.
         let storedID = runtime.activeProfileID
         let repairedID = Self.repairedActiveProfileID(profiles: profiles, storedID: storedID)
         do {
@@ -174,7 +174,7 @@ public final class ProfileStore {
     /// in the same persist so the editor's "save YAML + rename" path
     /// can't half-succeed.
     ///
-    /// Validates with mihomo's parser before writing so callers like
+    /// Validates with the meow-rs parser before writing so callers like
     /// `refreshRemote` can't replace a working profile with an
     /// unparseable response from a flaky subscription server.
     ///
@@ -268,7 +268,7 @@ public final class ProfileStore {
     }
 
     /// Persists a new profile with the given YAML content. Validates with
-    /// mihomo's parser before writing so file/URL/share-sheet ingress
+    /// the meow-rs parser before writing so file/URL/share-sheet ingress
     /// paths can't seed the catalog with unparseable YAML, regardless of
     /// whether the caller validated interactively first.
     @discardableResult

@@ -482,6 +482,8 @@ fn validate_provider_paths(raw: &RawConfig) -> Result<()> {
                 first.as_str(),
                 "ui" | "capture"
                     | "cache.db"
+                    | "selector-cache.json"
+                    | "geolite2-asn.mmdb"
                     | "geoip.metadb"
                     | "geoip.dat"
                     | "geosite.dat"
@@ -1016,6 +1018,8 @@ mod tests {
             "./ui/app.js",
             "UI/index.html",
             "capture/x",
+            "selector-cache.json",
+            "GeoLite2-ASN.mmdb",
             "../Private/identity.json",
             "cache/../ui/file",
             "/tmp/file",

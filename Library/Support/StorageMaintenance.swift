@@ -5,12 +5,7 @@ import Foundation
 /// `FilePath` (which only resolves locations) so path resolution stays
 /// side-effect free.
 public enum StorageMaintenance {
-    /// Total bytes consumed by mihomo's home directory — the rule-provider
-    /// cache.db, the GeoIP / GeoSite / ASN databases, and the downloaded
-    /// external UI bundle. Returns 0 on enumeration errors. Profile YAMLs
-    /// live in a sibling directory and are not counted. Compile-time
-    /// bundled assets (see BundledAssets) are also excluded since they
-    /// don't represent reclaimable space.
+    /// Only count files that Clear Cache can actually remove.
     public static func cacheSize() -> Int64 {
         cacheSize(in: FilePath.workingDirectory)
     }
@@ -125,16 +120,8 @@ public enum StorageMaintenance {
         SavedLogFileInfo.isSessionFile(url.lastPathComponent)
     }
 
-    static let cacheClearTokenName = ".cache-clear-token"
-
-    /// Removes everything inside `workingDirectory` so mihomo will
-    /// re-fetch its caches on the next start. Profiles are untouched,
-    /// and any compile-time bundled assets (see BundledAssets) are
-    /// preserved so the user doesn't lose embedded geo databases /
-    /// external UI to a Clear Cache tap.
-    ///
-    /// Also writes a fresh `.cache-clear-token` so the iOS Network
-    /// Extension drops its process-private `cache.db` on next start.
+    /// Authority, module grants and profile YAML are outside Working.
+    /// The kernel owns capture and selection state inside Working.
     public static func clearCache() throws {
         try clearCache(in: FilePath.workingDirectory)
     }
@@ -147,18 +134,14 @@ public enum StorageMaintenance {
             if protected.contains(entry.lastPathComponent) { continue }
             try fm.removeItem(at: entry)
         }
-        let tokenURL = workingDirectory.appendingPathComponent(cacheClearTokenName)
-        try Data(UUID().uuidString.utf8).write(to: tokenURL, options: .atomic)
     }
 
     private static var protectedWorkingDirectoryNames: Set<String> {
         BundledAssets.protectedTopLevelNames
             .union([
-                FilePath.mitmCertificateFile.lastPathComponent,
-                FilePath.mitmPrivateKeyFile.lastPathComponent,
+                "capture", "selector-cache.json",
                 BundledAssets.legacyUIBackup,
                 BundledAssets.installFifoName,
-                cacheClearTokenName,
             ])
     }
 
