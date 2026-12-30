@@ -1,177 +1,133 @@
 import Library
 import SwiftUI
 
-/// Shared by the saved catalog and the editor's latest validated draft.
 struct ModulePermissionSections: View {
-    let impact: ModuleImpact
+    let review: SurgeReview
 
     var body: some View {
-        let module = impact.module
-        if !impact.overlaps.isEmpty {
+        if !review.hosts.isEmpty {
             Section {
-                ModuleHostRow(title: "Possible Host Overlap", hosts: impact.overlaps)
-            } footer: {
-                Text("Another enabled module covers these hosts on overlapping ports. A shared host alone does not prove both rules match.")
+                lines(review.hosts)
+            } header: { Text(verbatim: "[MITM]") }
+            footer: {
+                Text("The first matching hostname wins. A leading minus excludes a host. The default port is 443.")
             }
         }
-        Section("Permissions") {
-            ModuleHostRow(title: "Allowed Network Hosts", hosts: impact.networkHosts)
-            flag("Allow Routing, Host Changes and Proxy Selection", module.allowPolicy)
-            flag("Allow Network Status and Mode Changes", module.allowPolicy && module.allowControl)
-            flag("Automatic QUIC Fallback", module.autoQUIC)
-            if !module.url.isEmpty { flag("Automatic Updates", module.automaticallyUpdates && !module.allowPolicy) }
-        }
-        if let details = impact.details {
-            Section("Traffic Scope") {
-                if module.scripts.count < module.scriptURLs.count || module.files.count < module.fileURLs.count {
-                    Label("Download missing resources to see the full scope.", systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.orange)
-                }
-                ModuleHostRow(title: "Rewrite Hosts & Ports", hosts: details.scopes.flatMap { scope in
-                    scope.domains.map(scope.endpoint)
-                })
-                let exclusions = details.scopes.flatMap { scope in scope.exclude.map(scope.endpoint) }
-                if !exclusions.isEmpty {
-                    ModuleHostRow(title: "Excluded Hosts", hosts: exclusions)
-                }
-                if !details.bypass.isEmpty {
-                    ModuleHostRow(title: "MITM Bypass", hosts: details.bypass)
-                }
-                if !details.hostOverrides.isEmpty {
-                    ModuleHostRow(title: "Host Overrides", hosts: details.hostOverrides)
-                }
-            }
-            Section("Declared Capabilities") {
-                LabeledContent("Rewrite Rules", value: details.ruleCount.formatted())
-                LabeledContent("Script Rules", value: details.scriptRuleCount.formatted())
-                LabeledContent("Script Jobs", value: details.jobCount.formatted())
-                LabeledContent("Routing Rules", value: details.routeCount.formatted())
-                LabeledContent("Panels", value: module.panels.count.formatted())
-            }
-        } else {
-            Section("Traffic Scope") {
-                Label("Scope unavailable. Validate the module in the editor.", systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.orange)
+        if !review.headers.isEmpty {
+            Section {
+                lines(review.headers)
+            } header: { Text(verbatim: "[Header Rewrite]") }
+            footer: {
+                Text("Header rules can affect every hostname selected by the combined HTTPS policy.")
             }
         }
-        Section {
-            ModuleHostRow(title: "Download Hosts", hosts: impact.downloadHosts)
-            LabeledContent("Scripts", value: "\(module.scripts.count) / \(module.scriptURLs.count)")
-            LabeledContent("Files", value: "\(module.files.count) / \(module.fileURLs.count)")
-            LabeledContent("Source & Cached Resources", value: ByteFormatter.fileSize(impact.resourceBytes))
-        } footer: {
-            Text("Counts show cached and referenced resources. Downloading a resource does not grant scripts network access.")
+        if !review.rules.isEmpty {
+            Section { lines(review.rules) } header: { Text(verbatim: "[Rule]") }
         }
     }
 
-    private func flag(_ label: LocalizedStringKey, _ allowed: Bool) -> some View {
-        LabeledContent {
-            if allowed { Text("On") } else { Text("Off") }
-        } label: {
-            Text(label)
+    private func lines(_ values: [String]) -> some View {
+        ForEach(values.indices, id: \.self) { index in
+            Text(verbatim: values[index]).font(.caption.monospaced()).textSelection(.enabled)
         }
     }
 }
 
-private struct ModuleHostRow: View {
-    let title: LocalizedStringKey
-    let hosts: [String]
+// Order matters. Even deleting a module can remove an exclusion protecting
+// a host in a different module. Always show the resulting, combined policy.
+struct ModuleChange: Identifiable {
+    let id = UUID()
+    let before: [SurgeModule]
+    let after: [SurgeModule]
 
-    var body: some View {
-        if hosts.isEmpty {
-            LabeledContent { Text("None") } label: { Text(title) }
-        } else if hosts.count <= 3 {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(title)
-                Text(verbatim: hosts.joined(separator: "\n"))
-                    .font(.callout.monospaced())
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-            }
-        } else {
-            NavigationLink {
-                ModuleHostList(title: title, hosts: hosts)
-            } label: {
-                LabeledContent(title, value: hosts.count.formatted())
-            }
-        }
+    private func active(_ modules: [SurgeModule], for scope: UUID?) -> [SurgeModule] {
+        modules.filter { $0.enabled && $0.profileID == scope }
+    }
+
+    func affects(_ scope: UUID?) -> Bool {
+        active(before, for: scope) != active(after, for: scope)
+    }
+
+    var needsReview: Bool {
+        after.contains(where: \.enabled) && (affects(nil) || Set((before + after).compactMap(\.profileID)).contains { affects($0) })
     }
 }
 
-private struct ModuleHostList: View {
-    let title: LocalizedStringKey
-    let hosts: [String]
-    @State private var query = ""
+struct ModuleReviewSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(ProfileStore.self) private var profiles
+    private let store = ModuleStore.shared
+    let change: ModuleChange
+    let apply: () throws -> Void
 
-    var body: some View {
-        let matches = query.isEmpty ? hosts : hosts.filter { $0.localizedCaseInsensitiveContains(query) }
-        List {
-            ForEach(Array(matches.enumerated()), id: \.offset) { _, host in
-                Text(verbatim: host).font(.callout.monospaced()).textSelection(.enabled)
-            }
-            if matches.isEmpty { ContentUnavailableView.search(text: query) }
-        }
-        .listStyle(.proxyCatGrouped)
-        .navigationTitle(title)
-        .proxyCatInlineTitle()
-        .proxyCatSearchable(text: $query)
+    private struct Scope: Identifiable {
+        var id: UUID?
+        var name: String?
+        let review: SurgeReview
     }
-}
-
-struct ModuleChangesLink: View {
-    let changes: ModuleAuthorizationChanges
-
-    var body: some View {
-        NavigationLink {
-            ModuleChangesView(changes: changes)
-        } label: {
-            Label("Authorization Changes", systemImage: "checkmark.shield")
-        }
-        .accessibilityIdentifier("module.impact.changes")
-    }
-}
-
-struct ModuleChangesView: View {
-    let changes: ModuleAuthorizationChanges
+    @State private var results: [Scope] = []
+    @State private var failure: String?
+    @State private var ready = false
 
     var body: some View {
-        List {
-            if changes.scopeChanged {
-                Text("The module’s permissions, traffic scope or triggers changed.")
-            }
-            if changes.resourcesChanged {
-                Text("The module source URL or resource URLs changed. Review the addresses in the editor.")
-            }
-            if !changes.added.isEmpty {
-                Section("Added") {
-                    ForEach(changes.added, id: \.self) { item in change(item) }
+        NavigationStack {
+            Form {
+                if let failure {
+                    ProxyCatInlineErrorBanner(message: failure)
+                } else if !ready {
+                    ProgressView()
+                }
+                ForEach(results) { scope in
+                    Section {
+                        if let name = scope.name { Text(verbatim: name).bold() }
+                        else { Text("All Profiles").bold() }
+                        if scope.review.needsHTTPS && scope.review.hosts.isEmpty {
+                            Text("No effective HTTPS hostnames. Header rules need a hostname from another enabled module.")
+                        } else if scope.review.needsHTTPS && scope.review.headers.isEmpty {
+                            Text("Hostnames alone allow HTTPS inspection and manual capture. No header changes are configured.")
+                        } else if scope.review.rules.isEmpty && !scope.review.needsHTTPS {
+                            Text("No enabled modules").foregroundStyle(.secondary)
+                        }
+                    }
+                    ModulePermissionSections(review: scope.review)
                 }
             }
-            if !changes.removed.isEmpty {
-                Section("Removed") {
-                    ForEach(changes.removed, id: \.self) { item in change(item) }
+            .proxyCatForm()
+            .navigationTitle("Review Effective Rules")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Apply") {
+                        do {
+                            guard change.before == store.modules else { throw CocoaError(.fileWriteFileExists) }
+                            try apply()
+                            dismiss()
+                        } catch { failure = error.localizedDescription }
+                    }
+                    .disabled(!ready || failure != nil || change.before != store.modules)
+                    .accessibilityIdentifier("module.apply")
                 }
             }
         }
-        .listStyle(.proxyCatGrouped)
-        .navigationTitle("Authorization Changes")
-        .proxyCatInlineTitle()
-    }
-
-    @ViewBuilder private func change(_ item: ModuleAuthorizationChanges.Item) -> some View {
-        switch item {
-        case .policy: Text("Allow Routing, Host Changes and Proxy Selection")
-        case .control: Text("Allow Network Status and Mode Changes")
-        case .quic: Text("Automatic QUIC Fallback")
-        case .updates: Text("Automatic Updates")
-        case .scriptRules: Text("Script Rules")
-        case .jobs: Text("Script Jobs")
-        case let .network(host): ModuleHostRow(title: "Allowed Network Hosts", hosts: [host])
-        case let .download(host): ModuleHostRow(title: "Download Hosts", hosts: [host])
-        case let .traffic(host): ModuleHostRow(title: "Rewrite Hosts & Ports", hosts: [host])
-        case let .excluded(host): ModuleHostRow(title: "Excluded Hosts", hosts: [host])
-        case let .bypass(host): ModuleHostRow(title: "MITM Bypass", hosts: [host])
-        case let .override(host): ModuleHostRow(title: "Host Overrides", hosts: [host])
+        .proxyCatSheetFrame(minWidth: 480, minHeight: 360)
+        .task {
+            do {
+                let global = change.affects(nil)
+                var scopes: [Scope] = []
+                if global {
+                    let review = try store.review(change.after, profileID: nil)
+                    scopes.append(Scope(review: review))
+                }
+                let scoped = Set(change.after.filter(\.enabled).compactMap(\.profileID))
+                for profile in profiles.profiles where change.affects(profile.id) || (global && scoped.contains(profile.id)) {
+                    try Task.checkCancellation()
+                    let review = try store.review(change.after, profileID: profile.id)
+                    scopes.append(Scope(id: profile.id, name: profile.name, review: review))
+                }
+                // Orphaned scopes have no running profile. Keep removal possible.
+                results = scopes
+                ready = true
+            } catch { failure = error.localizedDescription }
         }
     }
 }

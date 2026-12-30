@@ -2,35 +2,35 @@ import Foundation
 import Testing
 @testable import Library
 
-@Suite struct MihomoControllerTests {
+@Suite struct MeowControllerTests {
     @Test func percentEncodeSegmentEscapesSlash() {
-        #expect(MihomoController.percentEncodeSegment("JP/Tokyo") == "JP%2FTokyo")
-        #expect(MihomoController.percentEncodeSegment("a/b/c") == "a%2Fb%2Fc")
+        #expect(MeowController.percentEncodeSegment("JP/Tokyo") == "JP%2FTokyo")
+        #expect(MeowController.percentEncodeSegment("a/b/c") == "a%2Fb%2Fc")
     }
 
     @Test func percentEncodeSegmentLeavesUnreservedAlone() {
-        #expect(MihomoController.percentEncodeSegment("Direct") == "Direct")
-        #expect(MihomoController.percentEncodeSegment("US-West.1") == "US-West.1")
+        #expect(MeowController.percentEncodeSegment("Direct") == "Direct")
+        #expect(MeowController.percentEncodeSegment("US-West.1") == "US-West.1")
     }
 
     @Test func percentEncodeSegmentEscapesQueryAndFragment() {
-        #expect(MihomoController.percentEncodeSegment("a?b") == "a%3Fb")
-        #expect(MihomoController.percentEncodeSegment("a#b") == "a%23b")
-        #expect(MihomoController.percentEncodeSegment("a b") == "a%20b")
+        #expect(MeowController.percentEncodeSegment("a?b") == "a%3Fb")
+        #expect(MeowController.percentEncodeSegment("a#b") == "a%23b")
+        #expect(MeowController.percentEncodeSegment("a b") == "a%20b")
     }
 
     /// A slash inside a proxy group name is encoded as `%2F` and survives
     /// path assembly as one segment, so chi's `{name}` route matches it
     /// and `url.PathUnescape` round-trips it back to `JP/Tokyo` server-side.
     @Test func makePathPreservesEscapedSlashInPath() {
-        let segment = MihomoController.percentEncodeSegment("JP/Tokyo")
-        let path = MihomoController.makePath("proxies/\(segment)")
+        let segment = MeowController.percentEncodeSegment("JP/Tokyo")
+        let path = MeowController.makePath("proxies/\(segment)")
         #expect(path == "/proxies/JP%2FTokyo")
     }
 
     @Test func makePathAppendsQueryItems() {
-        let segment = MihomoController.percentEncodeSegment("JP/Tokyo")
-        let path = MihomoController.makePath(
+        let segment = MeowController.percentEncodeSegment("JP/Tokyo")
+        let path = MeowController.makePath(
             "group/\(segment)/delay",
             queryItems: [
                 URLQueryItem(name: "url", value: "https://www.gstatic.com/generate_204"),
@@ -43,14 +43,14 @@ import Testing
     }
 
     @Test func makePathOmitsQueryWhenEmpty() {
-        let path = MihomoController.makePath("proxies")
+        let path = MeowController.makePath("proxies")
         #expect(path == "/proxies")
     }
 
     @Test func makePathEncodesConnectionId() {
-        let id = "abc/def"  // synthetic — real mihomo IDs are UUIDs
-        let path = MihomoController.makePath(
-            "connections/\(MihomoController.percentEncodeSegment(id))"
+        let id = "abc/def"  // synthetic — real connection IDs are UUIDs
+        let path = MeowController.makePath(
+            "connections/\(MeowController.percentEncodeSegment(id))"
         )
         #expect(path == "/connections/abc%2Fdef")
     }
@@ -338,7 +338,7 @@ import Testing
 }
 
 @MainActor
-@Suite struct MihomoControllerConnectionsTests {
+@Suite struct MeowControllerConnectionsTests {
     @MainActor
     private final class RecordingTransport: ControllerTransport {
         private(set) var requests: [ControllerHTTPRequest] = []
@@ -403,7 +403,7 @@ import Testing
           "rule":"DOMAIN-SUFFIX","rulePayload":"example.org"}]}
         """
         let transport = RecordingTransport(response: .init(status: 200, body: Data(json.utf8)))
-        let snapshot = try await MihomoController(transport: transport).connections()
+        let snapshot = try await MeowController(transport: transport).connections()
         let connection = try #require(snapshot.connections?.first)
         #expect(connection.primaryChain == "DIRECT")
         #expect(connection.metadata.sourcePort == "54321")
@@ -415,7 +415,7 @@ import Testing
         let transport = RecordingTransport(
             response: ControllerHTTPResponse(status: 200, body: Self.snapshotJSON())
         )
-        let controller = MihomoController(transport: transport)
+        let controller = MeowController(transport: transport)
 
         let snapshot = try await controller.connections()
 
@@ -438,7 +438,7 @@ import Testing
         let transport = RecordingTransport(
             response: ControllerHTTPResponse(status: 204, body: Data())
         )
-        let controller = MihomoController(transport: transport)
+        let controller = MeowController(transport: transport)
 
         try await controller.closeConnection(id: "abc/def")
 
@@ -449,7 +449,7 @@ import Testing
     private func snapshot(upload: Int64, download: Int64) async throws -> ConnectionsSnapshot {
         let payload = Self.snapshotJSON(upload: upload, download: download)
         let transport = RecordingTransport(response: .init(status: 200, body: payload))
-        return try await MihomoController(transport: transport).connections()
+        return try await MeowController(transport: transport).connections()
     }
 
     @Test func negativeCountersDoNotBecomeRateBaselines() async throws {
@@ -547,7 +547,7 @@ import Testing
         let json = String(decoding: Self.snapshotJSON(), as: UTF8.self)
             .replacingOccurrences(of: "198.51.100.7", with: "2001:db8::7")
         let transport = RecordingTransport(response: .init(status: 200, body: Data(json.utf8)))
-        let sample = try await MihomoController(transport: transport).connections()
+        let sample = try await MeowController(transport: transport).connections()
         let store = ConnectionsStore(transport: transport)
         let connection = try #require(sample.connections?.first)
         #expect(connection.metadata.destinationAddress == "[2001:db8::7]:443")
@@ -593,7 +593,7 @@ import Testing
         let transport = RecordingTransport(
             response: ControllerHTTPResponse(status: 204, body: Data())
         )
-        let controller = MihomoController(transport: transport)
+        let controller = MeowController(transport: transport)
 
         try await controller.closeAllConnections()
 
@@ -605,7 +605,7 @@ import Testing
         let transport = RecordingTransport(
             response: ControllerHTTPResponse(status: 503, body: Data("unavailable".utf8))
         )
-        let controller = MihomoController(transport: transport)
+        let controller = MeowController(transport: transport)
 
         do {
             _ = try await controller.connections()
@@ -624,7 +624,7 @@ import Testing
         let transport = RecordingTransport(
             response: ControllerHTTPResponse(status: 200, body: Data("not-json".utf8))
         )
-        let controller = MihomoController(transport: transport)
+        let controller = MeowController(transport: transport)
 
         do {
             _ = try await controller.connections()

@@ -35,7 +35,7 @@ struct NetworkDiagnosticsTests {
         {"name":"a.test.","type":5,"TTL":3600,"data":"b.test."},
         {"name":"b.test.","type":28,"TTL":90,"data":"2001:db8::1"}]}
         """
-        let controller = MihomoController(transport: transport)
+        let controller = MeowController(transport: transport)
         let report = try await controller.queryDNS(name: "A.Test", type: .aaaa)
         #expect(transport.requests.map(\.path) == ["/dns/query?name=a.test&type=AAAA"])
         #expect(report.hasAddress)
@@ -50,7 +50,7 @@ struct NetworkDiagnosticsTests {
 
     @Test func invalidQueryNeverLeavesHostAndFlushUsesSeparateCommands() async throws {
         let transport = Transport()
-        let controller = MihomoController(transport: transport)
+        let controller = MeowController(transport: transport)
         do {
             _ = try await controller.queryDNS(name: "example.org?type=TXT", type: .a)
             Issue.record("invalid name passed")
@@ -90,7 +90,7 @@ struct NetworkDiagnosticsTests {
 
     @Test func onlySuccessfulReloadsChangeAppliedProfile() async throws {
         let transport = Transport()
-        let controller = MihomoController(transport: transport)
+        let controller = MeowController(transport: transport)
         let id = UUID()
         transport.body = id.uuidString
         let coordinator = SettingsChangeCoordinator(

@@ -1,7 +1,7 @@
 import Foundation
 
 /// How many tunnel sessions the host app keeps in `FilePath.logsDirectory`.
-/// Mihomo and ProxyCat Swift logs are retained separately, and files
+/// Kernel and extension logs share one file per session. Files
 /// currently being written to are always preserved.
 public enum LogRetention: Int, Codable, CaseIterable, Sendable {
     case keepAll = 0
@@ -42,7 +42,7 @@ public struct WebEditorSettings: Codable, Equatable, Sendable {
 
 /// Umbrella container for everything persisted in `host_settings.json`.
 /// New host-only features become new fields on this struct, not new
-/// files. The Go core never reads this file.
+/// files. The Rust core never reads this file.
 public struct HostSettings: Codable, Equatable, Sendable {
     public var autoConnect: AutoConnectConfig
     public var logRetention: LogRetention

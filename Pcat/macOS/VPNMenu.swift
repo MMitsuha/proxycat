@@ -267,7 +267,7 @@ struct VPNMenu: View {
         isFlushing = true
         defer { isFlushing = false }
         do {
-            try await MihomoController(transport: environment.commandClient).flushDNSCache()
+            try await MeowController(transport: environment.commandClient).flushDNSCache()
             feedback = String(localized: "DNS cache cleared.")
         } catch {
             feedback = String(localized: "Could not clear the DNS cache.")

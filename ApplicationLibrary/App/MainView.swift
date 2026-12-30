@@ -8,6 +8,7 @@ public struct MainView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var environment: ExtensionEnvironment
     @State private var selection: Tab = .dashboard
+    @State private var importedModule: SurgeModule?
     @State private var importError: String?
     @State private var isBootstrapped = false
 
@@ -17,15 +18,8 @@ public struct MainView: View {
 
     public var body: some View {
         @Bindable var bindableEnvironment = environment
-        @Bindable var inbox = ScriptNotificationInbox.shared
-        let pendingTap = isBootstrapped && environment.commandClient.isConnected ? inbox.pending.first : nil
         return content
             .modifier(ProxyCatEnvironment(environment: environment))
-            .sheet(item: $inbox.detail) { ScriptNotificationView(tap: $0) }
-            .task(id: pendingTap) {
-                guard let pendingTap, inbox.take(pendingTap) else { return }
-                try? await environment.commandClient.handleNotificationTap(pendingTap)
-            }
             .task { await bootstrap() }
             .task(id: shouldAutomaticallyUpdateProfiles) {
                 guard shouldAutomaticallyUpdateProfiles else { return }
@@ -40,6 +34,11 @@ public struct MainView: View {
                 UIApplication.shared.isIdleTimerDisabled = state.isRunning
             }
             #endif
+            .sheet(item: $importedModule) { module in
+                NavigationStack { ModuleEditorView(module: module, remote: false) }
+                    .environment(ProfileStore.shared)
+                    .proxyCatSheetFrame(minWidth: 580, idealWidth: 680, minHeight: 460, idealHeight: 620)
+            }
             .onOpenURL { url in
                 Task { await handleIncomingFile(url) }
             }
@@ -123,13 +122,17 @@ public struct MainView: View {
         isBootstrapped = true
     }
 
-    /// Imports a YAML file delivered by the system (Share sheet, Open With,
-    /// AirDrop, etc.) and switches to the Profiles tab on success. Errors
-    /// surface in the alert and leave the current tab untouched so the
-    /// user is not yanked away from where they were.
+    /// Open Surge files as disabled drafts. YAML imports go to Profiles.
     @MainActor
     private func handleIncomingFile(_ url: URL) async {
         do {
+            if url.pathExtension.lowercased() == "sgmodule" {
+                var module = SurgeModule()
+                module.source = try await Task.detached { try SurgeModule.readSource(from: url) }.value
+                _ = try ModuleStore.shared.preview(module)
+                importedModule = module
+                return
+            }
             _ = try await ProfileStore.shared.importYAML(from: url)
             HapticFeedback.success.play()
             selection = .profiles

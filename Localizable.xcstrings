@@ -1,6 +1,1021 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Clears cached providers. Profiles, modules, bundled assets, certificates and saved captures are kept." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清理提供者缓存，保留配置、模块、内置资源、证书和已保存的抓包。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロバイダのキャッシュを削除します。プロファイル、モジュール、内蔵リソース、証明書、保存したキャプチャは残ります。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Кэш провайдеров будет очищен. Профили, модули, встроенные ресурсы, сертификаты и сохранённые записи останутся."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يمسح ذاكرة المزوّدين المؤقتة. تبقى الملفات والوحدات والموارد المضمّنة والشهادات والتسجيلات المحفوظة."
+          }
+        }
+      }
+    },
+    "The first matching hostname wins. A leading minus excludes a host. The default port is 443." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "采用首个匹配项。减号前缀表示排除主机。默认端口为 443。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最初の一致を使います。先頭のマイナス記号でホストを除外します。既定のポートは 443 です。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Используется первое совпадение. Знак минус в начале исключает хост. Порт по умолчанию — 443."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تُستخدم أول مطابقة. تستبعد علامة الطرح في البداية المضيف. المنفذ الافتراضي 443."
+          }
+        }
+      }
+    },
+    "No effective HTTPS hostnames. Header rules need a hostname from another enabled module." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚无生效的 HTTPS 主机名。头改写规则需要其他已启用模块提供主机名。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有効な HTTPS ホスト名がありません。ヘッダルールには他の有効なモジュールのホスト名が必要です。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нет действующих хостов HTTPS. Правилам заголовков нужен хост из другого включённого модуля."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا توجد أسماء مضيفين فعالة لـ HTTPS. تحتاج قواعد الترويسات إلى اسم مضيف من وحدة مفعّلة أخرى."
+          }
+        }
+      }
+    },
+    "Hostnames alone allow HTTPS inspection and manual capture. No header changes are configured." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅指定主机名也会允许 HTTPS 检查和手动抓包。当前没有头改写规则。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホスト名の指定だけで HTTPS の検査と手動キャプチャが可能です。ヘッダ変更は設定されていません。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Указание хостов разрешает проверку HTTPS и запись вручную. Изменения заголовков не заданы."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تسمح أسماء المضيفين وحدها بفحص HTTPS والتسجيل اليدوي. لم تُضبط أي تغييرات للترويسات."
+          }
+        }
+      }
+    },
+    "Global modules run first, followed by this profile’s modules. The subscription stays unchanged." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先执行全局模块，再执行此配置的模块。订阅原文保持不变。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全体用モジュールの後に、この設定のモジュールが実行されます。購読の内容は変更されません。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сначала применяются глобальные модули, затем модули этого профиля. Подписка не изменяется."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تُطبّق الوحدات العامة أولًا ثم وحدات هذا الملف. يبقى الاشتراك دون تغيير."
+          }
+        }
+      }
+    },
+    "Review Update" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "审核更新"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新内容を確認"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Проверить обновление"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مراجعة التحديث"
+          }
+        }
+      }
+    },
+    "Surge Example" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Surge 示例"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Surge の例"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пример Surge"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مثال Surge"
+          }
+        }
+      }
+    },
+    "No enabled modules" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有启用的模块"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有効なモジュールはありません"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нет включённых модулей"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا توجد وحدات مفعّلة"
+          }
+        }
+      }
+    },
+    "Header rules can affect every hostname selected by the combined HTTPS policy." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "头改写规则可作用于合并后 HTTPS 策略选中的所有主机。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結合された HTTPS ポリシーの対象ホストすべてにヘッダルールが適用される場合があります。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Правила заголовков действуют на все хосты объединённой политики HTTPS."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "قد تؤثّر قواعد الترويسات في جميع المضيفين الذين تحددهم سياسة HTTPS المجمّعة."
+          }
+        }
+      }
+    },
+    "Supports [Rule], [MITM] and [Header Rewrite]. Scripts and unsupported sections are rejected." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "支持 [Rule]、[MITM] 和 [Header Rewrite]。含脚本或不受支持的段时会拒绝导入。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[Rule]、[MITM]、[Header Rewrite] に対応しています。スクリプトや未対応のセクションがある場合は読み込めません。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Поддерживаются [Rule], [MITM] и [Header Rewrite]. Скрипты и неизвестные разделы отклоняются."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يدعم ‎[Rule]‎ و‎[MITM]‎ و‎[Header Rewrite]‎. تُرفض البرامج النصية والأقسام غير المدعومة."
+          }
+        }
+      }
+    },
+    "Surge Module" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Surge 模块"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Surge モジュール"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Модуль Surge"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "وحدة Surge"
+          }
+        }
+      }
+    },
+    "Review Effective Rules" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "确认生效规则"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "適用ルールを確認"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Проверка итоговых правил"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مراجعة القواعد الفعلية"
+          }
+        }
+      }
+    },
+    "Allow Routing Rules" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许分流规则"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ルーティングルールを許可"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Разрешить правила маршрутизации"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "السماح بقواعد التوجيه"
+          }
+        }
+      }
+    },
+    "Allow HTTPS Rewriting" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许 HTTPS 改写"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTPS の書き換えを許可"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Разрешить изменение HTTPS"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "السماح بتعديل HTTPS"
+          }
+        }
+      }
+    },
+    "Approve HTTPS rewriting before enabling this module." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先授权 HTTPS 改写，再启用此模块。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有効にする前に HTTPS の書き換えを許可してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Перед включением модуля разрешите изменение HTTPS."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اسمح بتعديل HTTPS قبل تفعيل هذه الوحدة."
+          }
+        }
+      }
+    },
+    "Approve routing rules before enabling this module." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先授权分流规则，再启用此模块。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有効にする前にルーティングルールを許可してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Перед включением модуля разрешите правила маршрутизации."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اسمح بقواعد التوجيه قبل تفعيل هذه الوحدة."
+          }
+        }
+      }
+    },
+    "Install and trust the local MITM certificate first." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先安装并信任本机 MITM 证书。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先にローカル MITM 証明書をインストールし、信頼してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сначала установите локальный сертификат MITM и настройте доверие к нему."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ثبّت شهادة MITM المحلية ووثّقها أولًا."
+          }
+        }
+      }
+    },
+    "The local certificate is trusted. Only approved Surge hostnames are eligible for HTTPS rewriting." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本机证书已受信任。只有已授权的 Surge 主机名可进行 HTTPS 改写。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ローカル証明書は信頼されています。許可した Surge ホストのみが HTTPS 書き換えの対象です。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Локальный сертификат доверенный. Изменение HTTPS доступно только для разрешённых хостов Surge."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الشهادة المحلية موثوقة. يقتصر تعديل HTTPS على مضيفي Surge المصرّح بهم."
+          }
+        }
+      }
+    },
+    "The local certificate could not be verified. HTTPS rewriting is unavailable." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法验证本机证书，HTTPS 改写不可用。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ローカル証明書を検証できないため、HTTPS の書き換えは利用できません。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось проверить локальный сертификат. Изменение HTTPS недоступно."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذّر التحقق من الشهادة المحلية. تعديل HTTPS غير متاح."
+          }
+        }
+      }
+    },
+    "Enabled" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已启用"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有効"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Включено"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مفعّل"
+          }
+        }
+      }
+    },
+    "Surge Modules" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Surge 模块"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Surge モジュール"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Модули Surge"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "وحدات Surge"
+          }
+        }
+      }
+    },
+    "Combine proxies, groups, providers and routing rules into a new local profile. The first definition of each name wins. Profile-specific modules stay with their original profiles." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将节点、代理组、提供者和分流规则合并为新本地配置。同名项保留首个定义，单配置模块留在原配置中。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロキシ、グループ、プロバイダとルールを新しいローカル設定に統合します。同名の場合は最初の定義を使います。個別のモジュールは元の設定に残ります。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Объединить прокси, группы, провайдеров и правила в новый локальный профиль. Для каждого имени используется первое определение. Модули остаются в исходных профилях."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ادمج الوكلاء والمجموعات والمزوّدين وقواعد التوجيه في ملف محلي جديد. يُستخدم التعريف الأول لكل اسم وتبقى الوحدات الخاصة في ملفاتها الأصلية."
+          }
+        }
+      }
+    },
+    "Saved Captures" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保存的抓包"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存したキャプチャ"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сохранённые записи"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "التسجيلات المحفوظة"
+          }
+        }
+      }
+    },
+    "Connect the VPN to view HTTPS activity." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接 VPN 后查看 HTTPS 活动。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VPN に接続して HTTPS のアクティビティを表示します。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подключите VPN, чтобы просмотреть активность HTTPS."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اتصل بشبكة VPN لعرض نشاط HTTPS."
+          }
+        }
+      }
+    },
+    "Start HTTP Capture?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开始 HTTP 抓包？"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTP キャプチャを開始しますか？"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Начать запись HTTP?"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بدء تسجيل HTTP؟"
+          }
+        }
+      }
+    },
+    "Start Capture" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开始抓包"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キャプチャを開始"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Начать запись"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بدء التسجيل"
+          }
+        }
+      }
+    },
+    "Stop Capture" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止抓包"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キャプチャを停止"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Остановить запись"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إيقاف التسجيل"
+          }
+        }
+      }
+    },
+    "Save Capture" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存抓包"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キャプチャを保存"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сохранить запись"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حفظ التسجيل"
+          }
+        }
+      }
+    },
+    "HTTP Capture" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTP 抓包"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTP キャプチャ"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запись HTTP"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تسجيل HTTP"
+          }
+        }
+      }
+    },
+    "Capture failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "抓包失败"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キャプチャに失敗しました"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ошибка записи"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذّر التسجيل"
+          }
+        }
+      }
+    },
+    "Host (optional)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机名（可选）"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホスト名（任意）"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Хост (необязательно)"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المضيف (اختياري)"
+          }
+        }
+      }
+    },
+    "Upstream Request" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发往上游的请求"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上流へのリクエスト"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запрос к серверу"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الطلب إلى الخادم"
+          }
+        }
+      }
+    },
+    "Origin Response" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原始响应"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "元のレスポンス"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ответ сервера"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "استجابة الخادم"
+          }
+        }
+      }
+    },
+    "Headers and bodies can contain personal data. A new capture replaces the current session. Only saved captures remain after disconnecting." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "头部和正文可能包含个人信息。新抓包会替换当前会话，断开后仅保留已保存的抓包。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ヘッダと本文には個人情報が含まれる場合があります。開始すると現在の記録が置き換わり、切断後は保存した記録だけが残ります。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Заголовки и тела сообщений могут содержать личные данные. Новая запись заменит текущую. После отключения останутся только сохранённые записи."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "قد تحتوي الترويسات والمحتويات على بيانات شخصية. يحلّ التسجيل الجديد محل الجلسة الحالية، ولا تبقى بعد قطع الاتصال إلا التسجيلات المحفوظة."
+          }
+        }
+      }
+    },
+    "HTTPS capture requires an approved Surge hostname. Captures stop after 3 minutes or 100 requests. The last five saved sessions stay on this device." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTPS 抓包需先授权 Surge 主机名。抓包将在 3 分钟或 100 次请求后停止。本机保留最近 5 份已保存的会话。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTPS には承認済みの Surge ホスト名が必要です。3 分または 100 件で終了し、保存した最新 5 件をこのデバイスに保持します。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Для записи HTTPS требуется разрешённый хост Surge. Запись остановится через 3 минуты или после 100 запросов. На устройстве хранятся пять последних сохранённых сеансов."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يتطلب تسجيل HTTPS اسم مضيف معتمدًا في Surge. يتوقف بعد 3 دقائق أو 100 طلب. تُحفظ آخر خمس جلسات محفوظة على هذا الجهاز."
+          }
+        }
+      }
+    },
     "" : {
 
     },
@@ -77,6 +1092,24 @@
             "state" : "new",
             "value" : "%1$@ · %2$@"
           }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$@"
+          }
         }
       }
     },
@@ -140,10 +1173,60 @@
       }
     },
     "%@ lines" : {
-
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ سطر"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 行"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ строк"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 行"
+          }
+        }
+      }
     },
     "%@ lines copied to clipboard." : {
-
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم نسخ %@ سطر إلى الحافظة."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 行をクリップボードにコピーしました。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скопировано %@ строк в буфер обмена."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已将 %@ 行复制到剪贴板。"
+          }
+        }
+      }
     },
     "%@ ms" : {
       "extractionState" : "manual",
@@ -645,31 +1728,31 @@
         }
       }
     },
-    "A and AAAA queries compare system results with mihomo. The system resolver may use the VPN." : {
+    "A and AAAA queries compare system results with meow-rs. The system resolver may use the VPN." : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "تقارن استعلامات A وAAAA نتائج النظام مع mihomo. قد يستخدم محلّل النظام شبكة VPN."
+            "value" : "تقارن استعلامات A وAAAA نتائج النظام مع meow-rs. قد يستخدم محلّل النظام شبكة VPN."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A と AAAA ではシステムと mihomo の応答を比較します。システムの名前解決も VPN を経由する場合があります。"
+            "value" : "A と AAAA ではシステムと meow-rs の応答を比較します。システムの名前解決も VPN を経由する場合があります。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Запросы A и AAAA сравнивают ответы системы и mihomo. Системный DNS может работать через VPN."
+            "value" : "Запросы A и AAAA сравнивают ответы системы и meow-rs. Системный DNS может работать через VPN."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "查询 A 和 AAAA 时会对比系统和 mihomo 的结果。系统解析也可能经过 VPN。"
+            "value" : "查询 A 和 AAAA 时会对比系统和 meow-rs 的结果。系统解析也可能经过 VPN。"
           }
         }
       }
@@ -728,35 +1811,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "所需文件未缓存。离线测试无法下载文件。"
-          }
-        }
-      }
-    },
-    "A required script is not cached. Offline tests cannot download it." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "السكربت المطلوب غير مخزّن مؤقتًا. لا يمكن تنزيله أثناء الاختبار دون اتصال."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "必要なスクリプトがキャッシュにありません。オフラインテストではダウンロードできません。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Нужного скрипта нет в кэше. В автономном тесте загрузка недоступна."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "所需脚本未缓存。离线测试无法下载脚本。"
           }
         }
       }
@@ -1221,35 +2275,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在「配置」页添加一份配置，即可检查它的 YAML。"
-          }
-        }
-      }
-    },
-    "Add at least one MITM port before enabling MITM." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "أضف منفذ MITM واحدًا على الأقل قبل تمكين MITM."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "MITM を有効にする前に少なくとも 1 つのポートを追加してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Добавьте хотя бы один порт MITM перед включением MITM."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "启用 MITM 前请至少添加一个 MITM 端口。"
           }
         }
       }
@@ -2007,35 +3032,6 @@
         }
       }
     },
-    "Allow Script Notifications" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "السماح بإشعارات السكربت"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "スクリプトの通知を許可"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Разрешить уведомления скриптов"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "允许脚本通知"
-          }
-        }
-      }
-    },
     "Allow this profile to update automatically when enabled in Settings. Updates replace the saved YAML." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2094,30 +3090,30 @@
         }
       }
     },
-    "Already have YAML text? Open the + menu in Profiles, choose New / Paste YAML, then enter a name and paste the text. Saving validates it with mihomo." : {
+    "Already have YAML text? Open the + menu in Profiles, choose New / Paste YAML, then enter a name and paste the text. Saving validates it with meow-rs." : {
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "لديك نص YAML بالفعل؟ افتح قائمة + في «البروفايلات»، واختر «جديد / لصق YAML»، ثم أدخل اسمًا والصق النص. يتحقق الحفظ من النص عبر mihomo."
+            "value" : "لديك نص YAML بالفعل؟ افتح قائمة + في «البروفايلات»، واختر «جديد / لصق YAML»، ثم أدخل اسمًا والصق النص. يتحقق الحفظ من النص عبر meow-rs."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "すでに YAML のテキストがある場合は、プロファイルの「+」メニューで「新規 / YAML を貼り付け」を選びます。名前を入力して内容を貼り付けると、保存時に mihomo が検証します。"
+            "value" : "すでに YAML のテキストがある場合は、プロファイルの「+」メニューで「新規 / YAML を貼り付け」を選びます。名前を入力して内容を貼り付けると、保存時に meow-rs が検証します。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Если у вас уже есть текст YAML, откройте меню «+» на странице «Профили» и выберите «Создать / вставить YAML». Введите имя и вставьте текст. При сохранении mihomo проверит конфигурацию."
+            "value" : "Если у вас уже есть текст YAML, откройте меню «+» на странице «Профили» и выберите «Создать / вставить YAML». Введите имя и вставьте текст. При сохранении meow-rs проверит конфигурацию."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "手头已有 YAML 文本？在配置页的「+」菜单选「新建或粘贴 YAML」，填入名称并粘贴内容。保存时会用 mihomo 校验。"
+            "value" : "手头已有 YAML 文本？在配置页的「+」菜单选「新建或粘贴 YAML」，填入名称并粘贴内容。保存时会用 meow-rs 校验。"
           }
         }
       }
@@ -2176,35 +3172,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "同时测试直连"
-          }
-        }
-      }
-    },
-    "Another enabled module covers these hosts on overlapping ports. A shared host alone does not prove both rules match." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تشمل وحدة مفعّلة أخرى هذه المضيفات على منافذ متداخلة. اشتراك القاعدتين في المضيف وحده لا يكفي لمطابقة كلتيهما."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ほかの有効なモジュールと対象ホストとポートが重なっています。両方のルールに一致するかどうかはリクエストによって異なります。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Другой включённый модуль работает с этими же узлами на совпадающих портах. Совпадение узла само по себе не означает, что сработают оба правила."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "其他已启用的模块也会处理这些主机的部分相同端口。两条规则是否都匹配，还取决于具体请求。"
           }
         }
       }
@@ -2992,93 +3959,6 @@
         }
       }
     },
-    "Binary body" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "متن ثنائي"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "バイナリ形式の本文"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Двоичное тело сообщения"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "二进制正文"
-          }
-        }
-      }
-    },
-    "Binary Request JavaScript" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "JavaScript ثنائي للطلب"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "JavaScript でバイナリリクエストを変更"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Изменение двоичного запроса с помощью JavaScript"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "用 JavaScript 修改二进制请求"
-          }
-        }
-      }
-    },
-    "Binary Response JavaScript" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "JavaScript ثنائي للاستجابة"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "JavaScript でバイナリレスポンスを変更"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Изменение двоичного ответа с помощью JavaScript"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "用 JavaScript 修改二进制响应"
-          }
-        }
-      }
-    },
     "Body" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3104,64 +3984,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正文"
-          }
-        }
-      }
-    },
-    "Body preview truncated." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تم اقتطاع معاينة المتن."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本文の先頭部分のみ表示しています。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Показано только начало тела сообщения."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "仅显示正文的开头部分。"
-          }
-        }
-      }
-    },
-    "Body was not captured." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لم يُسجَّل المتن."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本文は記録されていません。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Тело сообщения не записано."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未记录正文。"
           }
         }
       }
@@ -4182,31 +5004,31 @@
         }
       }
     },
-    "Checks system DNS and HTTPS. Connect the VPN to test mihomo and proxy groups." : {
+    "Checks system DNS and HTTPS. Connect the VPN to test meow-rs and proxy groups." : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يفحص DNS الخاص بالنظام وHTTPS. اتصل بشبكة VPN لاختبار mihomo ومجموعات الوكلاء."
+            "value" : "يفحص DNS الخاص بالنظام وHTTPS. اتصل بشبكة VPN لاختبار meow-rs ومجموعات الوكلاء."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "システム DNS と HTTPS を確認します。VPN に接続すると mihomo とプロキシグループもテストできます。"
+            "value" : "システム DNS と HTTPS を確認します。VPN に接続すると meow-rs とプロキシグループもテストできます。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Проверяет системный DNS и HTTPS. Для проверки mihomo и групп прокси подключите VPN."
+            "value" : "Проверяет системный DNS и HTTPS. Для проверки meow-rs и групп прокси подключите VPN."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "检查系统 DNS 和 HTTPS 连接。连接 VPN 后还可测试 mihomo 和代理组。"
+            "value" : "检查系统 DNS 和 HTTPS 连接。连接 VPN 后还可测试 meow-rs 和代理组。"
           }
         }
       }
@@ -4620,35 +5442,6 @@
         }
       }
     },
-    "Clear MITM logs?" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "مسح سجلات MITM؟"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "MITM ログを消去しますか？"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Очистить журнал MITM?"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "清空 MITM 日志？"
-          }
-        }
-      }
-    },
     "Clear quality history" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5022,35 +5815,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "全部折叠"
-          }
-        }
-      }
-    },
-    "Combines proxies, proxy groups, proxy providers, MITM settings and routing rules from the selected profiles into a new local profile. Entries with duplicate names keep the first occurrence; MITM interception stays enabled if any selected profile enables it." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يجمع الوكلاء ومجموعات الوكيل ومزوّدي الوكيل وإعدادات MITM وقواعد التوجيه من البروفايلات المحددة في بروفايل محلي جديد. تحتفظ الإدخالات المكررة بالظهور الأول؛ ويبقى اعتراض MITM مفعّلًا إذا مكّنه أي بروفايل من البروفايلات المحددة."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "選択した設定のノード、プロキシグループ、プロキシプロバイダー、MITM 設定、ルーティングルールを新しいローカル設定にマージします。同名の項目は先に見つかったものを残し、選択した設定のいずれかで MITM が有効な場合、マージ結果でも有効なままになります。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Объединяет прокси, группы прокси, провайдеры прокси, настройки MITM и правила маршрутизации выбранных профилей в новый локальный профиль. При совпадении имён сохраняется первое вхождение; перехват MITM остаётся включённым, если его включён хотя бы один из выбранных профилей."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "将所选配置的节点、代理分组、代理提供者、MITM 设置与分流规则合并为一个新的本地配置。同名条目保留先出现者；任一所选配置启用 MITM 拦截时，合并结果保持启用。"
           }
         }
       }
@@ -5429,35 +6193,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "连接隧道后开始统计每日流量。"
-          }
-        }
-      }
-    },
-    "Connect to the VPN to run script jobs." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "اتصل بـ VPN لتشغيل مهام السكربت."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "スクリプトジョブを実行するには VPN に接続してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Для запуска скриптов подключитесь к VPN."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "连接 VPN 后即可运行脚本任务。"
           }
         }
       }
@@ -6480,35 +7215,6 @@
         }
       }
     },
-    "Could not start the offline script environment." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تعذر تشغيل بيئة السكربت دون اتصال."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "オフラインのスクリプト環境を起動できませんでした。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Не удалось запустить автономную среду скриптов."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法启动离线脚本环境。"
-          }
-        }
-      }
-    },
     "Could not update Auto Connect" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6534,35 +7240,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法更新自动连接设置"
-          }
-        }
-      }
-    },
-    "Counts show cached and referenced resources. Downloading a resource does not grant scripts network access." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "توضّح الأعداد عدد الموارد المخزّنة مؤقتًا وإجمالي الموارد المُشار إليها. لا يمنح تنزيل مورد السكربتات إذن الوصول إلى الشبكة."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "数値はキャッシュ済みの件数と参照先の総数です。リソースをダウンロードしてもスクリプトに通信権限は付与されません。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Показано число ресурсов в кэше и общее число ссылок. Загрузка ресурса не даёт скриптам доступ к сети."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "数字依次表示已缓存和引用的资源数。下载资源不会授予脚本联网权限。"
           }
         }
       }
@@ -8166,64 +8843,6 @@
         }
       }
     },
-    "Download the referenced files before enabling this module." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "نزّل الملفات المشار إليها قبل تفعيل هذه الوحدة."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このモジュールを有効にする前に、参照先のファイルをダウンロードしてください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Перед включением модуля загрузите используемые им файлы."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请先下载引用的文件，再启用此模块。"
-          }
-        }
-      }
-    },
-    "Download the referenced scripts before enabling this module." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "نزّل البرامج النصية المشار إليها قبل تفعيل هذه الوحدة."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このモジュールを有効にする前に、参照先のスクリプトをダウンロードしてください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Перед включением модуля загрузите используемые им скрипты."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请先下载引用的脚本，再启用此模块。"
-          }
-        }
-      }
-    },
     "Drop GeoIP / GeoSite / MMDB files into BundledAssets/geo/ and an external-ui directory at BundledAssets/ui/, then re-run xcodegen and rebuild to embed them at compile time." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8424,35 +9043,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "每根柱子汇总所选日期中同一时段的流量，按当地时间计算。"
-          }
-        }
-      }
-    },
-    "Each sample body is limited to 128 KiB." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "حجم كل نص في العينة محدود بـ 128 KiB."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "サンプルの各本文は 128 KiB までです。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Размер каждого тела ограничен 128 КиБ."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每段样本正文最多 128 KiB。"
           }
         }
       }
@@ -8661,60 +9251,31 @@
         }
       }
     },
-    "Embedded in the app at compile time and copied to the working directory on first run. They survive Clear Cache and are not re-downloaded by mihomo." : {
+    "Embedded in the app at compile time and copied to the working directory on first run. They survive Clear Cache and are not re-downloaded by meow-rs." : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "مدمجة في التطبيق وقت التصريف وتُنسخ إلى دليل العمل عند أول تشغيل. تبقى بعد «مسح ذاكرة التخزين المؤقت» ولا يعيد mihomo تنزيلها."
+            "value" : "مدمجة في التطبيق وقت التصريف وتُنسخ إلى دليل العمل عند أول تشغيل. تبقى بعد «مسح ذاكرة التخزين المؤقت» ولا يعيد meow-rs تنزيلها."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "コンパイル時にアプリへ埋め込まれ、初回起動時に作業ディレクトリへコピーされます。キャッシュ消去後も保持され、mihomo によって再ダウンロードされません。"
+            "value" : "コンパイル時にアプリへ埋め込まれ、初回起動時に作業ディレクトリへコピーされます。キャッシュ消去後も保持され、meow-rs によって再ダウンロードされません。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Встраиваются в приложение при компиляции и копируются в рабочий каталог при первом запуске. Они сохраняются при очистке кэша и не загружаются повторно через mihomo."
+            "value" : "Встраиваются в приложение при компиляции и копируются в рабочий каталог при первом запуске. Они сохраняются при очистке кэша и не загружаются повторно через meow-rs."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在编译时嵌入 App，并在首次运行时复制到工作目录。它们不会被「清除缓存」移除，mihomo 也不会重新下载。"
-          }
-        }
-      }
-    },
-    "Empty body" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "متن فارغ"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本文は空です"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Пустое тело сообщения"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正文为空"
+            "value" : "在编译时嵌入 App，并在首次运行时复制到工作目录。它们不会被「清除缓存」移除，meow-rs 也不会重新下载。"
           }
         }
       }
@@ -8744,64 +9305,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "留空的字段视为未知。填写目标 IP 后，无需 DNS 查询即可测试域名是否命中 IP 规则。"
-          }
-        }
-      }
-    },
-    "Enable MITM" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تمكين MITM"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "MITM を有効化"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Включить MITM"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "启用 MITM"
-          }
-        }
-      }
-    },
-    "Enable Module" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تفعيل الوحدة"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "モジュールを有効にする"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Включить модуль"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "启用模块"
           }
         }
       }
@@ -8860,35 +9363,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "启用网页编辑器"
-          }
-        }
-      }
-    },
-    "Enabled modules can contain up to 4096 routing rules and 512 host overrides in total." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يمكن أن تتضمن الوحدات المفعّلة ما مجموعه 4096 قاعدة توجيه و512 تعيينًا للمضيفين كحد أقصى."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "有効なモジュール全体で、ルーティングルールは4096件、ホストの上書きは512件までです。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Во всех включённых модулях суммарно допускается до 4096 правил маршрутизации и 512 переопределений хостов."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已启用的模块合计最多可包含 4096 条分流规则和 512 条主机映射。"
           }
         }
       }
@@ -8976,35 +9450,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请只输入域名，省略协议、路径和端口。"
-          }
-        }
-      }
-    },
-    "Enter a JavaScript function named rewrite." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "أدخل دالة JavaScript باسم rewrite."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "rewrite という名前の JavaScript 関数を入力してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Введите функцию JavaScript с именем rewrite."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请输入名为 rewrite 的 JavaScript 函数。"
           }
         }
       }
@@ -9179,35 +9624,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "每行输入一个域名表达式。使用 +.example.com 可同时匹配子域名。留空则匹配所有域名。"
-          }
-        }
-      }
-    },
-    "Enter one header per line. Each text body can be up to 128 KiB." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "أدخل ترويسة واحدة في كل سطر. الحد الأقصى لكل نص هو 128 KiB."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ヘッダは 1 行に 1 つ入力します。各本文は 128 KiB までです。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Вводите по одному заголовку в строке. Длина каждого тела ограничена 128 КиБ."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每行输入一个标头。每段正文最多 128 KiB。"
           }
         }
       }
@@ -9556,64 +9972,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "事件"
-          }
-        }
-      }
-    },
-    "Every MITM rewrite rule needs a URL pattern." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "كل قاعدة إعادة كتابة MITM تحتاج نمط URL."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "すべての MITM 書き換えルールには URL パターンが必要です。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Для каждого правила перезаписи MITM нужен шаблон URL."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每条 MITM 重写规则都需要 URL 模式。"
-          }
-        }
-      }
-    },
-    "Example or Pasted Module" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "وحدة تجريبية أو ملصقة"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "サンプルまたは貼り付けたモジュール"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Пример или вставленный модуль"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "示例或粘贴的模块"
           }
         }
       }
@@ -10489,9 +10847,8 @@
         }
       }
     },
-
     "Go" : {
-      "comment" : "Row label in Advanced Settings → Runtime, paired with the Go toolchain version used to build mihomo.",
+      "comment" : "Row label in Advanced Settings → Runtime, paired with the Go toolchain version used to build meow-rs.",
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
@@ -10521,7 +10878,32 @@
       }
     },
     "Groups (%@)" : {
-
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المجموعات (%@)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループ（%@）"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Группы (%@)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理组（%@）"
+          }
+        }
+      }
     },
     "Groups (%lld)" : {
       "extractionState" : "stale",
@@ -10930,35 +11312,6 @@
         }
       }
     },
-    "Host or port outside module scope" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "المضيف أو المنفذ خارج نطاق الوحدة"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ホストまたはポートがモジュールの対象外です"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Хост или порт вне области действия модуля"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "主机或端口不在模块范围内"
-          }
-        }
-      }
-    },
     "Host Overrides" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11278,31 +11631,31 @@
         }
       }
     },
-    "If no rule matches, mihomo uses DIRECT." : {
+    "If no rule matches, meow-rs uses DIRECT." : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "إذا لم تتطابق أي قاعدة، يستخدم mihomo ‏DIRECT."
+            "value" : "إذا لم تتطابق أي قاعدة، يستخدم meow-rs ‏DIRECT."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "一致するルールがない場合、mihomo は DIRECT を使用します。"
+            "value" : "一致するルールがない場合、meow-rs は DIRECT を使用します。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Если ни одно правило не подходит, mihomo использует DIRECT."
+            "value" : "Если ни одно правило не подходит, meow-rs использует DIRECT."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "如果没有规则命中，mihomo 会使用 DIRECT。"
+            "value" : "如果没有规则命中，meow-rs 会使用 DIRECT。"
           }
         }
       }
@@ -11855,35 +12208,6 @@
         }
       }
     },
-    "Includes source, scripts and files before deduplication. Shared resources count toward each module that references them." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يشمل الحجم المصدر والسكربتات والملفات قبل إزالة التكرار. تُحسب الموارد المشتركة ضمن كل وحدة تشير إليها."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重複を除く前のソース、スクリプト、ファイルの合計です。共有リソースは参照する各モジュールに含まれます。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Учитывается размер исходного текста, скриптов и файлов до удаления дубликатов. Общие ресурсы учитываются в каждом ссылающемся на них модуле."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "统计去重前的源码、脚本和文件大小。共享资源会计入每个引用它的模块。"
-          }
-        }
-      }
-    },
     "Inconclusive" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -12087,93 +12411,6 @@
         }
       }
     },
-    "invalid Loon script arguments" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "وسيطات نص Loon البرمجي غير صالحة."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Loon スクリプトの引数が無効です。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Недопустимые аргументы скрипта Loon."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Loon 脚本参数无效。"
-          }
-        }
-      }
-    },
-    "Invalid module script metadata." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "بيانات سكربت الوحدة الوصفية غير صالحة."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "モジュールのスクリプトのメタデータが無効です。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Недопустимые метаданные скрипта модуля."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "模块脚本元数据无效。"
-          }
-        }
-      }
-    },
-    "Invalid module." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "الوحدة غير صالحة."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "モジュールが無効です。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Некорректный модуль."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无效的模块。"
-          }
-        }
-      }
-    },
     "Invalid node or group" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -12199,64 +12436,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "节点或代理组无效"
-          }
-        }
-      }
-    },
-    "Invalid or oversized module output." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "مخرجات الوحدة غير صالحة أو تتجاوز الحجم المسموح."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "モジュールの出力が無効か、サイズ上限を超えています。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Вывод модуля недопустим или слишком велик."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "模块输出无效或超出大小限制。"
-          }
-        }
-      }
-    },
-    "Invalid or oversized module sample." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "الوحدة أو العينة غير صالحة أو تتجاوز الحجم المسموح."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "モジュールまたはサンプルが無効か、サイズ上限を超えています。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Модуль или образец недопустим либо слишком велик."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "模块或样本无效，或超出大小限制。"
           }
         }
       }
@@ -12315,35 +12494,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "路由规则无效"
-          }
-        }
-      }
-    },
-    "invalid Stash tile" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "إعدادات مربع Stash غير صالحة."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stash タイルの設定が無効です。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Недопустимая конфигурация плитки Stash."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stash 面板配置无效。"
           }
         }
       }
@@ -12576,35 +12726,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "仅显示异常"
-          }
-        }
-      }
-    },
-    "JavaScript" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "JavaScript"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "JavaScript"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "JavaScript"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "JavaScript"
           }
         }
       }
@@ -13192,35 +13313,6 @@
         }
       }
     },
-    "Leave empty to match each header line." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "اتركه فارغًا لمطابقة كل سطر رأس."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "各ヘッダー行を対象にするには空欄にしてください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Оставьте поле пустым для совпадения с каждой строкой заголовка."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "留空则匹配每一行标头。"
-          }
-        }
-      }
-    },
     "Leave empty to match every configured port." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13246,64 +13338,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "留空则匹配所有已配置端口。"
-          }
-        }
-      }
-    },
-    "Leave empty to match the entire body." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "اتركه فارغًا لمطابقة المتن بأكمله."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本文全体を対象にするには空欄にしてください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Оставьте поле пустым для совпадения со всем телом сообщения."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "留空则匹配整个正文。"
-          }
-        }
-      }
-    },
-    "Leave empty to match the full header or body." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "اتركه فارغًا لمطابقة الرأس أو المتن كاملًا."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "空のままにすると、ヘッダーまたは本文全体に一致します。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Оставьте пустым, чтобы совпадал весь заголовок или тело."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "留空则匹配整个头部或正文。"
           }
         }
       }
@@ -13746,31 +13780,31 @@
         }
       }
     },
-    "Looks up an existing IP mapping inside mihomo without sending a DNS request." : {
+    "Looks up an existing IP mapping inside meow-rs without sending a DNS request." : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يبحث عن تعيين IP موجود في mihomo من دون إرسال طلب DNS."
+            "value" : "يبحث عن تعيين IP موجود في meow-rs من دون إرسال طلب DNS."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DNS リクエストを送信せずに mihomo 内の既存の IP マッピングを検索します。"
+            "value" : "DNS リクエストを送信せずに meow-rs 内の既存の IP マッピングを検索します。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ищет соответствие IP в mihomo без отправки DNS-запроса."
+            "value" : "Ищет соответствие IP в meow-rs без отправки DNS-запроса."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "仅在 mihomo 内查找已有的 IP 映射，不发送 DNS 请求。"
+            "value" : "仅在 meow-rs 内查找已有的 IP 映射，不发送 DNS 请求。"
           }
         }
       }
@@ -14065,35 +14099,6 @@
         }
       }
     },
-    "Matched rewrite rules appear here." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تظهر قواعد إعادة كتابة المطابقة هنا."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "一致した書き換えルールがここに表示されます。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Здесь появятся сработавшие правила перезаписи."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "命中的重写规则会显示在这里。"
-          }
-        }
-      }
-    },
     "Matched Rules" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14326,37 +14331,8 @@
         }
       }
     },
-    "Merging would apply MITM rules to additional traffic. Check the domains, ports and encrypted SNI settings." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "سيؤدي الدمج إلى تطبيق قواعد MITM على حركة مرور إضافية. تحقّق من النطاقات والمنافذ وإعدادات SNI المشفّر."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "結合すると MITM ルールの適用範囲が広がります。ドメイン、ポート、暗号化 SNI の設定を確認してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "После объединения правила MITM будут применяться к дополнительному трафику. Проверьте домены, порты и настройки зашифрованного SNI."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "合并会扩大 MITM 规则的作用范围。请检查域名、端口和加密 SNI 设置。"
-          }
-        }
-      }
-    },
     "Meta" : {
-      "comment" : "Row label in Advanced Settings → mihomo Core, paired with a checkmark when this build is the Meta variant.",
+      "comment" : "Row label in Advanced Settings → meow-rs Core, paired with a checkmark when this build is the Meta variant.",
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
@@ -14414,89 +14390,89 @@
         }
       }
     },
-    "mihomo Core" : {
+    "meow-rs Core" : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "نواة mihomo"
+            "value" : "نواة meow-rs"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "mihomo Core"
+            "value" : "meow-rs Core"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ядро mihomo"
+            "value" : "Ядро meow-rs"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "mihomo 内核"
+            "value" : "meow-rs 内核"
           }
         }
       }
     },
-    "mihomo DNS" : {
+    "meow-rs DNS" : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DNS الخاص بـ mihomo"
+            "value" : "DNS الخاص بـ meow-rs"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "mihomo DNS"
+            "value" : "meow-rs DNS"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DNS mihomo"
+            "value" : "DNS meow-rs"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "mihomo DNS"
+            "value" : "meow-rs DNS"
           }
         }
       }
     },
-    "mihomo on GitHub" : {
+    "meow-rs on GitHub" : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "mihomo على GitHub"
+            "value" : "meow-rs على GitHub"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "GitHub の mihomo"
+            "value" : "GitHub の meow-rs"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "mihomo на GitHub"
+            "value" : "meow-rs на GitHub"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在 GitHub 查看 mihomo"
+            "value" : "在 GitHub 查看 meow-rs"
           }
         }
       }
@@ -14588,35 +14564,6 @@
         }
       }
     },
-    "MITM Bypass" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تجاوز MITM"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "MITM を迂回するホスト"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Обход MITM"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "绕过 MITM 的主机"
-          }
-        }
-      }
-    },
     "MITM Certificate" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14646,64 +14593,6 @@
         }
       }
     },
-    "MITM Config" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تكوين MITM"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "MITM 設定"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Конфигурация MITM"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "MITM 配置"
-          }
-        }
-      }
-    },
-    "MITM config failed" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "فشل تكوين MITM"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "MITM 設定に失敗しました"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Не удалось настроить MITM"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "MITM 配置失败"
-          }
-        }
-      }
-    },
     "MITM Logs" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14729,35 +14618,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "MITM 日志"
-          }
-        }
-      }
-    },
-    "MITM only runs for TCP destinations listed here. Add at least one port before enabling MITM." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يعمل MITM فقط لمنافذ الوجهات المدرجة هنا. أضف منفذًا واحدًا على الأقل قبل تمكين MITM."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "MITM はここに表示された TCP 宛先ポートでのみ実行されます。MITM を有効にする前に少なくとも 1 つのポートを追加してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "MITM работает только для TCP-направлений, перечисленных здесь. Добавьте хотя бы один порт перед включением MITM."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "MITM 仅会对这里列出的 TCP 目标端口运行。启用 MITM 前请至少添加一个端口。"
           }
         }
       }
@@ -14849,35 +14709,6 @@
         }
       }
     },
-    "Module Debug Workbench" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "مساحة تصحيح الوحدات"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "モジュールデバッグ"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Отладка модулей"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "模块调试工作台"
-          }
-        }
-      }
-    },
     "Module Parameters" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14965,35 +14796,6 @@
         }
       }
     },
-    "Module update requires manual review." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يتطلّب تحديث الوحدة مراجعة يدوية."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "モジュールの更新には手動での確認が必要です。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Обновление модуля требует ручной проверки."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "需要手动检查此模块更新。"
-          }
-        }
-      }
-    },
     "Modules" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -15019,35 +14821,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "模块"
-          }
-        }
-      }
-    },
-    "Modules & Scripts" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "الوحدات والبرامج النصية"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Модули и скрипты"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "モジュールとスクリプト"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "模块与脚本"
           }
         }
       }
@@ -15661,35 +15434,6 @@
         }
       }
     },
-    "New Header" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "رأس جديد"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "新しいヘッダー"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Новый заголовок"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "新头部"
-          }
-        }
-      }
-    },
     "New Profile" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -15715,35 +15459,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新建配置"
-          }
-        }
-      }
-    },
-    "New Script Job" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "مهمة برنامج نصي جديدة"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "スクリプトタスクを作成"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Новое задание скрипта"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "新建脚本任务"
           }
         }
       }
@@ -16039,64 +15754,6 @@
         }
       }
     },
-    "No enabled node scripts." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لا توجد برامج نصية مفعّلة للعقد."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "有効なノードスクリプトがありません。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Нет включённых скриптов для узлов."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "没有已启用的节点脚本。"
-          }
-        }
-      }
-    },
-    "No enabled script jobs in the active profile or modules." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لا توجد مهام برامج نصية مفعّلة في الملف النشط أو الوحدات."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用中のプロファイルとモジュールに有効なスクリプトタスクがありません。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "В активном профиле и модулях нет включённых заданий скриптов."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "当前配置和模块中没有已启用的脚本任务。"
-          }
-        }
-      }
-    },
     "No expectation" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16151,35 +15808,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "配置中未找到显式引用。移除前请检查 GLOBAL 和模块是否仍在使用。"
-          }
-        }
-      }
-    },
-    "No headers" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لا توجد رؤوس"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ヘッダーなし"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Нет заголовков"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无 HTTP 头部"
           }
         }
       }
@@ -16590,35 +16218,6 @@
         }
       }
     },
-    "No Modules" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لا توجد وحدات"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "モジュールがありません"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Нет модулей"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "暂无模块"
-          }
-        }
-      }
-    },
     "No network events yet" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16996,35 +16595,6 @@
         }
       }
     },
-    "Node Scripts" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "برامج العقدة النصية"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ノードスクリプト"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Скрипты узла"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "节点脚本"
-          }
-        }
-      }
-    },
     "Nodes" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -17311,35 +16881,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "离线对比预览"
-          }
-        }
-      }
-    },
-    "Offline scripts are limited to 256 KiB." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "حجم السكربتات دون اتصال محدود بـ 256 KiB."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "オフラインでのスクリプトは 256 KiB までです。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Размер скрипта в автономном тесте ограничен 256 КиБ."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "离线测试的脚本最多 256 KiB。"
           }
         }
       }
@@ -17634,7 +17175,6 @@
         }
       }
     },
-
     "Only use the web editor on a trusted local network. It uses unencrypted HTTP; keep the access token private." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -18301,65 +17841,6 @@
         }
       }
     },
-    "Pause All Modules" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "إيقاف كل الوحدات مؤقتًا"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "すべてのモジュールを一時停止"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Приостановить все модули"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "暂停全部模块"
-          }
-        }
-      }
-    },
-    "Pause All Modules?" : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false,
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "هل تريد إيقاف كل الوحدات مؤقتًا؟"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "すべてのモジュールを一時停止しますか？"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Приостановить все модули?"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "暂停全部模块？"
-          }
-        }
-      }
-    },
     "Paused" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -18940,7 +18421,6 @@
         }
       }
     },
-
     "Profile" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -19436,7 +18916,32 @@
       }
     },
     "Providers (%@)" : {
-
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المزوّدون (%@)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロバイダー（%@）"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Провайдеры (%@)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提供者（%@）"
+          }
+        }
+      }
     },
     "Providers (%lld)" : {
       "extractionState" : "stale",
@@ -19641,7 +19146,7 @@
       }
     },
     "ProxyCat" : {
-
+      "shouldTranslate" : false
     },
     "ProxyCat applies its own controller settings. Review Web UI in Settings." : {
       "extractionState" : "manual",
@@ -20284,35 +19789,6 @@
         }
       }
     },
-    "refresh this module to load its panel script" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "حدّث الوحدة لتحميل نص اللوحة البرمجي."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "モジュールを更新してパネルのスクリプトを読み込んでください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Обновите модуль для загрузки скрипта панели."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请刷新模块以加载面板脚本。"
-          }
-        }
-      }
-    },
     "Refresh Usage Only" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -20778,35 +20254,6 @@
         }
       }
     },
-    "Removes the rule-provider cache, downloaded GeoIP / GeoSite databases, and the downloaded external UI. mihomo re-fetches them on next start. Bundled assets are preserved." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يزيل ذاكرة التخزين المؤقت لمزوّدي القواعد وقواعد GeoIP / GeoSite المنزَّلة وواجهة الويب الخارجية المنزَّلة. يعيد mihomo جلبها عند البدء التالي. تبقى الموارد المدمجة."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "rule-provider キャッシュ、ダウンロード済みの GeoIP / GeoSite データベース、ダウンロード済みの外部 UI を削除します。次回起動時に mihomo が再取得します。バンドル済みアセットは保持されます。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Удаляет кэш rule-provider, загруженные базы GeoIP / GeoSite и загруженный External UI. mihomo заново загрузит их при следующем запуске. Встроенные ресурсы сохраняются."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "移除 rule-provider 缓存、已下载的 GeoIP / GeoSite 数据库和外部 Web UI。mihomo 会在下次启动时重新获取。内置资源会保留。"
-          }
-        }
-      }
-    },
     "Reorder" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -20948,93 +20395,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "报告时间"
-          }
-        }
-      }
-    },
-    "Request Body" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "متن الطلب"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "リクエスト本文"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Тело запроса"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请求正文"
-          }
-        }
-      }
-    },
-    "Request Header" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "رأس الطلب"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "リクエストヘッダー"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Заголовок запроса"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请求头"
-          }
-        }
-      }
-    },
-    "Request JavaScript" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "JavaScript للطلب"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "JavaScript でリクエストを変更"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Изменение запроса с помощью JavaScript"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "用 JavaScript 修改请求"
           }
         }
       }
@@ -21303,93 +20663,6 @@
         }
       }
     },
-    "Response Body" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "متن الاستجابة"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "レスポンス本文"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Тело ответа"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "响应正文"
-          }
-        }
-      }
-    },
-    "Response Header" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "رأس الاستجابة"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "レスポンスヘッダー"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Заголовок ответа"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "响应头"
-          }
-        }
-      }
-    },
-    "Response JavaScript" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "JavaScript للاستجابة"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "JavaScript でレスポンスを変更"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Изменение ответа с помощью JavaScript"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "用 JavaScript 修改响应"
-          }
-        }
-      }
-    },
     "Restore" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -21652,64 +20925,6 @@
         }
       }
     },
-    "Resume Paused Modules" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "استئناف الوحدات المتوقفة مؤقتًا"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "一時停止したモジュールを再開"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Возобновить приостановленные модули"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "恢复已暂停的模块"
-          }
-        }
-      }
-    },
-    "Resuming skips modules you edited or switched manually after pausing." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "عند الاستئناف، يتم تخطي الوحدات التي عدّلتها أو غيّرت حالتها يدويًا بعد الإيقاف المؤقت."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "一時停止後に編集したモジュールや手動でオン・オフを切り替えたモジュールは再開しません。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "При возобновлении пропускаются модули, которые вы редактировали или переключали вручную после приостановки."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "恢复时会跳过暂停后编辑过或手动开关过的模块。"
-          }
-        }
-      }
-    },
     "Retention" : {
       "comment" : "Saved-log retention picker label in Settings.",
       "extractionState" : "manual",
@@ -21794,93 +21009,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在重试刷新"
-          }
-        }
-      }
-    },
-    "Rewrite Hosts & Ports" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "مضيفات إعادة الكتابة ومنافذها"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "書き換え対象のホストとポート"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Узлы и порты перезаписи"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重写主机与端口"
-          }
-        }
-      }
-    },
-    "Rewrite Rule" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "قاعدة إعادة كتابة"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "書き換えルール"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Правило перезаписи"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重写规则"
-          }
-        }
-      }
-    },
-    "Rewrite Rules" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "قواعد إعادة كتابة"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "書き換えルール"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Правила перезаписи"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重写规则"
           }
         }
       }
@@ -22204,31 +21332,31 @@
         }
       }
     },
-    "Rules are evaluated in order. Save validates the whole profile with mihomo before writing." : {
+    "Rules are evaluated in order. Save validates the whole profile with meow-rs before writing." : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "تُقيَّم القواعد بالترتيب. يتحقق الحفظ من البروفايل كاملًا عبر mihomo قبل الكتابة."
+            "value" : "تُقيَّم القواعد بالترتيب. يتحقق الحفظ من البروفايل كاملًا عبر meow-rs قبل الكتابة."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ルールは順番に評価されます。保存時は書き込み前にプロファイル全体を mihomo で検証します。"
+            "value" : "ルールは順番に評価されます。保存時は書き込み前にプロファイル全体を meow-rs で検証します。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Правила оцениваются по порядку. При сохранении весь профиль проверяется через mihomo перед записью."
+            "value" : "Правила оцениваются по порядку. При сохранении весь профиль проверяется через meow-rs перед записью."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "规则会按顺序评估。保存时会先用 mihomo 验证整个配置，再写入文件。"
+            "value" : "规则会按顺序评估。保存时会先用 meow-rs 验证整个配置，再写入文件。"
           }
         }
       }
@@ -22407,35 +21535,6 @@
         }
       }
     },
-    "Run Script" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تشغيل السكربت"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "スクリプトを実行"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Запустить скрипт"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "运行脚本"
-          }
-        }
-      }
-    },
     "Run Test" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -22552,30 +21651,30 @@
         }
       }
     },
-    "Save downloads the profile, validates it with mihomo, then adds it. Nothing is written if validation fails." : {
+    "Save downloads the profile, validates it with meow-rs, then adds it. Nothing is written if validation fails." : {
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ينزّل الحفظ البروفايل ويتحقق منه عبر mihomo ثم يضيفه. لا يُكتب شيء إذا فشل التحقق."
+            "value" : "ينزّل الحفظ البروفايل ويتحقق منه عبر meow-rs ثم يضيفه. لا يُكتب شيء إذا فشل التحقق."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "保存時にプロファイルをダウンロードし、mihomo で検証してから追加します。検証に失敗した場合は書き込みません。"
+            "value" : "保存時にプロファイルをダウンロードし、meow-rs で検証してから追加します。検証に失敗した場合は書き込みません。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "«Сохранить» загружает профиль, проверяет его через mihomo и затем добавляет. Если проверка не пройдена, ничего не записывается."
+            "value" : "«Сохранить» загружает профиль, проверяет его через meow-rs и затем добавляет. Если проверка не пройдена, ничего не записывается."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "保存时会下载配置，并用 mihomo 校验后再添加。校验失败时不会写入。"
+            "value" : "保存时会下载配置，并用 meow-rs 校验后再添加。校验失败时不会写入。"
           }
         }
       }
@@ -22667,31 +21766,31 @@
         }
       }
     },
-    "Save validates with mihomo before writing." : {
+    "Save validates with meow-rs before writing." : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يتحقق الحفظ عبر mihomo قبل الكتابة."
+            "value" : "يتحقق الحفظ عبر meow-rs قبل الكتابة."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "保存前に mihomo で検証し、成功した場合のみ書き込みます。"
+            "value" : "保存前に meow-rs で検証し、成功した場合のみ書き込みます。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "«Сохранить» проверяет конфигурацию через mihomo перед записью."
+            "value" : "«Сохранить» проверяет конфигурацию через meow-rs перед записью."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "保存时会先用 mihomo 校验，通过后再写入。"
+            "value" : "保存时会先用 meow-rs 校验，通过后再写入。"
           }
         }
       }
@@ -22870,267 +21969,6 @@
         }
       }
     },
-    "Scope unavailable. Validate the module in the editor." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "النطاق غير متاح. تحقّق من الوحدة في المحرر."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "影響範囲を取得できません。エディタでモジュールを検証してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Область действия недоступна. Проверьте модуль в редакторе."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法读取影响范围。请在编辑器中校验模块。"
-          }
-        }
-      }
-    },
-    "Script completed without output." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "اكتمل السكربت دون مخرجات."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "スクリプトが出力なしで完了しました。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Скрипт завершился без вывода."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "脚本已完成，无输出。"
-          }
-        }
-      }
-    },
-    "Script failed. Check its entry point, result and offline API support." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "فشل السكربت. تحقق من نقطة البداية والنتيجة ودعم واجهات البرمجة دون اتصال."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "スクリプトが失敗しました。エントリポイント、戻り値、オフラインで対応する API を確認してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ошибка скрипта. Проверьте точку входа, результат и поддержку API в автономном режиме."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "脚本执行失败。请检查入口函数、返回值及离线支持的 API。"
-          }
-        }
-      }
-    },
-    "Script input (optional)" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "إدخال السكربت (اختياري)"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "スクリプトへの入力（任意）"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Входные данные скрипта (необязательно)"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "脚本输入（可选）"
-          }
-        }
-      }
-    },
-    "Script Jobs" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "مهام السكربت"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "スクリプトジョブ"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Задания скриптов"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "脚本任务"
-          }
-        }
-      }
-    },
-    "Script Logs" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "سجل السكربت"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "スクリプトログ"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Журнал скрипта"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "脚本日志"
-          }
-        }
-      }
-    },
-    "Script notifications are allowed." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "إشعارات السكربت مسموحة."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "スクリプトの通知が許可されています。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Уведомления скриптов разрешены."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已允许脚本通知。"
-          }
-        }
-      }
-    },
-    "Script Output" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "مخرجات السكربت"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "スクリプトの出力"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Вывод скрипта"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "脚本输出"
-          }
-        }
-      }
-    },
-    "Script Rules" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "قواعد السكربتات"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "スクリプトルール"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Правила со скриптами"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "脚本规则"
-          }
-        }
-      }
-    },
     "Scripts" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -23242,35 +22080,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "搜索日志"
-          }
-        }
-      }
-    },
-    "Search modules or hosts" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "البحث عن وحدات أو مضيفات"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "モジュールまたはホストを検索"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Поиск модулей и узлов"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "搜索模块或主机"
           }
         }
       }
@@ -24786,31 +23595,31 @@
         }
       }
     },
-    "Stops mihomo's HTTP controller and bundled Web UI from binding. The host app continues to work via its private connection. Applies immediately while connected." : {
+    "Stops meow-rs's HTTP controller and bundled Web UI from binding. The host app continues to work via its private connection. Applies immediately while connected." : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يمنع متحكم HTTP الخاص بـ mihomo وWeb UI المدمج من الارتباط. يستمر تطبيق المضيف في العمل عبر اتصاله الخاص. يسري فورًا أثناء الاتصال."
+            "value" : "يمنع متحكم HTTP الخاص بـ meow-rs وWeb UI المدمج من الارتباط. يستمر تطبيق المضيف في العمل عبر اتصاله الخاص. يسري فورًا أثناء الاتصال."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "mihomo の HTTP コントローラーとバンドル済み Web UI のバインドを停止します。ホストアプリはプライベート接続経由で引き続き動作します。接続中でもすぐに適用されます。"
+            "value" : "meow-rs の HTTP コントローラーとバンドル済み Web UI のバインドを停止します。ホストアプリはプライベート接続経由で引き続き動作します。接続中でもすぐに適用されます。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Запрещает mihomo привязывать HTTP-контроллер и встроенный Web UI. Основное приложение продолжает работать через приватное соединение. Применяется немедленно при активном подключении."
+            "value" : "Запрещает meow-rs привязывать HTTP-контроллер и встроенный Web UI. Основное приложение продолжает работать через приватное соединение. Применяется немедленно при активном подключении."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "阻止 mihomo 的 HTTP 控制器和内置 Web UI 绑定监听。宿主 App 会继续通过私有连接工作。已连接时立即生效。"
+            "value" : "阻止 meow-rs 的 HTTP 控制器和内置 Web UI 绑定监听。宿主 App 会继续通过私有连接工作。已连接时立即生效。"
           }
         }
       }
@@ -25192,31 +24001,31 @@
         }
       }
     },
-    "Tap **Validate** to download and parse with mihomo before saving." : {
+    "Tap **Validate** to download and parse with meow-rs before saving." : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "انقر على **تحقق** للتنزيل والتحليل عبر mihomo قبل الحفظ."
+            "value" : "انقر على **تحقق** للتنزيل والتحليل عبر meow-rs قبل الحفظ."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "保存前に **検証** をタップして、mihomo でダウンロードと解析を行ってください。"
+            "value" : "保存前に **検証** をタップして、meow-rs でダウンロードと解析を行ってください。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Нажмите **Проверить**, чтобы загрузить и разобрать конфигурацию через mihomo перед сохранением."
+            "value" : "Нажмите **Проверить**, чтобы загрузить и разобрать конфигурацию через meow-rs перед сохранением."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "保存前请点击「校验」，用 mihomo 下载并解析。"
+            "value" : "保存前请点击「校验」，用 meow-rs 下载并解析。"
           }
         }
       }
@@ -25713,7 +24522,6 @@
         }
       }
     },
-
     "Tests run" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -25743,36 +24551,6 @@
         }
       }
     },
-    "Tests start with module defaults. Overrides last only for this session." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تبدأ الاختبارات بالقيم الافتراضية للوحدة. تسري التعديلات خلال هذه الجلسة فقط."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "テストはモジュールの初期値で始まります。変更はこのセッションでのみ有効です。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Тест начинается со значениями модуля по умолчанию. Изменения действуют только в этом сеансе."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "测试从模块的默认值开始。修改仅在本次调试中有效。"
-          }
-        }
-      }
-    },
-
     "The app and tunnel keep the latest 500 observed events on this device. Network and proxy names are omitted." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -25798,35 +24576,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此设备仅保留 App 和隧道观察到的最近 500 条事件，不记录网络和代理名称。"
-          }
-        }
-      }
-    },
-    "The certificate file is invalid. Install again to create a fresh certificate." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ملف الشهادة غير صالح. أعد التثبيت لإنشاء شهادة جديدة."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "証明書ファイルが無効です。もう一度インストールして新しい証明書を作成してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Файл сертификата недействителен. Установите снова, чтобы создать новый сертификат."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "证书文件无效。请重新安装以创建新的证书。"
           }
         }
       }
@@ -25947,35 +24696,6 @@
         }
       }
     },
-    "The local MITM root CA is trusted by iOS. HTTPS rewriting can work for profiles that enable MITM." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تثق iOS بـ CA الجذري المحلي لـ MITM. يمكن لإعادة كتابة HTTPS العمل مع البروفايلات التي تمكّن MITM."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ローカル MITM ルート CA は iOS で信頼されています。MITM を有効にしたプロファイルで HTTPS 書き換えを使用できます。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Локальный корневой сертификат MITM является доверенным для iOS. Перезапись HTTPS работает для профилей с включённым MITM."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本地 MITM 根 CA 已被 iOS 信任。启用 MITM 的配置可以使用 HTTPS 重写。"
-          }
-        }
-      }
-    },
     "The local profile catalog could not be read." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -26030,180 +24750,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "本地规则集缺失或无法读取。"
-          }
-        }
-      }
-    },
-    "The module list has changed. Reopen the module and try again." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تغيّرت قائمة الوحدات. أعد فتح الوحدة وحاول مرة أخرى."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "モジュール一覧が変更されました。モジュールを開き直して再試行してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Список модулей изменился. Откройте модуль заново и повторите попытку."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "模块列表已更改。请重新打开模块后重试。"
-          }
-        }
-      }
-    },
-    "The module list is unreadable." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تعذّرت قراءة قائمة الوحدات."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "モジュール一覧を読み込めません。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Не удалось прочитать список модулей."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法读取模块列表。"
-          }
-        }
-      }
-    },
-    "The module or its resources exceed the size limit." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تتجاوز الوحدة أو مواردها الحد الأقصى للحجم."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "モジュールまたはリソースがサイズ制限を超えています。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Модуль или его ресурсы превышают допустимый размер."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "模块或其资源超过大小限制。"
-          }
-        }
-      }
-    },
-    "The module source must be UTF-8 text." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يجب أن يكون مصدر الوحدة نصًا بترميز UTF-8."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "モジュールのソースは UTF-8 のテキストである必要があります。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Текст модуля должен быть в кодировке UTF-8."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "模块源文件必须是 UTF-8 文本。"
-          }
-        }
-      }
-    },
-    "The module source URL or resource URLs changed. Review the addresses in the editor." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تغيّر عنوان مصدر الوحدة أو عناوين الموارد. راجع العناوين في المحرر."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "モジュールの取得元またはリソースの URL が変わりました。エディタでアドレスを確認してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Изменились адрес источника модуля или адреса ресурсов. Проверьте их в редакторе."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "模块来源或资源的 URL 有变化，请在编辑器中核对地址。"
-          }
-        }
-      }
-    },
-    "The module’s permissions, traffic scope or triggers changed." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تغيّرت أذونات الوحدة أو نطاق حركة البيانات أو شروط التشغيل."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "モジュールの権限、対象トラフィック、またはトリガーが変わりました。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Изменились разрешения модуля, область перехвата или условия запуска."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "模块的权限、流量范围或触发条件有变化。"
           }
         }
       }
@@ -26437,94 +24983,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "报告不包含地址、域名、配置名和节点名。"
-          }
-        }
-      }
-    },
-
-    "The script exceeded the 250 ms time limit." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تجاوز السكربت المهلة البالغة 250 مللي ثانية."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "スクリプトが制限時間の 250 ミリ秒を超えました。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Скрипт превысил лимит в 250 мс."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "脚本执行超过 250 毫秒限制。"
-          }
-        }
-      }
-    },
-    "The script returned an invalid HTTP message." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "أعاد السكربت رسالة HTTP غير صالحة."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "スクリプトが無効な HTTP メッセージを返しました。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Скрипт вернул недопустимое HTTP-сообщение."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "脚本返回的 HTTP 消息无效。"
-          }
-        }
-      }
-    },
-    "The script tried to use an operation disabled offline." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "حاول السكربت استخدام عملية معطّلة دون اتصال."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "スクリプトがオフラインで無効な操作を試みました。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Скрипт попытался выполнить отключённую в автономном режиме операцию."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "脚本尝试执行离线测试已禁用的操作。"
           }
         }
       }
@@ -26964,35 +25422,6 @@
         }
       }
     },
-    "This disables enabled modules for all profiles. You can resume them here, even after restarting the app." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "سيؤدي هذا إلى تعطيل الوحدات المفعّلة في جميع الملفات الشخصية. يمكنك استئنافها من هنا حتى بعد إعادة تشغيل التطبيق."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "すべてのプロファイルで現在有効なモジュールを無効にします。アプリの再起動後もここから再開できます。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Включённые модули будут отключены для всех профилей. Здесь их можно возобновить даже после перезапуска приложения."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "所有配置都会停用当前已启用的模块。即使重启应用，也可以在这里恢复。"
-          }
-        }
-      }
-    },
     "This field does not change the system routes. On iOS, use profile mode with tun.route-address for specific routes." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -27047,35 +25476,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此 iCloud 备份使用不支持的架构版本 %lld。"
-          }
-        }
-      }
-    },
-    "This module has no HTTP rules to test." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لا تتضمن هذه الوحدة قواعد HTTP لاختبارها."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このモジュールにはテストできる HTTP ルールがありません。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "В модуле нет правил HTTP для проверки."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此模块没有可测试的 HTTP 规则。"
           }
         }
       }
@@ -27283,35 +25683,6 @@
         }
       }
     },
-    "This rule matches, but jq execution is unavailable offline." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تطابقت القاعدة، لكن تشغيل jq غير متاح دون اتصال."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ルールは一致しましたが、オフラインでは jq を実行できません。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Правило совпало, но jq недоступен в автономном тесте."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "规则已命中，离线测试不支持执行 jq。"
-          }
-        }
-      }
-    },
     "This rule needs a destination address. Enter one or enable DNS." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -27370,8 +25741,6 @@
         }
       }
     },
-
-
     "This rule needs more connection details." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -27397,35 +25766,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "该规则需要更多模拟连接信息。"
-          }
-        }
-      }
-    },
-    "This script job is no longer available. Go back and refresh the job list." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لم تعد مهمة البرنامج النصي هذه متاحة. ارجع وحدّث قائمة المهام."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このスクリプトタスクは利用できなくなりました。前の画面に戻り、タスク一覧を更新してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Это задание скрипта больше недоступно. Вернитесь и обновите список заданий."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此脚本任务已失效。请返回并刷新任务列表。"
           }
         }
       }
@@ -27686,35 +26026,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "结束日期"
-          }
-        }
-      }
-    },
-    "To allow script notifications, enable notifications for ProxyCat in system settings." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "للسماح بإشعارات السكربت، فعّل الإشعارات لـ ProxyCat في إعدادات النظام."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "スクリプトの通知を許可するには、システム設定で ProxyCat の通知を有効にしてください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Чтобы разрешить уведомления скриптов, включите уведомления для ProxyCat в системных настройках."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "要允许脚本通知，请在系统设置中开启 ProxyCat 的通知。"
           }
         }
       }
@@ -28702,93 +27013,6 @@
         }
       }
     },
-    "unsupported QX request/status line rewrite" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "إعادة كتابة سطر الطلب أو الحالة بهذه الطريقة في Quantumult X غير مدعومة."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "この Quantumult X のリクエスト行またはステータス行の書き換えには対応していません。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Такая перезапись строки запроса или статуса Quantumult X не поддерживается."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "不支持此 Quantumult X 请求行或状态行改写。"
-          }
-        }
-      }
-    },
-    "unsupported Stash tiles" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تنسيق مربعات Stash هذا غير مدعوم."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "この Stash タイルの形式には対応していません。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Этот формат плиток Stash не поддерживается."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "不支持此 Stash 面板格式。"
-          }
-        }
-      }
-    },
-    "unsupported Surge requirement" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تعذّر تقييم شرط Surge، لذا تم تخطي هذا السطر."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Surge の条件を評価できないため、この行をスキップしました。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Условие Surge не удалось проверить. Строка пропущена."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法判断 Surge 条件，已跳过此行。"
-          }
-        }
-      }
-    },
     "unsupported transparent URL prefix" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -28814,35 +27038,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "不支持透明改址中的这个网址前缀。"
-          }
-        }
-      }
-    },
-    "unsupported versioned script type" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لا يدعم هذا النوع من النصوص البرمجية شروط الإصدار."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このスクリプトの種類はバージョン条件に対応していません。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Скрипты этого типа не поддерживают условия версии."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此脚本类型不支持版本条件。"
           }
         }
       }
@@ -29455,35 +27650,6 @@
         }
       }
     },
-    "Use an uncompressed text or JSON body with a matching Content-Type." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "استخدم نصًا أو JSON غير مضغوط مع قيمة Content-Type مطابقة."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "非圧縮のテキストまたは JSON 本文と、それに対応する Content-Type を使用してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Используйте несжатый текст или JSON с соответствующим Content-Type."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请使用未压缩的文本或 JSON 正文，并设置相应的 Content-Type。"
-          }
-        }
-      }
-    },
     "Use full or profile. The profile mode requires explicit CIDRs in tun.route-address and does not support route sets or exclusions." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -29513,88 +27679,31 @@
         }
       }
     },
-    "Use GeoIP DAT data with the low-memory loader by adding these options at the top level of your YAML." : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "استخدم بيانات GeoIP بصيغة DAT مع المحمّل منخفض الذاكرة بإضافة هذه الخيارات في المستوى العلوي من YAML."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "YAML の最上位に以下の設定を追加すると、GeoIP の DAT データを省メモリローダーで読み込めます。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Добавьте эти параметры на верхний уровень YAML, чтобы использовать данные GeoIP в формате DAT с загрузчиком, который экономит память."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在 YAML 配置顶层添加以下选项，即可用低内存加载器读取 DAT 格式的 GeoIP 数据。"
-          }
-        }
-      }
-    },
-    "Use mihomo domain-list syntax, such as +.example.com or domain.com." : {
+    "Use meow-rs domain-list syntax, such as +.example.com or domain.com." : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "استخدم صيغة domain-list الخاصة بـ mihomo، مثل +.example.com أو domain.com."
+            "value" : "استخدم صيغة domain-list الخاصة بـ meow-rs، مثل +.example.com أو domain.com."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "+.example.com や domain.com などの mihomo domain-list 構文を使用してください。"
+            "value" : "+.example.com や domain.com などの meow-rs domain-list 構文を使用してください。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Используйте синтаксис domain-list mihomo, например +.example.com или domain.com."
+            "value" : "Используйте синтаксис domain-list meow-rs, например +.example.com или domain.com."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "使用 mihomo domain-list 语法，例如 +.example.com 或 domain.com。"
-          }
-        }
-      }
-    },
-    "Use one Name: value header per line, up to 16 KiB." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "اكتب ترويسة بصيغة «الاسم: القيمة» في كل سطر، بحد أقصى 16 KiB."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ヘッダは「名前: 値」の形式で 1 行に 1 つ、合計 16 KiB 以内で入力してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Вводите по одному заголовку «Имя: значение» в строке, всего до 16 КиБ."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每行按“名称: 值”格式填写一个标头，总计不超过 16 KiB。"
+            "value" : "使用 meow-rs domain-list 语法，例如 +.example.com 或 domain.com。"
           }
         }
       }

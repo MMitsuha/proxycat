@@ -48,7 +48,7 @@ public final class ProxiesStore {
     private var routingChanges: Set<String> = []
     private var testingNodes: Set<NodeAddress> = []
 
-    @ObservationIgnored private let controller: MihomoController
+    @ObservationIgnored private let controller: MeowController
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let qualityHistory: ProxyQualityHistory
     @ObservationIgnored private var qualityKeys: [ProbeRequest: String] = [:]
@@ -63,14 +63,14 @@ public final class ProxiesStore {
     @ObservationIgnored private var runningProbes: [ProbeRequest: SharedProbe] = [:]
 
     public convenience init(transport: any ControllerTransport, defaults: UserDefaults = .standard) {
-        self.init(controller: MihomoController(transport: transport), defaults: defaults)
+        self.init(controller: MeowController(transport: transport), defaults: defaults)
     }
 
-    public convenience init(controller: MihomoController, defaults: UserDefaults = .standard) {
+    public convenience init(controller: MeowController, defaults: UserDefaults = .standard) {
         self.init(controller: controller, defaults: defaults, qualityHistory: .shared)
     }
 
-    init(controller: MihomoController, defaults: UserDefaults = .standard, qualityHistory: ProxyQualityHistory) {
+    init(controller: MeowController, defaults: UserDefaults = .standard, qualityHistory: ProxyQualityHistory) {
         self.controller = controller
         self.defaults = defaults
         self.qualityHistory = qualityHistory
@@ -472,7 +472,7 @@ public final class ProxiesStore {
 
     private func exactHistory(_ node: Proxy, url: String) -> [ProxyDelayPoint]? {
         if let extra = node.extra?[url] { return extra.history }
-        return url == (node.testUrl?.nonEmpty ?? MihomoController.defaultTestURL) ? node.history : nil
+        return url == (node.testUrl?.nonEmpty ?? MeowController.defaultTestURL) ? node.history : nil
     }
 
     private func otherHistory(_ node: Proxy, url: String) -> [ProxyDelayPoint]? {
@@ -480,7 +480,7 @@ public final class ProxiesStore {
         for key in extra.keys.sorted() where key != url {
             if let history = extra[key]?.history, (history.last?.delay ?? 0) > 0 { return history }
         }
-        let defaultURL = node.testUrl?.nonEmpty ?? MihomoController.defaultTestURL
+        let defaultURL = node.testUrl?.nonEmpty ?? MeowController.defaultTestURL
         guard url != defaultURL, extra[defaultURL] == nil, (node.history.last?.delay ?? 0) > 0 else { return nil }
         return node.history
     }
@@ -566,16 +566,16 @@ public final class ProxiesStore {
     private func groupProbe(_ group: Proxy) -> Probe {
         let provider = providerByName[group.name]
         return Probe(
-            url: group.testUrl?.nonEmpty ?? provider?.testUrl?.nonEmpty ?? MihomoController.defaultTestURL,
-            timeout: group.timeout ?? provider?.timeout ?? MihomoController.defaultTimeoutMs,
+            url: group.testUrl?.nonEmpty ?? provider?.testUrl?.nonEmpty ?? MeowController.defaultTestURL,
+            timeout: group.timeout ?? provider?.timeout ?? MeowController.defaultTimeoutMs,
             expected: group.expectedStatus
         )
     }
 
     private func providerProbe(_ provider: ProxyProvider) -> Probe {
         Probe(
-            url: provider.testUrl?.nonEmpty ?? MihomoController.defaultTestURL,
-            timeout: provider.timeout ?? MihomoController.defaultTimeoutMs,
+            url: provider.testUrl?.nonEmpty ?? MeowController.defaultTestURL,
+            timeout: provider.timeout ?? MeowController.defaultTimeoutMs,
             expected: provider.expectedStatus
         )
     }
@@ -600,7 +600,7 @@ public final class ProxiesStore {
             }
         }
 
-        // Match mihomo's group test: release automatic selections before
+        // Match meow-rs's group test: release automatic selections before
         // probing, including when every member subsequently times out.
         var failure: String?
         for group in groups where group.isSelectable && !group.isSelector {

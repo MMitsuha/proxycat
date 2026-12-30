@@ -1,7 +1,7 @@
 import Library
 import SwiftUI
 
-/// Streaming mihomo log viewer. The high-frequency visible list is kept
+/// Streaming meow-rs log viewer. The high-frequency visible list is kept
 /// on a child observable so live log frames do not rebuild the navigation
 /// toolbar while the stream is busy.
 public struct LogView: View {

@@ -125,7 +125,9 @@ class AssetPlanTests(unittest.TestCase):
         plan = assets.geo_plan("https://example.com/geo/")
         pairs = {(remote, local) for remote, local, _ in plan}
         self.assertIn(("GeoLite2-ASN.mmdb", "ASN.mmdb"), pairs)
-        self.assertIn(("geoip.dat", "geoip.dat"), pairs)
+        self.assertIn(("country.mmdb", "Country.mmdb"), pairs)
+        self.assertIn(("geosite.dat", "geosite.dat"), pairs)
+        self.assertNotIn(("geoip.dat", "geoip.dat"), pairs)
         for remote, _, url in plan:
             self.assertEqual(url, f"https://example.com/geo/{remote}")
 

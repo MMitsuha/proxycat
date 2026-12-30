@@ -13,12 +13,8 @@ import WidgetKit
 /// NetworkExtension directly. Mirrors sing-box-for-apple's
 /// ExtensionProfile.
 ///
-/// The shape is deliberately small: `start()` and `stop()` for
-/// lifecycle, `applyAutoConnect` for on-demand rules. Reload and
-/// log-level changes flow through `CommandClient` (gRPC) instead — the
-/// extension reads runtime_settings.json on every Start / Reload, so
-/// settings travel through the file system + a single gRPC nudge, not
-/// through `sendProviderMessage`.
+/// Starts and stops the tunnel and manages on-demand rules. The command
+/// socket signals the extension to read updated runtime settings.
 @MainActor @Observable
 public final class ExtensionProfile {
     public static let shared = ExtensionProfile()

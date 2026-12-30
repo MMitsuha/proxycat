@@ -3,7 +3,7 @@ import Foundation
 /// Fetches subscription YAML from a remote URL.
 ///
 /// Sets a `clash.meta` User-Agent because most subscription providers
-/// branch on UA to emit Clash/Mihomo-flavored configs (vs. v2ray, etc.).
+/// use it to select the YAML version of a subscription.
 public enum RemoteProfileFetcher {
     public static func fetch(_ url: URL) async throws -> String {
         try await download(url).yaml

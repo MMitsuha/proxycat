@@ -98,15 +98,6 @@ private final class ForegroundNotificationDelegate: NSObject, UNUserNotification
     ) async -> UNNotificationPresentationOptions {
         [.banner, .list, .sound]
     }
-
-    func userNotificationCenter(
-        _: UNUserNotificationCenter,
-        didReceive response: UNNotificationResponse
-    ) async {
-        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
-              let tap = ScriptNotificationTap(response.notification.request.content) else { return }
-        await ScriptNotificationInbox.shared.receive(tap)
-    }
 }
 
 #if os(macOS)

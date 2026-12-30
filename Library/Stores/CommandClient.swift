@@ -206,7 +206,7 @@ public final class CommandClient: ControllerTransport {
                 NSLocalizedDescriptionKey: String(localized: "Reconnect the VPN to apply the new tunnel routes.", bundle: .main)
             ])
         default:
-            throw MihomoControllerError.requestFailed(status: reply.status, body: message)
+            throw MeowControllerError.requestFailed(status: reply.status, body: message)
         }
     }
 

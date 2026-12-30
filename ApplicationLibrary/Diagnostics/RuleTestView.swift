@@ -253,7 +253,7 @@ public struct RuleTestView: View {
         guard let profile = profiles.active else { return }
         let tests = request == .single ? [draft] : saved.cases
         let controller = client.isConnected && environment.appliedProfileID == profile.id
-            ? MihomoController(transport: client) : nil
+            ? MeowController(transport: client) : nil
         do {
             let output = try await RuleTester.run(tests, profile: profile, controller: controller,
                                                   trace: request == .single, resolveDNS: request == .single && resolveDNS)
@@ -336,7 +336,7 @@ private struct RuleTestDetails: View {
             } else if result.mode != "rule" {
                 Text("The profile uses direct or global mode and bypasses rules.")
             } else {
-                Text("If no rule matches, mihomo uses DIRECT.")
+                Text("If no rule matches, meow-rs uses DIRECT.")
             }
             if result.mode == "rule", let profile = profiles.active {
                 NavigationLink {

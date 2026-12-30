@@ -2,258 +2,206 @@ import Library
 import SwiftUI
 
 struct MitmLogsView: View {
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var entries: [MitmCaptureEntry]?
-    @State private var query = ""
-    @State private var loadError: String?
-    @State private var clearError: String?
-    @State private var confirmClear = false
-    @State private var isClearing = false
+    @Environment(CommandClient.self) private var client
+    @Environment(\.scenePhase) private var scene
+    @State private var events: [HTTPSDiagnostic] = []
+    @State private var saved: [SavedCapture] = []
+    @State private var current: CaptureSession?
+    @State private var host = ""
+    @State private var error: String?
     @State private var revision = 0
+    @State private var busy = false
+    @State private var confirmStart = false
+    private var store: MitmCaptureStore { .init(transport: client) }
 
     var body: some View {
         Group {
-            if let loadError {
-                ProxyCatLoadFailureView(message: loadError) { revision += 1 }
-            } else if let entries {
-                captureList(entries)
+            if client.isConnected {
+                List {
+                    recording
+                    if !saved.isEmpty {
+                        Section("Saved Captures") {
+                            ForEach(saved) { item in
+                                NavigationLink {
+                                    ArchivedSession(id: item.id, store: store)
+                                } label: {
+                                    LabeledContent(item.date.formatted(), value: ByteFormatter.fileSize(item.bytes))
+                                }
+                                .swipeActions {
+                                    Button("Delete", role: .destructive) {
+                                        run { try await store.clear(item.id, saved: true) }
+                                    }
+                                }
+                                .contextMenu {
+                                    Button("Delete", role: .destructive) {
+                                        run { try await store.clear(item.id, saved: true) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Section("MITM Logs") {
+                        if events.isEmpty { Text("No MITM logs yet").foregroundStyle(.secondary) }
+                        ForEach(events.reversed()) { event in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(verbatim: event.host).font(.headline)
+                                Text(verbatim: "\(event.phase) · \(event.result) · \(event.durationUs) μs")
+                                    .font(.caption.monospaced()).foregroundStyle(.secondary)
+                                Text(event.date, style: .time).font(.caption2)
+                            }
+                            .textSelection(.enabled)
+                        }
+                    }
+                }
+                .listStyle(.proxyCatGrouped)
             } else {
-                ProxyCatLoadingView()
+                ContentUnavailableView("Connect the VPN to view HTTPS activity.", systemImage: "network.slash")
             }
         }
         .navigationTitle("MITM Logs")
         .proxyCatInlineTitle()
-        .proxyCatSearchable(text: $query, prompt: "Search logs")
-        .toolbar {
-            ToolbarItem(placement: .proxyCatTrailing) {
-                Button {
-                    confirmClear = true
-                } label: {
-                    Label("Clear", systemImage: "trash")
+        .task(id: client.isConnected && scene == .active && !busy ? revision : -1) {
+            guard client.isConnected, scene == .active, !busy else {
+                if !client.isConnected { events = []; current = nil; saved = [] }
+                return
+            }
+            do {
+                let archive = try await store.saved()
+                try Task.checkCancellation()
+                saved = archive
+                while !Task.isCancelled {
+                    let logs = try await store.events()
+                    let session = try await store.current()
+                    try Task.checkCancellation()
+                    events = logs
+                    current = session
+                    try await Task.sleep(for: .seconds(2))
                 }
-                .disabled(entries?.isEmpty != false || isClearing)
-                .accessibilityIdentifier("mitmLogs.clear")
+            } catch {
+                if !Task.isCancelled { self.error = error.localizedDescription }
             }
         }
-        .alert("Clear MITM logs?", isPresented: $confirmClear) {
-            Button("Clear", role: .destructive) {
-                Task { await clear() }
-            }
-            Button("Cancel", role: .cancel) {}
+        .confirmationDialog("Start HTTP Capture?", isPresented: $confirmStart) {
+            Button("Start Capture") { run { try await store.start(host: host.trimmingCharacters(in: .whitespacesAndNewlines)) } }
+        } message: {
+            Text("Headers and bodies can contain personal data. A new capture replaces the current session. Only saved captures remain after disconnecting.")
         }
-        .errorAlert($clearError, title: "Clear failed")
-        // Restart immediately on foreground, retry, or completion of a clear.
-        // SwiftUI cancels the old reader when leaving this screen.
-        .task(id: scenePhase == .active && !isClearing ? revision : nil) {
-            guard scenePhase == .active, !isClearing else { return }
-            let loadingRevision = revision
-            while !Task.isCancelled {
-                do {
-                    let recent = try await MitmCaptureStore.shared.loadRecent()
-                    guard !Task.isCancelled, revision == loadingRevision, !isClearing else { return }
-                    if entries?.map(\.id) != recent.map(\.id) { entries = recent }
-                    loadError = nil
-                } catch {
-                    guard !Task.isCancelled, revision == loadingRevision, !isClearing else { return }
-                    loadError = error.localizedDescription
-                    return
-                }
-                do { try await Task.sleep(for: .seconds(2)) } catch { return }
-            }
+        .errorAlert(error, title: "Capture failed") {
+            error = nil
+            revision &+= 1
         }
     }
 
-    @ViewBuilder
-    private func captureList(_ entries: [MitmCaptureEntry]) -> some View {
-        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let matches = term.isEmpty ? entries : entries.filter { entry in
-            [entry.url, entry.rule, entry.action, entry.phase, entry.phaseTitle, entry.outcome, entry.outcomeTitle]
-                .contains { $0.localizedCaseInsensitiveContains(term) }
-        }
-        if entries.isEmpty {
-            ProxyCatEmptyState(
-                title: "No MITM logs yet", systemImage: "arrow.left.arrow.right",
-                description: "Matched rewrite rules appear here."
-            )
-        } else if matches.isEmpty {
-            ProxyCatEmptyState(
-                title: "No matching logs", systemImage: "magnifyingglass",
-                description: "Try another search term."
-            )
-        } else {
-            List(matches) { entry in
-                NavigationLink {
-                    MitmCaptureDetail(entry: entry)
-                } label: {
-                    MitmCaptureRow(entry: entry)
-                }
-                .accessibilityIdentifier("mitmLogs.row.\(entry.id)")
-            }
-            .listStyle(.plain)
-            .accessibilityIdentifier("mitmLogs.list")
-        }
-    }
-
-    private func clear() async {
-        guard !isClearing else { return }
-        isClearing = true
-        revision += 1
-        defer { isClearing = false }
-        do {
-            try await MitmCaptureStore.shared.clear()
-            entries = []
-            loadError = nil
-        } catch {
-            clearError = error.localizedDescription
-        }
-    }
-}
-
-private extension MitmCaptureEntry {
-    var phaseTitle: String {
-        switch phase {
-        case "request": String(localized: "HTTP Request")
-        case "response": String(localized: "HTTP Response")
-        default: phase
-        }
-    }
-
-    var outcomeTitle: String {
-        switch outcome {
-        case "applied": String(localized: "Applied")
-        case "skipped": String(localized: "Skipped")
-        case "unchanged": String(localized: "Unchanged")
-        case "failed": String(localized: "Failed")
-        default: outcome
-        }
-    }
-
-    var tint: Color {
-        switch outcome {
-        case "applied": .green
-        case "skipped": .orange
-        case "failed": .red
-        default: .secondary
-        }
-    }
-
-    var duration: String {
-        Measurement(value: durationMs, unit: UnitDuration.milliseconds).formatted(
-            .measurement(width: .abbreviated, usage: .asProvided, numberFormatStyle: .number.precision(.fractionLength(0...2)))
-        )
-    }
-}
-
-private struct MitmCaptureRow: View {
-    let entry: MitmCaptureEntry
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { summary }
-                VStack(alignment: .leading, spacing: 4) { summary }
-            }
-            HStack {
-                Text(verbatim: entry.phaseTitle)
-                Spacer()
-                Text(entry.date, format: .dateTime.hour().minute().second())
-                    .monospacedDigit()
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            Text(verbatim: entry.url)
-                .font(.system(.footnote, design: .monospaced))
-                .lineLimit(2)
-                .truncationMode(.middle)
-            LabeledContent("Rule") { Text(verbatim: entry.rule) }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-        }
-        .padding(.vertical, 4)
-        .accessibilityElement(children: .combine)
-    }
-
-    @ViewBuilder
-    private var summary: some View {
-        ProxyCatBadge(text: entry.outcomeTitle, tint: entry.tint)
-        Text(verbatim: entry.action)
-            .font(.subheadline.weight(.semibold))
-        Text(verbatim: entry.duration)
-            .font(.caption.monospacedDigit())
-            .foregroundStyle(.secondary)
-    }
-}
-
-private struct MitmCaptureDetail: View {
-    let entry: MitmCaptureEntry
-
-    var body: some View {
-        Form {
-            Section {
-                LabeledContent("URL") { Text(verbatim: entry.url) }
-                LabeledContent("Rule") { Text(verbatim: entry.rule) }
-                LabeledContent("Action") { Text(verbatim: entry.action) }
-                LabeledContent("Status") {
-                    ProxyCatBadge(text: entry.outcomeTitle, tint: entry.tint)
-                }
-                LabeledContent("Timestamp") {
-                    Text(entry.date, format: .dateTime.year().month().day().hour().minute().second())
-                }
-                LabeledContent("Duration", value: entry.duration)
-            }
-            Section {
-                SnapshotContents(snapshot: entry.before)
-            } header: {
-                Text("Original").accessibilityIdentifier("mitmLogs.original")
-            }
-            Section {
-                SnapshotContents(snapshot: entry.after)
-            } header: {
-                Text("Modified").accessibilityIdentifier("mitmLogs.modified")
-            }
-        }
-        .proxyCatForm()
-        .textSelection(.enabled)
-        .navigationTitle(Text(verbatim: entry.phaseTitle))
-        .proxyCatInlineTitle()
-    }
-}
-
-private struct SnapshotContents: View {
-    let snapshot: MitmCaptureEntry.Snapshot
-
-    var body: some View {
-        Text(verbatim: snapshot.startLine)
-            .font(.system(.subheadline, design: .monospaced).weight(.semibold))
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Headers").font(.caption).foregroundStyle(.secondary)
-            if snapshot.headers.isEmpty {
-                Text("No headers").foregroundStyle(.secondary)
+    @ViewBuilder private var recording: some View {
+        Section {
+            if let current, current.stopped == nil {
+                Button("Stop Capture") { run { try await store.stop(current.id) } }
             } else {
-                Text(verbatim: snapshot.headers)
-                    .font(.system(.footnote, design: .monospaced))
+                TextField("Host (optional)", text: $host)
+                    .autocorrectionDisabled()
+                Button("Start Capture") { confirmStart = true }
             }
+            if let current {
+                if current.stopped != nil && !saved.contains(where: { $0.id == current.id }) {
+                    Button("Save Capture") { run { try await store.save(current.id) } }
+                }
+                Button("Clear", role: .destructive) { run { try await store.clear(current.id, saved: false) } }
+            }
+        } header: {
+            Text("HTTP Capture")
+        } footer: {
+            Text("HTTPS capture requires an approved Surge hostname. Captures stop after 3 minutes or 100 requests. The last five saved sessions stay on this device.")
         }
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Body").font(.caption).foregroundStyle(.secondary)
-            if !snapshot.body.isEmpty {
-                Text(verbatim: snapshot.body)
-                    .font(.system(.footnote, design: .monospaced))
+        .disabled(busy)
+        if let current { CaptureRows(session: current, saved: false, store: store) }
+    }
+
+    private func run(_ operation: @escaping @MainActor () async throws -> Void) {
+        guard !busy else { return }
+        busy = true
+        Task {
+            defer {
+                busy = false
+                revision &+= 1
             }
-            Group {
-                switch snapshot.bodyState {
-                case "empty": Text("Empty body")
-                case "binary":
-                    if snapshot.body.isEmpty { Text("Binary body") } else { Text("Hex preview") }
-                case "binaryTruncated": Text("Hex preview truncated.")
-                case "truncated": Text("Body preview truncated.")
-                case "text": EmptyView()
-                default: Text("Body was not captured.")
+            do { try await operation() } catch { self.error = error.localizedDescription }
+        }
+    }
+}
+
+private struct ArchivedSession: View {
+    let id: UUID
+    let store: MitmCaptureStore
+    @State private var data: CaptureSession?
+    @State private var failure: String?
+
+    var body: some View {
+        List {
+            if let data { CaptureRows(session: data, saved: true, store: store) }
+            else if let failure { Text(verbatim: failure) }
+            else { ProgressView() }
+        }
+        .navigationTitle("Saved Captures")
+        .task {
+            do { data = try await store.archived(id) } catch { failure = error.localizedDescription }
+        }
+    }
+}
+
+private struct CaptureRows: View {
+    let session: CaptureSession
+    let saved: Bool
+    let store: MitmCaptureStore
+    var body: some View {
+        Section {
+            ForEach(session.entries.reversed()) { item in
+                NavigationLink {
+                    CaptureDetails(session: session.id, item: item, saved: saved, store: store)
+                } label: {
+                    VStack(alignment: .leading) {
+                        Text(verbatim: "\(item.method)  \(item.status.map(String.init) ?? "—")  ·  \(item.elapsedMs) ms")
+                            .font(.subheadline.monospaced())
+                        Text(verbatim: item.destination).font(.caption).lineLimit(2)
+                    }
                 }
             }
-            .font(.footnote)
-            .foregroundStyle(.secondary)
+        } header: {
+            Text(verbatim: ByteFormatter.fileSize(session.bytes))
+        }
+    }
+}
+
+private struct CaptureDetails: View {
+    let session: UUID
+    let item: CaptureSummary
+    let saved: Bool
+    let store: MitmCaptureStore
+    @State private var record: CaptureRecord?
+    @State private var failure: String?
+
+    var body: some View {
+        List {
+            Text(verbatim: item.destination).textSelection(.enabled)
+            if let record {
+                message("HTTP Request", record.request)
+                message("Upstream Request", record.upstreamRequest)
+                message("Origin Response", record.originResponse)
+                message("HTTP Response", record.response)
+            } else if let failure { Text(verbatim: failure) }
+            else { ProgressView() }
+        }
+        .navigationTitle("HTTP Capture")
+        .task {
+            do { record = try await store.detail(session: session, index: item.index, saved: saved) }
+            catch { failure = error.localizedDescription }
+        }
+    }
+
+    @ViewBuilder private func message(_ title: LocalizedStringKey, _ value: CaptureRecord.Message?) -> some View {
+        if let value {
+            Section {
+                Text(verbatim: value.preview).font(.caption.monospaced()).textSelection(.enabled)
+            } header: { Text(title) }
         }
     }
 }

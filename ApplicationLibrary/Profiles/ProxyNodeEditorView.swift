@@ -32,13 +32,8 @@ struct ProxyNodeEditorView: View {
                 Section { importRow }
             }
             Section("Node") {
-                if let name = original?["name"] {
-                    LabeledContent("Name", value: name)
-                        .proxyNodeRowInsets()
-                } else {
-                    scalarInput(.init(key: "name", kind: .string))
-                        .proxyNodeRowInsets()
-                }
+                scalarInput(.init(key: "name", kind: .string))
+                    .proxyNodeRowInsets()
                 if original == nil && !groups.isEmpty {
                     Picker("Add to Group", selection: $group) {
                         Text("None").tag("")

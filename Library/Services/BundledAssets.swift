@@ -87,7 +87,7 @@ public enum BundledAssets {
     /// Top-level entry names within `workingDirectory` that
     /// `StorageMaintenance.clearCache()` must skip and `cacheSize()` must not
     /// count. Exposes only the leading path component (e.g. "ui",
-    /// "geoip.dat") so any nested files under a protected directory
+    /// "Country.mmdb") so any nested files under a protected directory
     /// are also preserved.
     public static var protectedTopLevelNames: Set<String> {
         Set(all.map { ($0.id as NSString).pathComponents.first ?? $0.id })
@@ -370,8 +370,7 @@ public enum BundledAssets {
         }
 
         // External UI: the entire ui/ directory becomes a single asset
-        // mapped to <workingDir>/ui — the path mihomo's `external-ui`
-        // option points at when set to `./ui`.
+        // mapped to the private controller’s <workingDir>/ui directory.
         let uiDir = root.appendingPathComponent("ui", isDirectory: true)
         var isDir: ObjCBool = false
         if FileManager.default.fileExists(atPath: uiDir.path, isDirectory: &isDir),

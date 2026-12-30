@@ -69,7 +69,7 @@ struct AdvancedSettingsView: View {
             if assets.isEmpty {
                 Text("Drop GeoIP / GeoSite / MMDB files into BundledAssets/geo/ and an external-ui directory at BundledAssets/ui/, then re-run xcodegen and rebuild to embed them at compile time.")
             } else {
-                Text("Embedded in the app at compile time and copied to the working directory on first run. They survive Clear Cache and are not re-downloaded by mihomo.")
+                Text("Embedded in the app at compile time and copied to the working directory on first run. They survive Clear Cache and are not re-downloaded by meow-rs.")
             }
         }
     }

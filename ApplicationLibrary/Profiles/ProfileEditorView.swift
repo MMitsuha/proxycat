@@ -5,7 +5,7 @@ import UIKit
 #endif
 
 /// In-app YAML editor for creating and editing local profiles. The single
-/// Save action validates with mihomo and writes only after parsing succeeds.
+/// Save action validates with meow-rs and writes only after parsing succeeds.
 public struct ProfileEditorView: View {
     public enum Mode: Equatable {
         case create
@@ -163,7 +163,7 @@ public struct ProfileEditorView: View {
             }
             ProfileValidationFooter(
                 validation: validation,
-                pristineHint: "Save validates with mihomo before writing."
+                pristineHint: "Save validates with meow-rs before writing."
             )
             .font(.caption)
             .lineLimit(2)

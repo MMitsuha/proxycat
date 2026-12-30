@@ -82,7 +82,7 @@ public enum ProfileError: LocalizedError {
     }
 }
 
-/// A YAML document rejected by mihomo's parser. Kept as a distinct type
+/// A YAML document rejected by meow-rs's parser. Kept as a distinct type
 /// so callers (notably the LAN web editor) can report bad input as a
 /// client error instead of blaming a storage failure.
 public struct ProfileValidationError: LocalizedError, Sendable {

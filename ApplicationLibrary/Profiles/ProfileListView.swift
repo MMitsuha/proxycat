@@ -196,8 +196,8 @@ public struct ProfileListView: View {
                     ProfileEditorView(mode: .edit(profile))
                 case let .nodes(profile):
                     ProfileNodesView(profile: profile)
-                case let .mitm(profile):
-                    MitmProfileConfigView(profile: profile)
+                case let .modules(profile):
+                    ModuleListView(profile: profile)
                 case let .subscription(profile):
                     SubscriptionEditor(profile: profile, alertsEnabled: profileStore.subscriptionAlertsEnabled(for: profile))
                 case .downloading:
@@ -230,9 +230,9 @@ public struct ProfileListView: View {
         }
         .tint(.teal)
         Button {
-            openEditor(for: profile, using: EditorSheet.mitm)
+            presentedSheet = .modules(profile)
         } label: {
-            Label("MITM", systemImage: "shield.lefthalf.filled")
+            Label("Surge Modules", systemImage: "shield.lefthalf.filled")
         }
         .tint(.indigo)
         Button {
@@ -514,8 +514,8 @@ public struct ProfileListView: View {
                 openEditor(for: profile, using: EditorSheet.nodes)
             }
             Divider().frame(height: 22)
-            shortcut("MITM", "shield.lefthalf.filled", id: "mitm") {
-                openEditor(for: profile, using: EditorSheet.mitm)
+            shortcut("Modules", "shield.lefthalf.filled", id: "modules") {
+                presentedSheet = .modules(profile)
             }
         }
         .buttonStyle(.plain)
@@ -555,7 +555,7 @@ public struct ProfileListView: View {
         case merging
         case editing(Profile)
         case nodes(Profile)
-        case mitm(Profile)
+        case modules(Profile)
         case subscription(Profile)
 
         var id: String {
@@ -565,7 +565,7 @@ public struct ProfileListView: View {
             case .merging: return "merging"
             case let .editing(profile): return "editing-\(profile.id.uuidString)"
             case let .nodes(profile): return "nodes-\(profile.id.uuidString)"
-            case let .mitm(profile): return "mitm-\(profile.id.uuidString)"
+            case let .modules(profile): return "modules-\(profile.id.uuidString)"
             case let .subscription(profile): return "subscription-\(profile.id.uuidString)"
             }
         }

@@ -88,7 +88,7 @@ struct ProxyQualityTests {
     private let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
 
     private func store(using history: ProxyQualityHistory) async -> ProxiesStore {
-        let store = ProxiesStore(controller: MihomoController(transport: transport), qualityHistory: history)
+        let store = ProxiesStore(controller: MeowController(transport: transport), qualityHistory: history)
         await store.refresh(configurationRevision: 1, profileID: profile)
         return store
     }
@@ -139,7 +139,7 @@ struct ProxyQualityTests {
     @Test func lateProfileIdentificationAndStaleMembersAreIsolatedWithoutExtraRequests() async throws {
         defer { try? FileManager.default.removeItem(atPath: path) }
         let history = ProxyQualityHistory(path: path)
-        let store = ProxiesStore(controller: MihomoController(transport: transport), qualityHistory: history)
+        let store = ProxiesStore(controller: MeowController(transport: transport), qualityHistory: history)
         await store.refresh(configurationRevision: 1)
         #expect(try !member(store).supportsQualityHistory)
         store.setQualityProfile(profile)

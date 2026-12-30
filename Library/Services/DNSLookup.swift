@@ -128,7 +128,7 @@ public enum DNSLookup {
     }
 }
 
-extension MihomoController {
+extension MeowController {
     @MainActor
     public func queryDNS(name: String, type: DNSRecordType) async throws -> DNSResponse {
         guard let host = DNSLookup.name(name) else { throw URLError(.badURL) }

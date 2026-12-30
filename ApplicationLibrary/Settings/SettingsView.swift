@@ -26,7 +26,7 @@ public struct SettingsView: View {
                     Text(section.title)
                 } footer: {
                     if section.items.contains(.disableExternalController) {
-                        Text("Stops mihomo's HTTP controller and bundled Web UI from binding. The host app continues to work via its private connection. Applies immediately while connected.")
+                        Text("Stops meow-rs's HTTP controller and bundled Web UI from binding. The host app continues to work via its private connection. Applies immediately while connected.")
                     }
                     #if os(macOS)
                     if section.items.contains(.launchAtLogin), loginItems.state == .requiresApproval {
@@ -69,7 +69,7 @@ public struct SettingsView: View {
         #endif
         case .version:
             label(item)
-        case .proxyCat, .mihomo, .telegram:
+        case .proxyCat, .meow, .telegram:
             if let url = item.link {
                 Link(destination: url) { label(item) }
             }
@@ -91,7 +91,6 @@ public struct SettingsView: View {
         case .latency: LatencySettingsView()
         case .modules: ModuleListView()
         case .mitmCertificate: MitmCertificateSettingsView()
-        case .scriptJobs: ScriptJobsView()
         case .webEditor: WebEditorSettingsView()
         case .iCloud: ICloudBackupSettingsView()
         case .storage: StorageSettingsView()
@@ -140,7 +139,7 @@ public struct SettingsView: View {
                 Text(host.webEditor.isEnabled ? LocalizedStringKey("On") : "Off")
             case .version:
                 Text(verbatim: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—")
-            case .proxyCat, .mihomo, .telegram:
+            case .proxyCat, .meow, .telegram:
                 Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).accessibilityHidden(true)
             default:
                 EmptyView()
@@ -316,10 +315,10 @@ private struct SettingsGroup: Identifiable {
         #endif
         let groups: [Self] = [
             Self(id: "general", title: "General", items: general),
-            Self(id: "modules", title: "Modules & Scripts", items: [.modules, .mitmCertificate, .scriptJobs]),
+            Self(id: "modules", title: "Surge Modules", items: [.modules, .mitmCertificate]),
             Self(id: "web", title: "Web UI", items: [.webEditor, .disableExternalController]),
             Self(id: "data", title: "Data & Storage", items: data),
-            Self(id: "about", title: "About", items: [.version, .advanced, .proxyCat, .mihomo, .telegram])
+            Self(id: "about", title: "About", items: [.version, .advanced, .proxyCat, .meow, .telegram])
         ]
         guard !query.isEmpty else { return groups }
         return groups.compactMap { group in
@@ -331,8 +330,8 @@ private struct SettingsGroup: Identifiable {
 }
 
 private enum SettingsItem: String {
-    case appearance, profiles, autoConnect, latency, modules, mitmCertificate, scriptJobs
-    case webEditor, disableExternalController, iCloud, storage, advanced, version, proxyCat, mihomo, telegram
+    case appearance, profiles, autoConnect, latency, modules, mitmCertificate
+    case webEditor, disableExternalController, iCloud, storage, advanced, version, proxyCat, meow, telegram
     #if os(macOS)
     case launchAtLogin
     #else
@@ -347,7 +346,6 @@ private enum SettingsItem: String {
         case .latency: ("Latency Test", "stopwatch.fill", .green)
         case .modules: ("Modules", "puzzlepiece.extension.fill", .teal)
         case .mitmCertificate: ("MITM Certificate", "checkmark.shield.fill", .green)
-        case .scriptJobs: ("Script Jobs", "terminal.fill", .indigo)
         case .webEditor: ("Web Editor", "network", .cyan)
         case .disableExternalController: ("Disable Web Controller", "hand.raised.fill", .orange)
         case .iCloud: ("iCloud Backup", "icloud.fill", .blue)
@@ -355,7 +353,7 @@ private enum SettingsItem: String {
         case .advanced: ("Diagnostics", "wrench.and.screwdriver.fill", .gray)
         case .version: ("App Version", "info.circle.fill", .accentColor)
         case .proxyCat: ("ProxyCat on GitHub", "chevron.left.forwardslash.chevron.right", .secondary)
-        case .mihomo: ("mihomo on GitHub", "cpu", .secondary)
+        case .meow: ("meow-rs on GitHub", "cpu", .secondary)
         case .telegram: ("Telegram", "paperplane.fill", .blue)
         #if os(macOS)
         case .launchAtLogin: ("Launch at Login", "power", .purple)
@@ -368,7 +366,7 @@ private enum SettingsItem: String {
     var link: URL? {
         switch self {
         case .proxyCat: URL(string: "https://github.com/MMitsuha/proxycat")
-        case .mihomo: URL(string: "https://github.com/MMitsuha/mihomo")
+        case .meow: URL(string: "https://github.com/MMitsuha/meow-rs")
         case .telegram: URL(string: "https://t.me/+DkPSLsB8l6U0ZTU1")
         default: nil
         }
@@ -385,7 +383,6 @@ private enum SettingsItem: String {
         case .profiles: titles += ["Show Profile Tips", "Automatic Updates"]
         case .autoConnect: titles.append("SSID")
         case .latency: titles += ["Auto Latency Test", "Website Latency Test", "Website test interval"]
-        case .scriptJobs: titles.append("Allow Script Notifications")
         case .webEditor: titles.append("Port")
         default: break
         }

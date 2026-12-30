@@ -5,44 +5,13 @@ import Foundation
 /// host UI needs to display it. The filename records the start time,
 /// so the title stays stable while the extension appends new events.
 public struct SavedLogFileInfo: Identifiable, Equatable, Hashable, Sendable {
-    public enum Kind: String, CaseIterable, Sendable {
-        case mihomo
-        case proxycat
-
-        /// The on-disk filename prefix the writer uses. Mihomo's Go
-        /// persistence layer hard-codes "mihomo-"; the Swift extension
-        /// layer reads its value from `AppConfiguration` so the
-        /// literal lives in exactly one place per language.
-        public var fileNamePrefix: String {
-            switch self {
-            case .mihomo: return "mihomo-"
-            case .proxycat: return AppConfiguration.proxyCatLogFilePrefix
-            }
-        }
-
-        /// Human label used in the row badge. Capitalisation matches
-        /// how each project styles its own name.
-        public var displayName: String {
-            switch self {
-            case .mihomo: return "mihomo"
-            case .proxycat: return "ProxyCat"
-            }
-        }
-
-        /// Cheap prefix-only check — used by the retention pruner and
-        /// other call sites that only need to know "is this one of
-        /// our files" without parsing the timestamp.
-        public static func matching(filename: String) -> Kind? {
-            guard filename.hasSuffix(".log") else { return nil }
-            return Kind.allCases.first { filename.hasPrefix($0.fileNamePrefix) }
-        }
+    public static func isSessionFile(_ filename: String) -> Bool {
+        filename.hasPrefix(AppConfiguration.proxyCatLogFilePrefix) && filename.hasSuffix(".log")
     }
 
-    public let kind: Kind
     public let url: URL
     public let size: Int64
-    /// The absolute session start time. Older iOS Mihomo files recorded
-    /// UTC without an offset. ProxyCat filenames use device-local time.
+    /// The writer uses device-local time in the session filename.
     public let startedAt: Date
     /// File mtime at the moment this struct was built. Kept as
     /// secondary info — the LIVE file's mtime drifts every line so we
@@ -62,26 +31,12 @@ public struct SavedLogFileInfo: Identifiable, Equatable, Hashable, Sendable {
         modifiedAt: Date,
         isActive: Bool
     ) -> SavedLogFileInfo? {
-        guard let kind = Kind.matching(filename: url.lastPathComponent) else {
-            return nil
-        }
+        guard isSessionFile(url.lastPathComponent) else { return nil }
         let name = url.deletingPathExtension().lastPathComponent
-        let rest = name.dropFirst(kind.fileNamePrefix.count)
-        guard let match = rest.wholeMatch(of: /([0-9]{8}-[0-9]{6})([+-][0-9]{4})?(?:-[1-9][0-9]?)?/) else {
-            return nil
-        }
-        let timestamp = String(match.1)
-        let startedAt: Date?
-        switch kind {
-        case .mihomo:
-            startedAt = mihomoFilenameFormatter.date(from: timestamp + (match.2 ?? "+0000"))
-        case .proxycat:
-            guard match.2 == nil else { return nil }
-            startedAt = localFilenameFormatter.date(from: timestamp)
-        }
-        guard let startedAt else { return nil }
+        let rest = name.dropFirst(AppConfiguration.proxyCatLogFilePrefix.count)
+        guard let match = rest.wholeMatch(of: /([0-9]{8}-[0-9]{6})(?:-[1-9][0-9]?)?/),
+              let startedAt = localFilenameFormatter.date(from: String(match.1)) else { return nil }
         return SavedLogFileInfo(
-            kind: kind,
             url: url,
             size: size,
             startedAt: startedAt,
@@ -90,7 +45,6 @@ public struct SavedLogFileInfo: Identifiable, Equatable, Hashable, Sendable {
         )
     }
 
-    private static let mihomoFilenameFormatter = filenameFormatter("yyyyMMdd-HHmmssxx")
     private static let localFilenameFormatter = filenameFormatter("yyyyMMdd-HHmmss")
 
     private static func filenameFormatter(_ pattern: String) -> DateFormatter {
@@ -111,30 +65,6 @@ public struct SavedLogLine: Identifiable, Equatable, Sendable {
     public init(number: Int, text: String) {
         self.number = number
         self.text = text
-    }
-
-    /// Convert only the timestamp written by Mihomo. Keep payloads, continuation
-    /// lines and the underlying file verbatim. Called for visible rows only.
-    public func displayText(kind: SavedLogFileInfo.Kind, timeZone: TimeZone) -> String {
-        guard kind == .mihomo else { return text }
-        let prefix = #/
-            (?<marker>===\ mihomo\ session\ (?:started|ended)\ )?
-            (?<seconds>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})
-            (?<fraction>\.[0-9]{3})?
-            (?<zone>Z|[+-][0-9]{2}:[0-9]{2})?
-            (?=\ \[|\ ===$)
-            /#
-        guard let match = text.prefixMatch(of: prefix) else { return text }
-
-        let timestamp = String(match.seconds) + (match.zone ?? "Z")
-        guard let date = try? Date.ISO8601FormatStyle().parse(timestamp) else { return text }
-        let style = Date.ISO8601FormatStyle(timeZoneSeparator: .colon, timeZone: timeZone)
-        var local = style.format(date)
-        // Converting whole seconds keeps the original milliseconds exact.
-        if let fraction = match.fraction {
-            local.insert(contentsOf: fraction, at: local.index(local.startIndex, offsetBy: 19))
-        }
-        return (match.marker ?? "") + local + text[match.range.upperBound...]
     }
 }
 

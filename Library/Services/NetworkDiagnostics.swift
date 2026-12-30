@@ -93,7 +93,7 @@ public enum NetworkDiagnostics {
 
     static func failure(_ error: Error) -> NetworkReport.Outcome {
         switch error {
-        case MihomoControllerError.requestFailed(status: 504, body: _): return .timedOut
+        case MeowControllerError.requestFailed(status: 504, body: _): return .timedOut
         case let url as URLError:
             switch url.code {
             case .timedOut: return .timedOut
@@ -128,7 +128,7 @@ public enum NetworkDiagnostics {
     }
 
     @MainActor
-    public static func run(host: String, vpnConnected: Bool, controller: MihomoController?,
+    public static func run(host: String, vpnConnected: Bool, controller: MeowController?,
                            group: String?, direct: Bool,
                            progress: (NetworkReport.Check) -> Void = { _ in }) async throws -> NetworkReport {
         guard let url = target(host), let name = url.host else { throw URLError(.badURL) }

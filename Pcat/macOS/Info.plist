@@ -8,7 +8,19 @@
 	<array>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>Mihomo Profile</string>
+			<string>Surge Module</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>io.proxycat.surge-module</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>ProxyCat YAML Profile</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>
@@ -26,6 +38,19 @@
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>ProxyCat uses the local network so you can edit profiles from a computer while the app is open.</string>
+	<key>UTImportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>io.proxycat.surge-module</string>
+			<key>UTTypeConformsTo</key>
+			<array><string>public.plain-text</string></array>
+			<key>UTTypeDescription</key>
+			<string>Surge Module</string>
+			<key>UTTypeTagSpecification</key>
+			<dict><key>public.filename-extension</key><array><string>sgmodule</string></array></dict>
+		</dict>
+	</array>
 	<key>UTExportedTypeDeclarations</key>
 	<array>
 		<dict>
@@ -34,7 +59,7 @@
 				<string>public.yaml</string>
 			</array>
 			<key>UTTypeDescription</key>
-			<string>Mihomo Profile</string>
+			<string>ProxyCat YAML Profile</string>
 			<key>UTTypeIdentifier</key>
 			<string>io.proxycat.profile.yaml</string>
 			<key>UTTypeTagSpecification</key>

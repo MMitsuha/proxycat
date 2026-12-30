@@ -39,7 +39,7 @@ public struct ProxyQualitySummary: Sendable {
     }
 
     /// Keep the same scale for persisted results and the short history that
-    /// mihomo provides before the first local test.
+    /// meow-rs provides before the first local test.
     static func score(delays: [Int]) -> Int {
         let successes = delays.compactMap { $0 > 0 ? Double($0) : nil }
         guard !successes.isEmpty else { return 0 }

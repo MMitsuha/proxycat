@@ -39,7 +39,7 @@ import Testing
         let after = Date()
         #expect(entry.timestamp >= before)
         #expect(entry.timestamp <= after)
-        // Also negative — same fallback (older Go cores never sent it).
+        // Also negative — same fallback (older Rust cores never sent it).
         let negative = LogEntry(rawLevel: 1, message: "x", timestampNs: -1)
         #expect(negative.timestamp >= entry.timestamp)
     }

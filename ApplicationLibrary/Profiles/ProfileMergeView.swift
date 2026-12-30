@@ -42,7 +42,7 @@ struct ProfileMergeView: View {
                     .autocorrectionDisabled()
                     .accessibilityIdentifier("profile.merge.name")
             } footer: {
-                Text("Combines proxies, proxy groups, proxy providers, MITM settings and routing rules from the selected profiles into a new local profile. Entries with duplicate names keep the first occurrence; MITM interception stays enabled if any selected profile enables it.")
+                Text("Combine proxies, groups, providers and routing rules into a new local profile. The first definition of each name wins. Profile-specific modules stay with their original profiles.")
             }
         }
         .navigationTitle("Merge Profiles")

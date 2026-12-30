@@ -1,14 +1,7 @@
 import Library
 import SwiftUI
 
-/// Browser for the per-session log files the Network Extension drops
-/// in the App Group container. The extension opens a fresh
-/// `mihomo-YYYYMMDD-HHMMSS±HHMM.log` for Go-side logs and
-/// `proxycat-YYYYMMDD-HHMMSS.log` for Swift-side logs whenever it starts
-/// the tunnel; this view lists them newest-first with size + the
-/// session's start time (parsed from the filename — file mtime drifts
-/// every write so it's a poor row title for the live file) and opens
-/// each through an in-app UTF-8 text viewer.
+/// The extension writes one file per session containing both app and kernel logs.
 public struct SavedLogsView: View {
     @State private var model = SavedLogsViewModel()
 
@@ -98,7 +91,6 @@ public struct SavedLogsView: View {
                         .foregroundStyle(.white)
                 }
                 Spacer()
-                KindBadge(kind: entry.kind)
             }
             HStack(spacing: 8) {
                 Text(entry.fileName)
@@ -130,30 +122,6 @@ public struct SavedLogsView: View {
         .hour().minute().second()
 }
 
-// MARK: - Kind badge
-
-private struct KindBadge: View {
-    let kind: SavedLogFileInfo.Kind
-
-    var body: some View {
-        ProxyCatBadge(
-            text: kind.displayName,
-            tint: kind.tint,
-            font: .caption2.weight(.medium),
-            verticalPadding: 1
-        )
-    }
-}
-
-private extension SavedLogFileInfo.Kind {
-    var tint: Color {
-        switch self {
-        case .mihomo: return .blue
-        case .proxycat: return .purple
-        }
-    }
-}
-
 // MARK: - Text viewer
 
 private struct SavedLogFileView: View {
@@ -164,7 +132,7 @@ private struct SavedLogFileView: View {
     var body: some View {
         Group {
             if let document = model.document {
-                SavedLogTextList(document: document, kind: entry.kind)
+                SavedLogTextList(document: document)
             } else if let error = model.loadError {
                 if model.loadErrorIsRetryable {
                     ProxyCatLoadFailureView(message: error) {
@@ -204,7 +172,6 @@ private struct SavedLogFileView: View {
 
 private struct SavedLogTextList: View {
     let document: SavedLogDocument
-    let kind: SavedLogFileInfo.Kind
 
     private var lineNumberWidth: CGFloat {
         max(28, CGFloat(String(max(document.lines.count, 1)).count) * 8 + 10)
@@ -230,7 +197,7 @@ private struct SavedLogTextList: View {
 
             Section {
                 ForEach(document.lines) { line in
-                    SavedLogLineRow(line: line, kind: kind, lineNumberWidth: lineNumberWidth)
+                    SavedLogLineRow(line: line, lineNumberWidth: lineNumberWidth)
                         .listRowSeparator(.hidden)
                         .listRowInsets(EdgeInsets(top: 2, leading: 8, bottom: 2, trailing: 8))
                 }
@@ -241,9 +208,7 @@ private struct SavedLogTextList: View {
 }
 
 private struct SavedLogLineRow: View {
-    @Environment(\.timeZone) private var timeZone
     let line: SavedLogLine
-    let kind: SavedLogFileInfo.Kind
     let lineNumberWidth: CGFloat
 
     var body: some View {
@@ -254,7 +219,7 @@ private struct SavedLogLineRow: View {
                 .frame(width: lineNumberWidth, alignment: .trailing)
                 .textSelection(.disabled)
 
-            Text(verbatim: line.text.isEmpty ? " " : line.displayText(kind: kind, timeZone: timeZone))
+            Text(verbatim: line.text.isEmpty ? " " : line.text)
                 .font(.system(.caption2, design: .monospaced))
                 .foregroundStyle(.primary)
                 .textSelection(.enabled)

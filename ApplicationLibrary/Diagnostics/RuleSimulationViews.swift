@@ -60,12 +60,23 @@ struct RuleSourceView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                if let scope = rule.scope {
-                    Text(verbatim: scope)
+                if rule.module {
+                    if let scope = rule.scope, let id = UUID(uuidString: scope),
+                       let source = ModuleStore.shared.modules.first(where: { $0.id == id }) {
+                        NavigationLink {
+                            ModuleEditorView(module: source, remote: !source.url.isEmpty)
+                        } label: {
+                            Label(source.name, systemImage: "puzzlepiece.extension")
+                        }
+                    } else {
+                        Text("Module rules")
+                    }
+                    Text(verbatim: "#\(rule.line)")
                 } else {
-                    Text(rule.module ? LocalizedStringKey("Module rules") : "Profile rules")
+                    if let scope = rule.scope { Text(verbatim: scope) }
+                    else { Text("Profile rules") }
+                    Text(verbatim: "#\(rule.position)")
                 }
-                Text(verbatim: "#\(rule.position)")
             }
             .font(.caption.weight(.medium))
             .foregroundStyle(.secondary)

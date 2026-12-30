@@ -42,8 +42,13 @@ public final class SettingsChangeCoordinator {
             case .connected: return .ready
             }
         }, readAppliedProfile: {
-            try? await MihomoController(transport: commandClient).appliedProfileID()
-        }, refreshLogLevel: { try await commandClient.refreshLogLevel() }, reload: { try await commandClient.reload() })
+            try? await MeowController(transport: commandClient).appliedProfileID()
+        }, refreshLogLevel: { try await commandClient.refreshLogLevel() }, reload: {
+            try await Task.detached(priority: .userInitiated) {
+                try SurgeCertificate.requireTrustIfNeeded()
+            }.value
+            try await commandClient.reload()
+        })
     }
 
     init(center: NotificationCenter, availability: @MainActor @Sendable @escaping () -> Availability,
@@ -63,16 +68,19 @@ public final class SettingsChangeCoordinator {
         for task in tasks { task.cancel() }
         tasks.removeAll()
 
-        for name in [ProfileStore.activeContentDidChange, AppConfiguration.runtimeSettingsDidChange] {
-            let changes = center.notifications(named: name)
-            tasks.append(Task { @MainActor [weak self] in
-                for await _ in changes {
-                    guard !Task.isCancelled else { return }
-                    self?.needsReload = true
-                    await self?.applyPendingReload()
-                }
-            })
-        }
+        // Both notifications mean “read the latest files”. Buffer them
+        // together at post time, even if the main actor is busy reconnecting.
+        // A write during an in-flight reload still schedules another pass.
+        let (edits, signal) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let observers = EditObservers(center: center, signal: signal)
+        signal.onTermination = { _ in observers.cancel() }
+        tasks.append(Task { @MainActor [weak self] in
+            for await _ in edits {
+                guard !Task.isCancelled else { return }
+                self?.needsReload = true
+                await self?.applyPendingReload()
+            }
+        })
         tasks.append(Task { @MainActor [weak self, availability] in
             for await state in Observed.values(availability) {
                 guard !Task.isCancelled else { return }
@@ -156,5 +164,25 @@ public final class SettingsChangeCoordinator {
             }
         }
         return result
+    }
+}
+
+// The observer tokens are immutable after registration. NotificationCenter
+// permits removal from the stream's cancellation thread.
+private final class EditObservers: @unchecked Sendable {
+    private let center: NotificationCenter
+    private let tokens: [NSObjectProtocol]
+
+    @MainActor init(center: NotificationCenter, signal: AsyncStream<Void>.Continuation) {
+        self.center = center
+        tokens = [ProfileStore.activeContentDidChange, AppConfiguration.runtimeSettingsDidChange].map { name in
+            center.addObserver(forName: name, object: nil, queue: nil) { _ in
+                signal.yield(())
+            }
+        }
+    }
+
+    func cancel() {
+        for token in tokens { center.removeObserver(token) }
     }
 }

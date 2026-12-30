@@ -33,12 +33,10 @@ APPLE_PLATFORMS = ("ios", "macos")
 DEFAULT_GEO_BASE = (
     "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/refs/heads/release"
 )
-# `<remote>[:<local>]` — the release branch ships GeoLite2-ASN.mmdb while
-# the app expects ASN.mmdb in its working directory.
+# Map upstream filenames to the case-sensitive defaults in meow-config.
 GEO_FILES: tuple[tuple[str, str], ...] = (
-    ("geoip.dat", "geoip.dat"),
     ("geosite.dat", "geosite.dat"),
-    ("country.mmdb", "country.mmdb"),
+    ("country.mmdb", "Country.mmdb"),
     ("GeoLite2-ASN.mmdb", "ASN.mmdb"),
 )
 DEFAULT_UI_TARBALL = (

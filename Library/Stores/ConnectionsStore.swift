@@ -7,17 +7,8 @@ public enum ConnectionSortOrder: CaseIterable, Hashable, Sendable {
     case speed
 }
 
-/// Polls mihomo's `/connections` over the App-Group Unix-domain socket
-/// once per second and exposes the live list to SwiftUI. One instance
-/// per ConnectionsView appearance — not a shared singleton, so the
-/// poller is torn down when the user leaves the screen.
-///
-/// Replaced an earlier WebSocket implementation that ran over the
-/// loopback HTTP listener. The wire shape is identical (mihomo's
-/// connectionRouter returns the same snapshot JSON whether the request
-/// upgrades or not), so the rate of UI refresh is the same — it just
-/// rides the command IPC now and stays up regardless of the user's
-/// "Disable Web Controller" toggle.
+/// Polls /connections over the private socket once per second while the
+/// screen is open. The Web dashboard may be disabled independently.
 @MainActor @Observable
 public final class ConnectionsStore {
     public private(set) var connections: [Connection] = []
@@ -54,7 +45,7 @@ public final class ConnectionsStore {
     /// `speedGroupByName`. Useful for color-coding rows by outbound.
     public private(set) var speedByChain: [String: Int64] = [:]
 
-    @ObservationIgnored private let controller: MihomoController
+    @ObservationIgnored private let controller: MeowController
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     @ObservationIgnored private var filterDebounceTask: Task<Void, Never>?
     @ObservationIgnored private var appliedQuery = ""
@@ -72,7 +63,7 @@ public final class ConnectionsStore {
     private static let pollInterval: Duration = .milliseconds(1_000)
 
     public init(transport: any ControllerTransport) {
-        self.controller = MihomoController(transport: transport)
+        self.controller = MeowController(transport: transport)
     }
 
     private func scheduleFilterDebounce() {

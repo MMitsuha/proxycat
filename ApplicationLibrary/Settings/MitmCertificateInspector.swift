@@ -1,5 +1,4 @@
 import Library
-import Security
 import SwiftUI
 
 struct MitmCertificateStatus: Equatable, Sendable {
@@ -12,6 +11,7 @@ struct MitmCertificateStatus: Equatable, Sendable {
 
     var kind: Kind
     var url: URL?
+    var fingerprint = ""
 
     static let missing = MitmCertificateStatus(kind: .missing, url: nil)
 
@@ -53,9 +53,9 @@ struct MitmCertificateStatus: Equatable, Sendable {
             return "After opening the certificate, install the downloaded profile in iOS Settings > General > VPN & Device Management, then enable full trust in Settings > General > About > Certificate Trust Settings."
             #endif
         case .trusted:
-            return "The local MITM root CA is trusted by iOS. HTTPS rewriting can work for profiles that enable MITM."
+            return "The local certificate is trusted. Only approved Surge hostnames are eligible for HTTPS rewriting."
         case .invalid:
-            return "The certificate file is invalid. Install again to create a fresh certificate."
+            return "The local certificate could not be verified. HTTPS rewriting is unavailable."
         }
     }
 }
@@ -84,70 +84,8 @@ enum MitmCertificateInspector {
     }
 
     static func status(createIfNeeded: Bool) throws -> MitmCertificateStatus {
-        let url = try certificateURL(createIfNeeded: createIfNeeded)
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            return .missing
-        }
-        guard FileManager.default.fileExists(atPath: FilePath.mitmPrivateKeyFile.path) else {
-            return MitmCertificateStatus(kind: .invalid, url: url)
-        }
-
-        let trusted: Bool
-        do {
-            trusted = try isTrustedForHTTPS()
-        } catch {
-            return MitmCertificateStatus(kind: .invalid, url: url)
-        }
-        return MitmCertificateStatus(
-            kind: trusted ? .trusted : .notTrusted,
-            url: url
-        )
-    }
-
-    private static func certificateURL(createIfNeeded: Bool) throws -> URL {
-        if createIfNeeded {
-            LibmihomoBridge.setHomeDir(FilePath.workingDirectory.path)
-            return try LibmihomoBridge.ensureMitmCertificate()
-        }
-        return FilePath.mitmCertificateFile
-    }
-
-    private static func certificates(fromPEM data: Data) -> [SecCertificate] {
-        guard let pem = String(data: data, encoding: .ascii) else {
-            guard let certificate = SecCertificateCreateWithData(nil, data as CFData) else { return [] }
-            return [certificate]
-        }
-
-        var certificates: [SecCertificate] = []
-        var searchStart = pem.startIndex
-        while let begin = pem.range(of: "-----BEGIN CERTIFICATE-----", range: searchStart..<pem.endIndex),
-              let end = pem.range(of: "-----END CERTIFICATE-----", range: begin.upperBound..<pem.endIndex) {
-            let base64 = pem[begin.upperBound..<end.lowerBound]
-                .components(separatedBy: .whitespacesAndNewlines)
-                .joined()
-            if let der = Data(base64Encoded: base64),
-               let certificate = SecCertificateCreateWithData(nil, der as CFData) {
-                certificates.append(certificate)
-            }
-            searchStart = end.upperBound
-        }
-        return certificates
-    }
-
-    private static func isTrustedForHTTPS() throws -> Bool {
-        let probeHost = "mitm.mihomo"
-        let chain = certificates(fromPEM: try LibmihomoBridge.mitmTrustProbePEM(host: probeHost))
-        guard !chain.isEmpty else { return false }
-
-        var trust: SecTrust?
-        let status = SecTrustCreateWithCertificates(
-            chain as CFArray,
-            SecPolicyCreateSSL(true, probeHost as CFString),
-            &trust
-        )
-        guard status == errSecSuccess, let trust else {
-            return false
-        }
-        return SecTrustEvaluateWithError(trust, nil)
+        let info = try SurgeCertificate.status(createIfNeeded: createIfNeeded)
+        guard let url = info.url else { return .missing }
+        return MitmCertificateStatus(kind: info.trusted ? .trusted : .notTrusted, url: url, fingerprint: info.fingerprint)
     }
 }

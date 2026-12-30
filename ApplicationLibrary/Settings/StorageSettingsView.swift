@@ -30,7 +30,7 @@ struct StorageSettingsView: View {
                 }
                 .disabled(cacheBytes == 0 || isClearing)
             } footer: {
-                Text("Removes the rule-provider cache, downloaded GeoIP / GeoSite databases, and the downloaded external UI. mihomo re-fetches them on next start. Bundled assets are preserved.")
+                Text("Clears cached providers. Profiles, modules, bundled assets, certificates and saved captures are kept.")
             }
 
             Section {

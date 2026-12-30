@@ -210,7 +210,6 @@ private struct ProxyMemberGrid<Content: View>: View {
 }
 
 private struct ProxyMemberCard: View {
-    @State private var showingScripts = false
     let member: ProxyMember
     let order: ProxySortOrder
     let url: String
@@ -236,23 +235,6 @@ private struct ProxyMemberCard: View {
                     Label("Quality history", systemImage: "chart.xyaxis.line")
                 }
             }
-            if member.node?.isGroup == false {
-                Button { showingScripts = true } label: {
-                    Label("Node Scripts", systemImage: "terminal")
-                }
-                .accessibilityIdentifier("proxies.scripts.\(member.name)")
-            }
-        }
-        .sheet(isPresented: $showingScripts) {
-            NavigationStack {
-                ScriptJobsView(node: member.name)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Done") { showingScripts = false }
-                        }
-                    }
-            }
-            .proxyCatSheetFrame(minWidth: 480, minHeight: 360)
         }
     }
 

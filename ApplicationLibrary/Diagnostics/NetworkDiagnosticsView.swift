@@ -53,7 +53,7 @@ struct NetworkDiagnosticsView: View {
         }
         .task(id: revision) {
             guard ready else { return }
-            let proxies = try? await MihomoController(transport: client).proxies()
+            let proxies = try? await MeowController(transport: client).proxies()
             guard !Task.isCancelled, let proxies else { return }
             groups = proxies.values.filter { $0.isGroup && $0.hidden != true }
                 .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -61,7 +61,7 @@ struct NetworkDiagnosticsView: View {
         .task(id: running) {
             guard running else { return }
             do {
-                let controller = ready ? MihomoController(transport: client) : nil
+                let controller = ready ? MeowController(transport: client) : nil
                 let result = try await NetworkDiagnostics.run(
                     host: host, vpnConnected: profile.isConnected, controller: controller,
                     group: group.isEmpty ? nil : group, direct: direct
@@ -149,7 +149,7 @@ struct NetworkDiagnosticsView: View {
             } else if ready {
                 Text("Checks DNS and HTTPS for this site. Select a group to test its route separately.")
             } else {
-                Text("Checks system DNS and HTTPS. Connect the VPN to test mihomo and proxy groups.")
+                Text("Checks system DNS and HTTPS. Connect the VPN to test meow-rs and proxy groups.")
             }
         }
     }
@@ -219,7 +219,7 @@ private extension NetworkReport.Check {
         case .vpn: "VPN"
         case .controller: String(localized: "Core connection")
         case .systemDNS: String(localized: "System DNS")
-        case .coreDNS: String(localized: "mihomo DNS")
+        case .coreDNS: String(localized: "meow-rs DNS")
         case .https: "HTTPS"
         case .proxyGroup: String(localized: "Proxy Group")
         case .direct: String(localized: "Direct connection")

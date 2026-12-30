@@ -17,7 +17,19 @@
     <array>
         <dict>
             <key>CFBundleTypeName</key>
-            <string>Mihomo Profile</string>
+            <string>Surge Module</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>io.proxycat.surge-module</string>
+            </array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>ProxyCat YAML Profile</string>
             <key>CFBundleTypeRole</key>
             <string>Editor</string>
             <key>LSHandlerRank</key>
@@ -40,6 +52,19 @@
     <array>
         <string>_proxycat._tcp</string>
     </array>
+    <key>UTImportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>io.proxycat.surge-module</string>
+            <key>UTTypeConformsTo</key>
+            <array><string>public.plain-text</string></array>
+            <key>UTTypeDescription</key>
+            <string>Surge Module</string>
+            <key>UTTypeTagSpecification</key>
+            <dict><key>public.filename-extension</key><array><string>sgmodule</string></array></dict>
+        </dict>
+    </array>
     <key>UTExportedTypeDeclarations</key>
     <array>
         <dict>
@@ -50,7 +75,7 @@
                 <string>public.yaml</string>
             </array>
             <key>UTTypeDescription</key>
-            <string>Mihomo Profile</string>
+            <string>ProxyCat YAML Profile</string>
             <key>UTTypeTagSpecification</key>
             <dict>
                 <key>public.filename-extension</key>

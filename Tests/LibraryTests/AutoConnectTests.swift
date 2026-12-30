@@ -858,6 +858,24 @@ import Testing
         withExtendedLifetime(coordinator) {}
     }
 
+    @Test func burstOfEditsBeforeTheMainActorResumesReadsTheLatestSnapshotOnce() async throws {
+        let session = Session()
+        session.availability = .ready
+        let center = NotificationCenter()
+        let coordinator = SettingsChangeCoordinator(center: center, availability: { session.availability },
+                                                   refreshLogLevel: {}, reload: { session.reloads += 1 })
+        coordinator.start()
+        for _ in 0..<8 {
+            center.post(name: ProfileStore.activeContentDidChange, object: nil)
+            center.post(name: AppConfiguration.runtimeSettingsDidChange, object: nil)
+        }
+        let deadline = ContinuousClock.now + .seconds(2)
+        while session.reloads == 0, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<16 { await Task.yield() }
+        #expect(session.reloads == 1)
+        withExtendedLifetime(coordinator) {}
+    }
+
     @Test func editsWhileCommandClientReconnectsReloadLatestSettingsOnce() async throws {
         let session = Session()
         let center = NotificationCenter()

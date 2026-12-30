@@ -3,49 +3,27 @@ import Testing
 @testable import Library
 
 @Suite struct SavedLogFileTests {
-    @Test func listingRetainsActiveFilesAndTheLatestSessionsOfEachKind() throws {
+    @Test func listingRetainsActiveFilesAndTheLatestSessions() throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
 
-        let files = (10...21).map { directory.appendingPathComponent("mihomo-20260511-1200\($0).log") }
-        let host = directory.appendingPathComponent("proxycat-20260511-120000.log")
+        let files = (10...21).map { directory.appendingPathComponent("proxycat-20260511-1200\($0).log") }
+        let host = directory.appendingPathComponent("other-20260511-120000.log")
         let unmanaged = directory.appendingPathComponent("notes.log")
         for file in files + [host, unmanaged] { try Data().write(to: file) }
 
         let all = StorageMaintenance.savedLogs(in: directory, activePaths: [], policy: .keepAll)
-        #expect(all.count == files.count + 1)
+        #expect(all.count == files.count)
         let active = try #require(all.first { $0.fileName == files[0].lastPathComponent })
         let logs = StorageMaintenance.savedLogs(in: directory, activePaths: [active.url.path], policy: .last10)
         #expect(logs.filter(\.isActive).map(\.fileName) == [active.fileName])
-        #expect(logs.filter { $0.kind == .proxycat }.map(\.fileName) == [host.lastPathComponent])
-        let retained = logs.filter { $0.kind == .mihomo && !$0.isActive }
+        #expect(FileManager.default.fileExists(atPath: host.path))
+        let retained = logs.filter { !$0.isActive }
         #expect(retained.map(\.fileName) == files.suffix(10).reversed().map(\.lastPathComponent))
         #expect(!FileManager.default.fileExists(atPath: files[1].path))
         #expect(FileManager.default.fileExists(atPath: unmanaged.path))
-    }
-
-    @Test func displaysLegacyAndOffsetMihomoLinesInTheViewerTimeZone() throws {
-        let zone = try #require(TimeZone(identifier: "America/Los_Angeles"))
-        let samples = [
-            ("2026-03-08T09:59:59.999 [INFO] 中文  ", "2026-03-08T01:59:59.999-08:00 [INFO] 中文  "),
-            ("2026-03-08T18:00:00.130+08:00 [WARN] x", "2026-03-08T03:00:00.130-07:00 [WARN] x"),
-            ("=== mihomo session started 2026-03-08T00:30:00Z ===", "=== mihomo session started 2026-03-07T16:30:00-08:00 ==="),
-            ("=== mihomo session ended 2026-03-08T18:00:01+08:00 ===", "=== mihomo session ended 2026-03-08T03:00:01-07:00 ==="),
-        ]
-        for (raw, expected) in samples {
-            let line = SavedLogLine(number: 1, text: raw)
-            #expect(line.displayText(kind: .mihomo, timeZone: zone) == expected)
-            #expect(line.displayText(kind: .proxycat, timeZone: zone) == raw)
-        }
-    }
-
-    @Test func leavesNonTimestampedLinesIntact() {
-        for raw in ["", "malformed", "continued at 2026-03-08T09:59:59Z", "2026-03-08T09:59:59.999 user data"] {
-            let line = SavedLogLine(number: 2, text: raw)
-            #expect(line.displayText(kind: .mihomo, timeZone: .gmt) == raw)
-        }
     }
 
     @Test func decodesUTF8ChineseWithoutReplacement() {
@@ -82,8 +60,7 @@ import Testing
         ])
     }
 
-    @Test func managedLogFilePrefixesIncludeMihomoAndProxyCat() {
-        #expect(StorageMaintenance.isManagedSavedLogFile(URL(fileURLWithPath: "/tmp/mihomo-20260511-120000.log")))
+    @Test func managedLogFilePrefixesIncludeProxyCatOnly() {
         #expect(StorageMaintenance.isManagedSavedLogFile(URL(fileURLWithPath: "/tmp/proxycat-20260511-120000.log")))
         #expect(!StorageMaintenance.isManagedSavedLogFile(URL(fileURLWithPath: "/tmp/other-20260511-120000.log")))
         #expect(!StorageMaintenance.isManagedSavedLogFile(URL(fileURLWithPath: "/tmp/proxycat-20260511-120000.txt")))
@@ -117,33 +94,10 @@ import Testing
 }
 
 @Suite struct SavedLogFileInfoTests {
-    @Test func parsesLegacyMihomoFilenameAsUTC() throws {
-        let url = URL(fileURLWithPath: "/tmp/mihomo-20260511-141233.log")
-        let info = SavedLogFileInfo.parse(
-            url: url,
-            size: 1024,
-            modifiedAt: .distantPast,
-            isActive: false
-        )
-        let expected = try Date.ISO8601FormatStyle().parse("2026-05-11T14:12:33Z")
-        #expect(info?.kind == .mihomo)
-        #expect(info?.url == url)
-        #expect(info?.size == 1024)
-        #expect(info?.startedAt == expected)
-        #expect(info?.isActive == false)
-    }
-
-    @Test func parsesOffsetAndCollisionSuffixInMihomoFilenames() throws {
-        let expected = try Date.ISO8601FormatStyle().parse("2026-05-11T14:12:33Z")
-        for timestamp in ["20260511-221233+0800", "20260511-071233-0700-2", "20260511-141233+0000-1"] {
-            let info = SavedLogFileInfo.parse(
-                url: URL(fileURLWithPath: "/tmp/mihomo-\(timestamp).log"),
-                size: 0,
-                modifiedAt: .distantPast,
-                isActive: false
-            )
-            #expect(info?.startedAt == expected)
-        }
+    @Test func leavesForeignLogsUntouched() {
+        let url = URL(fileURLWithPath: "/tmp/legacy-20260511-141233+0000.log")
+        #expect(!StorageMaintenance.isManagedSavedLogFile(url))
+        #expect(SavedLogFileInfo.parse(url: url, size: 1024, modifiedAt: .distantPast, isActive: false) == nil)
     }
 
     @Test func parsesProxyCatFilename() {
@@ -154,7 +108,6 @@ import Testing
             isActive: true
         )
         #expect(info?.startedAt == makeLocalDate(year: 2026, month: 5, day: 11, hour: 14, minute: 12, second: 33))
-        #expect(info?.kind == .proxycat)
         #expect(info?.isActive == true)
     }
 
@@ -163,13 +116,13 @@ import Testing
         // start in the same wall-clock second. The suffix must not
         // affect the parsed startedAt.
         let suffixed = SavedLogFileInfo.parse(
-            url: URL(fileURLWithPath: "/tmp/mihomo-20260511-141233-2.log"),
+            url: URL(fileURLWithPath: "/tmp/proxycat-20260511-141233-2.log"),
             size: 0,
             modifiedAt: .distantPast,
             isActive: false
         )
         let plain = SavedLogFileInfo.parse(
-            url: URL(fileURLWithPath: "/tmp/mihomo-20260511-141233.log"),
+            url: URL(fileURLWithPath: "/tmp/proxycat-20260511-141233.log"),
             size: 0,
             modifiedAt: .distantPast,
             isActive: false
@@ -191,7 +144,7 @@ import Testing
         // pruner relies on this returning nil to skip suspect
         // files instead of letting them poison the retention sort.
         #expect(SavedLogFileInfo.parse(
-            url: URL(fileURLWithPath: "/tmp/mihomo-not-a-date.log"),
+            url: URL(fileURLWithPath: "/tmp/proxycat-not-a-date.log"),
             size: 0,
             modifiedAt: .distantPast,
             isActive: false
@@ -200,7 +153,7 @@ import Testing
 
     @Test func rejectsTimestampWithoutTimePart() {
         #expect(SavedLogFileInfo.parse(
-            url: URL(fileURLWithPath: "/tmp/mihomo-20260511.log"),
+            url: URL(fileURLWithPath: "/tmp/proxycat-20260511.log"),
             size: 0,
             modifiedAt: .distantPast,
             isActive: false
@@ -209,20 +162,17 @@ import Testing
 
     @Test func rejectsNonLogExtension() {
         #expect(SavedLogFileInfo.parse(
-            url: URL(fileURLWithPath: "/tmp/mihomo-20260511-120000.txt"),
+            url: URL(fileURLWithPath: "/tmp/proxycat-20260511-120000.txt"),
             size: 0,
             modifiedAt: .distantPast,
             isActive: false
         ) == nil)
     }
 
-    @Test func kindMatchingOnlyChecksPrefixAndExtension() {
-        // The cheap "is this our file" check used by isManagedSavedLogFile
-        // intentionally doesn't validate the date — that's parse()'s job.
-        #expect(SavedLogFileInfo.Kind.matching(filename: "mihomo-anything.log") == .mihomo)
-        #expect(SavedLogFileInfo.Kind.matching(filename: "proxycat-something.log") == .proxycat)
-        #expect(SavedLogFileInfo.Kind.matching(filename: "mihomo-anything.txt") == nil)
-        #expect(SavedLogFileInfo.Kind.matching(filename: "random.log") == nil)
+    @Test func recognizesOnlySessionLogNames() {
+        #expect(SavedLogFileInfo.isSessionFile("proxycat-something.log"))
+        #expect(!SavedLogFileInfo.isSessionFile("proxycat-anything.txt"))
+        #expect(!SavedLogFileInfo.isSessionFile("random.log"))
     }
 
     private func makeLocalDate(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int) -> Date {

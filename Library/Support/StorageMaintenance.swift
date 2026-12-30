@@ -61,10 +61,7 @@ public enum StorageMaintenance {
         logPruningQueue.async { pruneSavedLogs(policy: policy) }
     }
 
-    /// Enforce the user's saved-log retention policy. Counts only
-    /// managed per-session log files in `logsDirectory`, grouping
-    /// mihomo and proxycat logs separately so "last 10" keeps both
-    /// sides of roughly the last 10 sessions.
+    /// Enforce the saved-log retention policy for unified session files.
     /// Files the extension is currently writing to are always
     /// preserved — deleting an open inode silently keeps growing it.
     /// This performs synchronous file I/O. UI callers use scheduleLogPruning.
@@ -103,23 +100,11 @@ public enum StorageMaintenance {
         let candidates = entries.lazy.filter { !$0.isActive }
         var attemptedRemoval = false
 
-        // Sort by startedAt desc, with a filename tiebreak so two
-        // sessions that opened in the same wall-clock second
-        // (writer appends `-N` to the second one's filename) have a
-        // deterministic order. Pruning then picks the same survivor
-        // every run, which matters because the user may delete by
-        // hand from the list and expect retention to keep "the same
-        // ones" next time. Retention drops the oldest *sessions* —
-        // going by mtime would let an active session's last write
-        // reorder old, finished sessions and accidentally evict a
-        // sibling kind on the same disk write.
-        for entries in Dictionary(grouping: candidates, by: \.kind).values {
-            guard entries.count > keep else { continue }
+        // Use the session start and filename so writes to an active
+        // session cannot change which completed files are pruned.
+        for entry in candidates.sorted(by: orderByStartedAtDesc).dropFirst(keep) {
             attemptedRemoval = true
-            let sorted = entries.sorted(by: orderByStartedAtDesc)
-            for entry in sorted.dropFirst(keep) {
-                try? FileManager.default.removeItem(at: entry.url)
-            }
+            try? FileManager.default.removeItem(at: entry.url)
         }
         return attemptedRemoval
     }
@@ -137,7 +122,7 @@ public enum StorageMaintenance {
     }
 
     public static func isManagedSavedLogFile(_ url: URL) -> Bool {
-        SavedLogFileInfo.Kind.matching(filename: url.lastPathComponent) != nil
+        SavedLogFileInfo.isSessionFile(url.lastPathComponent)
     }
 
     static let cacheClearTokenName = ".cache-clear-token"

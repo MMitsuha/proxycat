@@ -116,8 +116,7 @@ public final class ExtensionEnvironment {
         }
         _ = await assetInstall.value
 
-        // Wait for the geo databases above so the bundled default YAML
-        // (which contains GEOIP rules) validates successfully.
+        // Host-side validation and the extension use the same asset root.
         await ProfileStore.shared.seedDefaultProfileIfNeeded()
 
         // Keep the LAN web editor in sync with the host-only preference.

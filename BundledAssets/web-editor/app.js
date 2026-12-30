@@ -1,4 +1,70 @@
 (() => {
+  // Match the native app when opened from a Chinese-language browser.
+  const chinese = /^zh(?:-Hans|-CN|-SG|$)/i.test(navigator.language);
+  const labels = {
+    "Web Editor": "网页编辑器",
+    "Connect to ProxyCat": "连接到 ProxyCat",
+    "In ProxyCat, open": "在 ProxyCat 中打开",
+    "Settings → Web Editor": "设置 → 网页编辑器",
+    ". Open the copied link directly, or use": "。直接打开复制的链接，或点按",
+    "Copy Token": "复制令牌",
+    "and paste it below.": "并粘贴到下方。",
+    "Access token": "访问令牌",
+    "Open editor": "打开编辑器",
+    "Keep ProxyCat open on your device and use a trusted local network.": "请保持设备上的 ProxyCat 在前台打开，并使用可信的局域网。",
+    "Keep ProxyCat open on your device. Use a trusted local network.": "请保持设备上的 ProxyCat 在前台打开，并使用可信的局域网。",
+    "Profiles": "配置",
+    "Refresh profiles": "刷新配置",
+    "New profile": "新建配置",
+    "Profile workspace": "配置工作区",
+    "Profile editor": "配置编辑器",
+    "Profile name": "配置名称",
+    "Delete": "删除",
+    "Save": "保存",
+    "Activate": "启用",
+    "Reapply": "重新应用",
+    "Connected": "已连接",
+    "Connecting…": "连接中…",
+    "Disconnected": "已断开",
+    "Token required": "需要令牌",
+    "Unsaved changes": "未保存的更改",
+    "The next update will overwrite your local changes to this profile.": "下次更新会覆盖你对该配置的本地修改。",
+    "Changes are validated by meow-rs on save.": "保存时由 meow-rs 校验配置。",
+    "The access token is invalid or expired.": "访问令牌无效或已过期。",
+    "Could not reach ProxyCat. Keep the app open and try again.": "无法连接 ProxyCat。请保持应用在前台打开，然后重试。",
+    "Local": "本地",
+    "Remote": "订阅",
+    "Selected · ": "当前 · ",
+    "No profiles yet": "暂无配置",
+    "Select a profile": "选择配置",
+    "Create a profile to start editing YAML.": "新建配置后即可编辑 YAML。",
+    "Choose a profile from the list to edit its YAML.": "请从列表中选择要编辑的配置。",
+    "Discard unsaved changes?": "放弃未保存的更改？",
+    "New Profile": "新建配置",
+    "Profile saved.": "配置已保存。",
+    "Profile selected, but the tunnel could not reload. Reapply or reconnect the VPN.": "已选择配置，隧道重载失败。请重新应用或重连 VPN。",
+    "Profile applied to the running VPN.": "配置已应用到当前 VPN。",
+    "Profile selected. Tunnel reload pending.": "已选择配置，等待隧道重载。",
+    "Profile selected for the next VPN connection.": "已选择配置，下次连接 VPN 时生效。",
+    "Profile deleted.": "配置已删除。",
+  };
+  const localize = (text) => chinese && Object.hasOwn(labels, text) ? labels[text] : text;
+  if (chinese) {
+    document.documentElement.lang = "zh-Hans";
+    document.title = "ProxyCat 网页编辑器";
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      const text = node.nodeValue.trim();
+      if (Object.hasOwn(labels, text)) node.nodeValue = node.nodeValue.replace(text, labels[text]);
+    }
+    for (const element of document.querySelectorAll("[aria-label], [title]")) {
+      for (const attr of ["aria-label", "title"]) {
+        if (element.hasAttribute(attr)) element.setAttribute(attr, localize(element.getAttribute(attr)));
+      }
+    }
+  }
+
   const $ = (id) => document.getElementById(id);
   const connection = $("connection");
   const loginView = $("loginView");
@@ -28,13 +94,13 @@
 
   function setConnection(state, text) {
     connection.dataset.state = state;
-    $("statusText").textContent = text;
+    $("statusText").textContent = localize(text);
   }
 
   function setFeedback(output, message = "", isError = false) {
     output.classList.toggle("is-error", isError);
     output.hidden = !message;
-    output.textContent = message;
+    output.textContent = localize(message);
   }
 
   function showFeedback(message, isError) {
@@ -69,7 +135,7 @@
     const isActive = profileSummary(current?.id)?.isActive;
     nameInput.readOnly = yamlInput.readOnly = tokenInput.readOnly = busy;
     newBtn.disabled = refreshBtn.disabled = $("tokenBtn").disabled = busy;
-    activateBtn.textContent = isActive ? "Reapply" : "Activate";
+    activateBtn.textContent = localize(isActive ? "Reapply" : "Activate");
     deleteBtn.disabled = busy || !current;
     for (const row of profileList.querySelectorAll("button")) {
       row.setAttribute("aria-disabled", String(busy));
@@ -159,10 +225,10 @@
       const icon = span("icon-file");
       icon.setAttribute("aria-hidden", "true");
       const label = span("profile-label");
-      const source = profile.hasRemote ? "Remote" : "Local";
+      const source = localize(profile.hasRemote ? "Remote" : "Local");
       label.append(
         span("profile-name", profile.name),
-        span("profile-meta", profile.isActive ? "Selected · " + source : source),
+        span("profile-meta", profile.isActive ? localize("Selected · ") + source : source),
       );
       row.append(icon, label);
       item.append(row);
@@ -224,15 +290,15 @@
 
   function showEmpty() {
     const noProfiles = profiles.length === 0;
-    $("emptyTitle").textContent = noProfiles ? "No profiles yet" : "Select a profile";
-    $("emptyText").textContent = noProfiles
+    $("emptyTitle").textContent = localize(noProfiles ? "No profiles yet" : "Select a profile");
+    $("emptyText").textContent = localize(noProfiles
       ? "Create a profile to start editing YAML."
-      : "Choose a profile from the list to edit its YAML.";
+      : "Choose a profile from the list to edit its YAML.");
     setDocument(null);
   }
 
   function canDiscard() {
-    return !dirty || window.confirm("Discard unsaved changes?");
+    return !dirty || window.confirm(localize("Discard unsaved changes?"));
   }
 
   function profilePath(id) {
@@ -276,7 +342,7 @@
     if (!canDiscard()) return;
     run(async () => {
       const { yaml } = await api("/api/default-profile");
-      setDocument(null, { name: "New Profile", yaml });
+      setDocument(null, { name: localize("New Profile"), yaml });
       nameInput.focus();
       nameInput.select();
     });
@@ -326,7 +392,7 @@
   });
 
   deleteBtn.addEventListener("click", () => {
-    if (!current || busy || !window.confirm('Delete profile "' + current.name + '"?')) return;
+    if (!current || busy || !window.confirm(chinese ? "删除配置“" + current.name + "”？" : 'Delete profile "' + current.name + '"?')) return;
     run(async () => {
       const id = current.id;
       await api(profilePath(id), {

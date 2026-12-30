@@ -22,6 +22,13 @@ struct MitmCertificateSettingsView: View {
                         .font(.caption.weight(.medium))
                 }
 
+                if !certificateStatus.fingerprint.isEmpty {
+                    LabeledContent {
+                        Text(verbatim: certificateStatus.fingerprint)
+                            .font(.caption.monospaced())
+                            .textSelection(.enabled)
+                    } label: { Text(verbatim: "SHA-256") }
+                }
                 Button {
                     installCertificate()
                 } label: {
@@ -62,6 +69,8 @@ struct MitmCertificateSettingsView: View {
     private func refreshCertificateStatus() async {
         if let status = try? await MitmCertificateInspector.loadStatus(createIfNeeded: false) {
             certificateStatus = status
+        } else {
+            certificateStatus = .init(kind: .invalid, url: nil)
         }
     }
 

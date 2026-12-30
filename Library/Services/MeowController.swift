@@ -70,7 +70,7 @@ public struct DelayResponse: Codable, Sendable {
 
 // MARK: - Errors
 
-public enum MihomoControllerError: LocalizedError {
+public enum MeowControllerError: LocalizedError {
     case requestFailed(status: Int, body: String)
     case transport(Error)
     case encoding(Error)
@@ -97,7 +97,7 @@ public enum MihomoControllerError: LocalizedError {
 
 /// Native UI requests use the private App Group socket independently of
 /// the optional Web listener. Decoders are configured once before use.
-public struct MihomoController: @unchecked Sendable {
+public struct MeowController: @unchecked Sendable {
     public static let defaultTestURL = "https://www.gstatic.com/generate_204"
     public static let defaultTimeoutMs = 5000
     public static let connectionsPollIntervalMs = 1_000
@@ -121,19 +121,19 @@ public struct MihomoController: @unchecked Sendable {
 
     /// `GET /proxies` → `{ "proxies": { name: Proxy } }`.
     @MainActor
-    public func proxies() async throws(MihomoControllerError) -> [String: Proxy] {
+    public func proxies() async throws(MeowControllerError) -> [String: Proxy] {
         try await get(ProxiesResponse.self, path: Self.makePath("proxies")).proxies
     }
 
     @MainActor
-    public func proxyProviders() async throws(MihomoControllerError) -> [String: ProxyProvider] {
+    public func proxyProviders() async throws(MeowControllerError) -> [String: ProxyProvider] {
         try await get(ProxyProvidersResponse.self, path: "/providers/proxies", using: connectionsDecoder).providers
     }
 
     /// The core lists group members by name. Ask the private command service
     /// for their providers only where a name maps to multiple proxies.
     @MainActor
-    func groupMemberSources(_ names: Set<String>) async throws(MihomoControllerError) -> [String: [String: [String]]] {
+    func groupMemberSources(_ names: Set<String>) async throws(MeowControllerError) -> [String: [String: [String]]] {
         guard !names.isEmpty else { return [:] }
         let body = try encode(names)
         let data: Data
@@ -149,7 +149,7 @@ public struct MihomoController: @unchecked Sendable {
 
     /// `PUT /proxies/{group}` body `{"name": <node>}`. 204 on success.
     @MainActor
-    public func select(group: String, name: String) async throws(MihomoControllerError) {
+    public func select(group: String, name: String) async throws(MeowControllerError) {
         let body = try encode(ProxySelectionRequest(name: name))
         let path = Self.makePath("proxies/\(Self.percentEncodeSegment(group))")
         _ = try await perform(
@@ -162,7 +162,7 @@ public struct MihomoController: @unchecked Sendable {
     }
 
     @MainActor
-    public func unpin(group: String) async throws(MihomoControllerError) {
+    public func unpin(group: String) async throws(MeowControllerError) {
         let path = Self.makePath("proxies/\(Self.percentEncodeSegment(group))")
         _ = try await perform(method: "DELETE", path: path, timeout: 5)
     }
@@ -174,7 +174,7 @@ public struct MihomoController: @unchecked Sendable {
         url: String,
         timeoutMs: Int,
         expectedStatus: String? = nil
-    ) async throws(MihomoControllerError) -> Int {
+    ) async throws(MeowControllerError) -> Int {
         let node = Self.percentEncodeSegment(name)
         let route = provider.map { "providers/proxies/\(Self.percentEncodeSegment($0))/\(node)/healthcheck" }
             ?? "proxies/\(node)/delay"
@@ -189,7 +189,7 @@ public struct MihomoController: @unchecked Sendable {
     }
 
     @MainActor
-    public func updateProxyProvider(name: String) async throws(MihomoControllerError) {
+    public func updateProxyProvider(name: String) async throws(MeowControllerError) {
         let path = Self.makePath("providers/proxies/\(Self.percentEncodeSegment(name))")
         _ = try await perform(method: "PUT", path: path, timeout: 30)
     }
@@ -206,7 +206,7 @@ public struct MihomoController: @unchecked Sendable {
         url: String? = nil,
         timeoutMs: Int? = nil,
         expectedStatus: String? = nil
-    ) async throws(MihomoControllerError) -> [String: Int] {
+    ) async throws(MeowControllerError) -> [String: Int] {
         let resolvedURL = url?.nonEmpty ?? Self.defaultTestURL
         let resolvedTimeout = timeoutMs ?? Self.defaultTimeoutMs
         let path = Self.makePath(
@@ -222,7 +222,7 @@ public struct MihomoController: @unchecked Sendable {
     /// this is a plain poll; the `interval` query keeps the wire shape
     /// identical to the WebSocket cadence the UI used previously.
     @MainActor
-    public func connections(timeout: TimeInterval = 5) async throws(MihomoControllerError) -> ConnectionsSnapshot {
+    public func connections(timeout: TimeInterval = 5) async throws(MeowControllerError) -> ConnectionsSnapshot {
         let path = Self.makePath(
             "connections",
             queryItems: [URLQueryItem(name: "interval", value: String(Self.connectionsPollIntervalMs))]
@@ -232,14 +232,14 @@ public struct MihomoController: @unchecked Sendable {
 
     /// `DELETE /connections/{id}`. 204 on success.
     @MainActor
-    public func closeConnection(id: String) async throws(MihomoControllerError) {
+    public func closeConnection(id: String) async throws(MeowControllerError) {
         let path = Self.makePath("connections/\(Self.percentEncodeSegment(id))")
         _ = try await perform(method: "DELETE", path: path, timeout: 5)
     }
 
     /// `DELETE /connections`. 204 on success.
     @MainActor
-    public func closeAllConnections() async throws(MihomoControllerError) {
+    public func closeAllConnections() async throws(MeowControllerError) {
         _ = try await perform(method: "DELETE", path: Self.makePath("connections"), timeout: 5)
     }
 
@@ -324,7 +324,7 @@ public struct MihomoController: @unchecked Sendable {
         _ type: T.Type,
         from data: Data,
         using decoder: JSONDecoder? = nil
-    ) async throws(MihomoControllerError) -> T {
+    ) async throws(MeowControllerError) -> T {
         do {
             return try await Task.detached { try (decoder ?? self.decoder).decode(type, from: data) }.value
         } catch {
@@ -332,7 +332,7 @@ public struct MihomoController: @unchecked Sendable {
         }
     }
 
-    private func encode<T: Encodable>(_ value: T) throws(MihomoControllerError) -> Data {
+    private func encode<T: Encodable>(_ value: T) throws(MeowControllerError) -> Data {
         do {
             return try JSONEncoder().encode(value)
         } catch {
@@ -346,7 +346,7 @@ public struct MihomoController: @unchecked Sendable {
         path: String,
         timeout: TimeInterval = 5,
         using decoder: JSONDecoder? = nil
-    ) async throws(MihomoControllerError) -> T {
+    ) async throws(MeowControllerError) -> T {
         let data = try await perform(method: "GET", path: path, timeout: timeout)
         return try await decode(type, from: data, using: decoder)
     }
@@ -358,7 +358,7 @@ public struct MihomoController: @unchecked Sendable {
         contentType: String? = nil,
         body: Data? = nil,
         timeout: TimeInterval
-    ) async throws(MihomoControllerError) -> Data {
+    ) async throws(MeowControllerError) -> Data {
         let request = ControllerHTTPRequest(
             method: method,
             path: path,
@@ -369,11 +369,11 @@ public struct MihomoController: @unchecked Sendable {
         do {
             response = try await transport.sendControllerRequest(request, timeout: timeout)
         } catch {
-            throw MihomoControllerError.transport(error)
+            throw MeowControllerError.transport(error)
         }
         guard response.isSuccess else {
             let bodyText = String(data: response.body, encoding: .utf8) ?? ""
-            throw MihomoControllerError.requestFailed(status: response.status, body: bodyText)
+            throw MeowControllerError.requestFailed(status: response.status, body: bodyText)
         }
         return response.body
     }

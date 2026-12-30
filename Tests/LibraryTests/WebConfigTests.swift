@@ -82,7 +82,7 @@ private func makeDirectory() throws -> URL {
 
 /// Guards the shipping posture that no browser-facing surface is exposed
 /// until the user opts in: the LAN web editor stays off, and the
-/// "Disable Web Controller" master switch starts on so mihomo binds
+/// "Disable Web Controller" master switch starts on so meow-rs binds
 /// neither its loopback HTTP controller nor the bundled Web UI.
 @Suite struct WebSurfaceDefaultsTests {
     @Test @MainActor func runtimeChangesRollBackWhenTheFileCannotBeWritten() throws {
@@ -104,7 +104,7 @@ private func makeDirectory() throws -> URL {
     }
 
     @Test @MainActor func missingRuntimeSettingsFileDisablesWebController() throws {
-        // The Go core reads the same file and applies its own default
+        // The Rust core reads the same file and applies its own default
         // when the host app has not written it yet, so both layers must
         // agree on the disabled-controller posture.
         let directory = try makeDirectory()
@@ -154,7 +154,7 @@ private func makeDirectory() throws -> URL {
     }
 }
 
-/// The auto latency test switch keeps the shipping posture: mihomo keeps
+/// The auto latency test switch keeps the shipping posture: meow-rs keeps
 /// running the node latency checks the profile configures until the user
 /// turns the switch off. A saved opt-out survives restarts, and a file
 /// written before the switch existed decodes as enabled.

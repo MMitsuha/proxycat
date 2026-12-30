@@ -186,40 +186,19 @@ struct BackupLogsTrafficStateE2ETests {
         #expect(liveDocument.lines.contains { $0.text.contains("[INFO] [Tunnel] tunnel ready 中文") })
         #expect(liveDocument.lines.contains { $0.text.contains("[ERROR] [Tunnel] transient failure") })
 
-        // 2. Seed historical mihomo logs (12 files), one active mihomo file, and one unmanaged note.
-        var mihomoFiles: [URL] = []
-        for second in 10..<22 {
-            let file = logsDir.appendingPathComponent("mihomo-20260511-1200\(second)+0000.log")
-            let body = "=== mihomo session started 2026-05-11T12:00:\(second)Z ===\n2026-05-11T12:00:\(second).250Z [INFO] line \(second)\n"
-            try Data(body.utf8).write(to: file)
-            mihomoFiles.append(file)
-        }
+        // Kernel output and extension events now share one session file.
+        let history = (10..<22).map { logsDir.appendingPathComponent("proxycat-20240511-1200\($0).log") }
         let unmanaged = logsDir.appendingPathComponent("readme.log")
-        try Data("keep me\n".utf8).write(to: unmanaged)
-
-        let allBeforePrune = StorageMaintenance.savedLogs(in: logsDir, activePaths: [], policy: .keepAll)
-        #expect(allBeforePrune.count == mihomoFiles.count + 1)
-        let activeMihomo = try #require(allBeforePrune.first { $0.fileName == mihomoFiles[0].lastPathComponent })
-        let retained = StorageMaintenance.savedLogs(
-            in: logsDir,
-            activePaths: [activeMihomo.url.path],
-            policy: .last10
-        )
-
-        #expect(retained.filter { $0.kind == .proxycat }.map(\.fileName) == [URL(fileURLWithPath: livePath).lastPathComponent])
-        #expect(retained.filter(\.isActive).map(\.fileName) == [activeMihomo.fileName])
-        let finishedMihomo = retained.filter { $0.kind == .mihomo && !$0.isActive }
-        #expect(finishedMihomo.count == 10)
-        #expect(finishedMihomo.first?.fileName == mihomoFiles.last?.lastPathComponent)
-        // Second oldest non-active mihomo file was pruned; unmanaged file remained intact.
-        #expect(!fm.fileExists(atPath: mihomoFiles[1].path))
+        for url in history + [unmanaged] {
+            try Data("[INFO] [meow-rs] sample\n".utf8).write(to: url)
+        }
+        let active = history[0].path
+        let retained = StorageMaintenance.savedLogs(in: logsDir, activePaths: [active, livePath], policy: .last10)
+        #expect(Set(retained.filter(\.isActive).map(\.url.path)) == Set([active, livePath]))
+        #expect(retained.filter { !$0.isActive }.map(\.url) == Array(history.suffix(10).reversed()))
+        #expect(!fm.fileExists(atPath: history[1].path))
         #expect(fm.fileExists(atPath: unmanaged.path))
-
-        // 3. Read a retained mihomo log and verify viewer timezone display conversion.
-        let mihomoDoc = try SavedLogFileReader.load(path: try #require(finishedMihomo.first?.url.path))
-        let tokyo = try #require(TimeZone(identifier: "Asia/Tokyo"))
-        #expect(mihomoDoc.lines[1].displayText(kind: .mihomo, timeZone: tokyo) == "2026-05-11T21:00:21.250+09:00 [INFO] line 21")
-        #expect(liveDocument.lines[1].displayText(kind: .proxycat, timeZone: tokyo) == liveDocument.lines[1].text)
+        #expect(try SavedLogFileReader.load(path: history[2].path).lines[0].text == "[INFO] [meow-rs] sample")
     }
 
     @MainActor

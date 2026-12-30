@@ -67,9 +67,9 @@ struct DNSToolboxView: View {
                 if !client.isConnected {
                     Text("Without VPN, use system DNS for A and AAAA. Connect for other records, caches and IP mappings.")
                 } else if mapping {
-                    Text("Looks up an existing IP mapping inside mihomo without sending a DNS request.")
+                    Text("Looks up an existing IP mapping inside meow-rs without sending a DNS request.")
                 } else {
-                    Text("A and AAAA queries compare system results with mihomo. The system resolver may use the VPN.")
+                    Text("A and AAAA queries compare system results with meow-rs. The system resolver may use the VPN.")
                 }
             }
             .disabled(action != nil)
@@ -166,7 +166,7 @@ struct DNSToolboxView: View {
                         DisclosureGroup("Authority") { rows(authority) }
                     }
                 }
-            } header: { timingHeader("mihomo DNS", time) }
+            } header: { timingHeader("meow-rs DNS", time) }
         }
         if let error = result.error {
             Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
@@ -239,7 +239,7 @@ struct DNSToolboxView: View {
     }
 
     private func run(_ action: Action) async {
-        let controller = MihomoController(transport: client)
+        let controller = MeowController(transport: client)
         do {
             switch action {
             case .query:

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Result of running mihomo's YAML parser on a profile candidate.
+/// Result of running meow-rs's YAML parser on a profile candidate.
 /// `pristine` is the UI's "not yet validated" state, not a parser outcome.
 public enum ProfileValidation: Equatable {
     case pristine

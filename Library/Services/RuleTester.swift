@@ -108,7 +108,7 @@ public struct RuleTestResult: Decodable, Sendable {
     mutating func attachSelection(from proxies: [String: Proxy], network: RuleTestCase.Network) {
         guard error == nil else { return }
         if network != .tcp, mode == "rule", !["DIRECT", "REJECT", "REJECT-DROP", "PASS-RULE"].contains(policy) {
-            // mihomo can skip a matching rule if the adapter cannot carry UDP.
+            // meow-rs can skip a matching rule if the adapter cannot carry UDP.
             uncertainRoute = proxies[policy]?.udp != true
         }
         guard group else { return }
@@ -179,7 +179,7 @@ public enum RuleTester {
 
     @MainActor
     public static func run(
-        _ cases: [RuleTestCase], profile: Profile, controller: MihomoController?,
+        _ cases: [RuleTestCase], profile: Profile, controller: MeowController?,
         trace: Bool = false, resolveDNS: Bool = false
     ) async throws -> [RuleTestResult] {
         let yaml = try await ProfileStore.readYAML(of: profile)

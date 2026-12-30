@@ -38,7 +38,7 @@ public struct ProfileDownloadView: View {
             } header: {
                 Text("Name")
             } footer: {
-                Text("Save downloads the profile, validates it with mihomo, then adds it. Nothing is written if validation fails.")
+                Text("Save downloads the profile, validates it with meow-rs, then adds it. Nothing is written if validation fails.")
             }
 
             Section {

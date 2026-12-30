@@ -4,7 +4,7 @@ import NetworkExtension
 
 // MARK: - VPN lifecycle
 
-/// Mirrors NEVPNStatus to the gRPC `CommandClient`'s connect/disconnect.
+/// Mirrors NEVPNStatus to the local `CommandClient`'s connect/disconnect.
 /// The command client must come up while the VPN is `.connecting` so log
 /// + traffic streams are available the moment the tunnel finishes
 /// negotiating, and tear down cleanly when the user disconnects.

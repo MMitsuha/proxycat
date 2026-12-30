@@ -58,11 +58,7 @@ final class LogViewModel {
         searchText = environment.logSearchText
 
         guard let client = commandClient else { return }
-        // Open the live log stream and the host-side buffer. Both are
-        // tied to this view's lifetime: detach() closes the stream and
-        // discards the buffer so a backgrounded host never holds a
-        // gRPC log subscription against a suspended reader (which
-        // would backpressure mihomo's global logger).
+        // Attach a log cursor only while the user is viewing live logs.
         client.enableLogBuffering()
 
         // While paused, only the snapshot and filters are observed. New log
@@ -91,11 +87,7 @@ final class LogViewModel {
         })
     }
 
-    /// Called from `onDisappear`. Persists the search term, tears down
-    /// the observation pipes, and asks CommandClient to drop the log
-    /// gRPC subscription + clear its in-memory buffer. Each re-entry
-    /// to the Logs tab starts a fresh subscription.
-    ///
+    /// Persist the query, then discard the cursor and in-memory buffer.
     /// Pause is reset on the way out too: the underlying `logs` buffer
     /// is cleared on disable, so a stale paused snapshot would show
     /// pre-navigation data on re-entry. Coming back in `live` mode

@@ -15,13 +15,6 @@ struct ProfileTip: Sendable {
                 """
         ),
         ProfileTip(
-            message: "Use GeoIP DAT data with the low-memory loader by adding these options at the top level of your YAML.",
-            yaml: """
-                geodata-mode: true
-                geodata-loader: memconservative
-                """
-        ),
-        ProfileTip(
             message: "To connect directly to a domain and its subdomains, add a DOMAIN-SUFFIX rule above MATCH in your rules list.",
             yaml: "- DOMAIN-SUFFIX,example.com,DIRECT"
         ),
@@ -56,7 +49,7 @@ struct ProfileTip: Sendable {
             message: "To review an earlier VPN session, open Logs and use the archive box button to find Saved Logs."
         ),
         ProfileTip(
-            message: "Already have YAML text? Open the + menu in Profiles, choose New / Paste YAML, then enter a name and paste the text. Saving validates it with mihomo."
+            message: "Already have YAML text? Open the + menu in Profiles, choose New / Paste YAML, then enter a name and paste the text. Saving validates it with meow-rs."
         ),
         ProfileTip(
             message: "Search Connections by domain or proxy name. To end just one active connection, open its details and choose Close connection."
