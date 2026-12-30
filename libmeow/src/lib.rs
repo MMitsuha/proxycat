@@ -3,6 +3,7 @@ mod control;
 mod diagnostics;
 mod ffi;
 mod identity;
+mod nodes;
 mod packet_flow;
 mod profile;
 mod session;

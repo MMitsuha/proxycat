@@ -1,5 +1,4 @@
 import Foundation
-import Libmihomo
 
 public struct ProxyNodeCatalog: Sendable, Decodable {
     public let nodes: [[String: String]]
@@ -50,23 +49,28 @@ public struct ProxyNodeOption: Sendable, Decodable, Identifiable {
 
 public enum ProxyNodeYAML {
     public static func optionSchema() throws -> [String: [ProxyNodeOption]] {
-        try LibmihomoBridge.decodeJSON { LibmihomoProxyEditorSchema(&$0) }
+        try CoreBridge.call("nodes.schema")
     }
 
     public static func catalog(in yaml: String) throws -> ProxyNodeCatalog {
-        try LibmihomoBridge.decodeJSON { LibmihomoReadProxyNodes(yaml, &$0) }
+        try CoreBridge.call("nodes.catalog", ["yaml": yaml])
     }
 
     public static func parse(link: String) throws -> ImportedProxyNode {
-        try LibmihomoBridge.decodeJSON { LibmihomoImportProxyLink(link, &$0) }
+        try CoreBridge.call("nodes.parse", ["link": link])
     }
 
     public static func applying(
         _ fields: [String: String?], to yaml: String, originalName: String?, template: String?, group: String?
     ) throws -> String {
-        let changes = try JSONEncoder().encode(fields)
-        return try LibmihomoBridge.call {
-            LibmihomoPatchProxyNode(yaml, originalName ?? "", template ?? "", group ?? "", changes, &$0)
+        // Keep an explicit null for removal distinct from an omitted (unchanged) field.
+        let changes = fields.mapValues { value -> Any in
+            if let value { return value }
+            return NSNull()
         }
+        return try CoreBridge.call("nodes.apply", [
+            "yaml": yaml, "originalName": originalName ?? "", "template": template ?? "",
+            "group": group ?? "", "fields": changes,
+        ])
     }
 }

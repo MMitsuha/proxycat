@@ -45,7 +45,7 @@ struct ProfileLifecycleE2ETests {
         }
         let store = ProfileStore(root: root, runtime: runtime, comparisons: comparisons)
 
-        // 1. Invalid YAML is rejected by real Libmihomo validation and leaves no files behind.
+        // 1. Invalid YAML is rejected by meow-rs validation and leaves no files behind.
         await #expect(throws: ProfileValidationError.self) {
             try await store.importYAML("proxies: [not-a-valid-map]\n", name: "Broken")
         }
@@ -72,14 +72,6 @@ struct ProfileLifecycleE2ETests {
         mixed-port: 7891
         proxies:
           - { name: UnusedBackup, type: ss, server: backup.example, port: 8443, cipher: aes-128-gcm, password: secret }
-        mitm:
-          enable: true
-          domain: [api.example.org]
-          ports: [443]
-          encrypted-sni-policy: skip
-          rules:
-            - url: '^https://api[.]example[.]org/ads$'
-              action: reject
         rules:
           - DOMAIN,ads.example.org,REJECT
           - DOMAIN,ads.example.org,REJECT
@@ -118,56 +110,32 @@ struct ProfileLifecycleE2ETests {
         #expect(nodeCatalog.nodes.last?["port"] == "8443")
         #expect(nodeCatalog.groups == ["Proxy"])
 
-        // 4. MITM structured edits (ports, domains, validated JS rewrite rule) persisted to primary profile.
-        let mitmConfig = MitmProfileConfig(
-            isEnabled: true,
-            domains: MitmProfileConfigYAML.parseDomainsText("api.example.org\n+.service.example"),
-            ports: try MitmProfileConfigYAML.parsePortsText("443, 8443"),
-            encryptedSNIPolicy: .skip,
-            rules: [
-                MitmRewriteRule(
-                    url: "^https://service[.]example/config$",
-                    action: .responseJS,
-                    script: "function rewrite(message) { return message }",
-                    description: "Identity check"
-                )
-            ]
-        )
-        let primaryWithMitm = try MitmProfileConfigYAML.replacingConfig(in: editedNodeYAML, with: mitmConfig)
+        // 4. Persist the node edit, then verify an obsolete form cannot undo it.
         try await store.updateContent(
             of: primary,
-            yaml: primaryWithMitm,
+            yaml: editedNodeYAML,
             name: "Primary Edited",
             expectedYAML: currentPrimaryYAML
         )
         let updatedPrimary = try #require(store.profiles.first { $0.id == primary.id })
         #expect(updatedPrimary.name == "Primary Edited")
+        do {
+            try await store.updateContent(of: updatedPrimary, yaml: withAddedNode, expectedYAML: currentPrimaryYAML)
+            Issue.record("A stale node edit overwrote newer content")
+        } catch ProfileError.contentChanged {}
+        #expect(try await store.readCurrentYAML(of: updatedPrimary) == editedNodeYAML)
 
-        // 5. Merging mismatched MITM scopes is rejected by Libmihomo, while aligned scopes merge cleanly.
-        await #expect(throws: ProfileMergeError.ruleScope) {
-            try await store.importMerged([updatedPrimary, secondary], name: "Blocked Merge")
-        }
-
-        var alignedSecondaryMitm = try MitmProfileConfigYAML.editableConfig(from: secondaryYAML)
-        alignedSecondaryMitm.domains = mitmConfig.domains
-        alignedSecondaryMitm.ports = mitmConfig.ports
-        let alignedSecondaryYAML = try MitmProfileConfigYAML.replacingConfig(in: secondaryYAML, with: alignedSecondaryMitm)
-        try await store.updateContent(of: secondary, yaml: alignedSecondaryYAML)
-        let alignedSecondary = try #require(store.profiles.first { $0.id == secondary.id })
-
-        let merged = try await store.importMerged([updatedPrimary, alignedSecondary], name: "Merged Production")
+        // 5. Merge into an independent profile and leave both source snapshots intact.
+        let merged = try await store.importMerged([updatedPrimary, secondary], name: "Merged Production")
+        #expect(merged.id != updatedPrimary.id && merged.id != secondary.id)
         let mergedYAML = try await store.readCurrentYAML(of: merged)
         let mergedNodes = try ProxyNodeYAML.catalog(in: mergedYAML)
         #expect(Set(mergedNodes.nodes.compactMap { $0["name"] }) == ["Tokyo", "Edge-HK", "UnusedBackup"])
-        let mergedMitm = try MitmProfileConfigYAML.editableConfig(from: mergedYAML)
-        #expect(mergedMitm.isEnabled)
-        #expect(mergedMitm.ports == [443, 8443])
-        #expect(mergedMitm.domains.contains("api.example.org"))
-        #expect(mergedMitm.domains.contains("+.service.example"))
-        #expect(mergedMitm.rules.count == 2)
+        #expect(mergedNodes.nodes.first { $0["name"] == "Edge-HK" }?["port"] == "8443")
+        #expect(try await store.readCurrentYAML(of: secondary) == secondaryYAML)
 
         // 6. ProfileDoctor diagnoses duplicate rule on secondary before merge and unused node on merged profile.
-        let secondaryFindings = try await ProfileDoctor.check(alignedSecondary, in: store, settings: runtime.snapshot)
+        let secondaryFindings = try await ProfileDoctor.check(secondary, in: store, settings: runtime.snapshot)
         #expect(secondaryFindings.contains { $0.code == .duplicateRule && $0.severity == .warning })
 
         let mergedFindings = try await ProfileDoctor.check(merged, in: store, settings: runtime.snapshot)
@@ -225,8 +193,9 @@ struct ProfileLifecycleE2ETests {
         let reloadedMergedYAML = try await freshStore.readCurrentYAML(of: try #require(freshStore.active))
         let postEditEval = try RuleTester.evaluate([appCase, adsCase], yaml: reloadedMergedYAML)
         #expect(postEditEval.map(\.policy) == ["DIRECT", "REJECT"])
-        let reloadedMitm = try MitmProfileConfigYAML.editableConfig(from: reloadedMergedYAML)
-        #expect(reloadedMitm == mergedMitm)
+        let reloadedNodes = try ProxyNodeYAML.catalog(in: reloadedMergedYAML)
+        #expect(reloadedNodes.nodes == mergedNodes.nodes)
+        #expect(reloadedNodes.groups == mergedNodes.groups)
     }
 
     @Test func webConfigRouterEndToEndCRUDAndActivationPersistence() async throws {
@@ -260,7 +229,7 @@ struct ProfileLifecycleE2ETests {
             return await router.respond(to: request, token: token)
         }
 
-        // Create two profiles via HTTP API (validated by real Libmihomo).
+        // Create two profiles via HTTP API (validated by meow-rs).
         let yamlA = "mode: rule\nmixed-port: 7890\nrules:\n  - MATCH,DIRECT\n"
         let yamlB = "mode: rule\nmixed-port: 7892\nrules:\n  - DOMAIN,blocked.example,REJECT\n  - MATCH,DIRECT\n"
         struct Summary: Decodable { let id, name: String; let isActive: Bool; let revision: String?; let application: String? }
