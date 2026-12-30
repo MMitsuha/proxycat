@@ -1,20 +1,27 @@
 import Foundation
 
-/// Resources use an isolated session. The same HTTPS policy applies to redirects
-/// and to script links discovered inside an imported module.
+/// Downloads use an isolated session. Foreground refreshes may redirect
+/// only within the original HTTPS origin.
 final class ModuleResourceFetcher: NSObject, URLSessionTaskDelegate {
     private let pinnedURL: URL?
 
-    private init(pinnedURL: URL?) {
+    init(pinnedURL: URL?) {
         self.pinnedURL = pinnedURL
     }
 
     static func checkedURL(_ address: String) throws -> URL {
-        guard let url = URL(string: address), url.scheme?.lowercased() == "https",
-              url.host?.isEmpty == false, url.user == nil, url.password == nil else {
+        guard var parts = URLComponents(string: address), parts.scheme?.lowercased() == "https",
+              let host = parts.host, !host.isEmpty, parts.user == nil, parts.password == nil,
+              (1...65535).contains(parts.port ?? 443) else {
             throw ModuleStoreError.invalidURL
         }
-        return url
+        parts.scheme = "https"
+        parts.host = host.lowercased()
+        parts.fragment = nil
+        if parts.port == 443 { parts.port = nil }
+        if parts.path.isEmpty { parts.path = "/" }
+        guard let url = parts.url else { throw ModuleStoreError.invalidURL }
+        return url.standardized
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
@@ -28,6 +35,7 @@ final class ModuleResourceFetcher: NSObject, URLSessionTaskDelegate {
     }
 
     static func fetch(_ url: URL, limit: Int, automatic: Bool) async throws -> Data {
+        let url = try checkedURL(url.absoluteString)
         let session = URLSession(configuration: .ephemeralNoStorage(requestTimeout: 30, resourceTimeout: 60))
         defer { session.invalidateAndCancel() }
         let policy = ModuleResourceFetcher(pinnedURL: automatic ? url : nil)
@@ -37,6 +45,7 @@ final class ModuleResourceFetcher: NSObject, URLSessionTaskDelegate {
         guard response.expectedContentLength <= limit else { throw ModuleStoreError.tooLarge }
         var data = Data()
         for try await byte in bytes {
+            try Task.checkCancellation()
             guard data.count < limit else { throw ModuleStoreError.tooLarge }
             data.append(byte)
         }
