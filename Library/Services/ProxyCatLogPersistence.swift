@@ -1,7 +1,7 @@
 import Foundation
 
 public final class ProxyCatLogPersistence: @unchecked Sendable {
-    public static let shared = ProxyCatLogPersistence(minimumLevel: { LibmihomoBridge.recordingLogLevel })
+    public static let shared = ProxyCatLogPersistence(minimumLevel: { CoreBridge.recordingLogLevel })
 
     private let lock = NSLock()
     private let minimumLevel: @Sendable () -> LogLevel

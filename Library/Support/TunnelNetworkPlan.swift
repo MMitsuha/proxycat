@@ -1,4 +1,4 @@
-/// Wire format from the Go profile parser. The provider installs this plan once per session.
+/// Wire format from the meow-rs profile adapter. The provider installs this plan once per session.
 public struct TunnelNetworkPlan: Decodable, Sendable {
     public struct IPv4Route: Decodable, Sendable {
         public let address: String

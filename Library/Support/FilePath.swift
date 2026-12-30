@@ -35,6 +35,9 @@ public enum FilePath {
         return url
     }()
 
+    /// Breaking core change. Never overwrite or activate the previous engine’s files.
+    public static var coreDirectory: URL { ensureSubdirectory("Meow") }
+
     public static var profilesDirectory: URL {
         ensureSubdirectory("Profiles")
     }

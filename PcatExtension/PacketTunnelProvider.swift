@@ -8,25 +8,19 @@ import WidgetKit
 // override signatures to warnings.
 @preconcurrency import NetworkExtension
 
-/// Network Extension entry point. Intentionally a thin shim — the Go
-/// core owns all runtime state (YAML, settings, controller config),
-/// and we only configure paths once and trigger lifecycle events. A
-/// setting toggled in the host UI propagates by writing
-/// runtime_settings.json and asking the command server to refresh the
-/// recording level or reload the active profile.
 final class PacketTunnelProvider: NEPacketTunnelProvider {
     private static let logger = ProxyCatLogger(subsystem: "io.proxycat.Pcat.PcatExtension", category: "PTP")
 
     #if os(iOS)
     private let activity = TunnelActivityPublisher()
     #endif
+    private var pump: PacketFlowPump?
     private var memoryObserverToken: UUID?
     private lazy var pathMonitor = NetworkPathMonitor(logger: Self.logger)
 
     // MARK: - Lifecycle
 
     override func startTunnel(options _: [String: NSObject]?) async throws {
-        LibmihomoBridge.setRuntimeSettingsPath(FilePath.runtimeSettingsFilePath)
         startProxyCatLogFile()
         do {
             try await startTunnelImpl()
@@ -38,11 +32,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         } catch {
             NetworkEventStore.shared.record(.tunnelStartFailed)
             Self.logger.error("startTunnel failed: \(error.localizedDescription)")
-            // A failure can happen anywhere between "memory monitor up"
-            // and "mihomo fully started". Tear down everything the
-            // partial attempt created, otherwise a retry leaks the path
-            // monitor / memory listener and may leave mihomo half-alive
-            // with a stale TUN fd.
             await tearDownTunnelResources()
             throw error
         }
@@ -59,106 +48,29 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private func startTunnelImpl() async throws {
         Self.logger.info("startTunnel")
 
-        // 1. Configure Go core paths and start memory monitoring before
-        //    any work that allocates or touches the App Group container.
-        configureLibmihomoPaths()
         startMemoryMonitor()
-
-        // 2. Seed compile-time bundled geo databases (and external UI when
-        //    the web controller is enabled) *before* installing tunnel routes
-        //    so device traffic is never blackholed during first-run asset
-        //    copies. Idempotent — already-up-to-date assets are skipped.
-        let runtimeSettings = RuntimeSettings.loadSnapshot(at: FilePath.runtimeSettingsFilePath)
-        let includeExternalUI = !runtimeSettings.disableExternalController
+        let settings = RuntimeSettings.loadSnapshot(at: FilePath.runtimeSettingsFilePath)
         _ = await Task.detached(priority: .userInitiated) {
-            BundledAssets.installIfNeeded(includeExternalUI: includeExternalUI)
+            BundledAssets.installIfNeeded(includeExternalUI: !settings.disableExternalController)
         }.value
-
-        // 3. Open a per-session log file and tee mihomo's log stream into
-        //    it before route preparation and core start, so early diagnostics
-        //    reach Saved Logs without adding filesystem I/O after routes go
-        //    up. Failures here are non-fatal: the live log stream still works.
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(systemTimeZoneDidChange(_:)),
-            name: .NSSystemTimeZoneDidChange, object: nil
-        )
-        LibmihomoBridge.updateLogTimeZone()
-        do {
-            let logPath = try LibmihomoBridge.startLogFile(captureEnabled: prepareCaptureDirectory())
-            Self.logger.info("mihomo session log = \(logPath)")
-        } catch {
-            Self.logger.warning("could not open mihomo session log: \(error.localizedDescription)")
-        }
-
-        // 4. Prepare the tunnel network plan before configuring settings.
-        //    On iOS, preparing routes decodes the active profile before utun
-        //    exists. On macOS, capture the true physical uplink with
-        //    NWPathMonitor *before* utun routes are installed.
-        #if os(iOS)
-        LibmihomoBridge.setMemoryLimit(Int64(MemoryMonitor.snapshot().estimatedLimit))
-        let plan = try LibmihomoBridge.prepareIOSNetworkPlan()
-        #else
-        let plan = TunnelNetworkPlan.full
+        #if os(macOS)
         await pathMonitor.startAndWaitForPath()
         #endif
 
-        // 5. Configure tunnel network settings *before* taking the fd (iOS
-        //    materializes the utun device only after this completes), locate
-        //    the packet flow fd, push the post-setup memory budget and TUN fd
-        //    into Go, and start mihomo.
+        // Resolve providers before the system changes its default routes. The
+        // same immutable candidate supplies both the NE settings and lwIP.
+        let plan = try await Task.detached(priority: .userInitiated) { try CoreBridge.prepare() }.value
+        try Task.checkCancellation()
         try await configureNetworkSettings(plan)
-
-        // Acquire file descriptor for the packet flow. NEPacketTunnelFlow
-        // doesn't expose this publicly; we try several KVC paths used by
-        // different iOS versions, then fall back to enumerating the
-        // process's file descriptors and picking out the utun control
-        // socket — the same trick libbox uses for sing-box.
-        let fd = TunnelFileDescriptor.locate(in: packetFlow, logger: Self.logger)
-        guard fd > 0 else {
-            throw PTPError("could not obtain TUN file descriptor")
-        }
-        Self.logger.info("packet flow fd = \(fd)")
-
-        // Account for native allocations made during network setup when
-        // calculating the Go budget, including on iOS.
-        let memory = MemoryMonitor.snapshot()
-        #if os(macOS)
-        let budget = Int64(max(256 * 1024 * 1024, memory.estimatedLimit))
-        #else
-        let budget = Int64(memory.estimatedLimit)
-        #endif
-        LibmihomoBridge.setMemoryLimit(budget)
-        if budget > 0 {
-            Self.logger.info("OOM budget input=\(budget) (\(memory.logFields))")
-        }
-
-        // Push the TUN fd into mihomo before starting so the parsed
-        // YAML's TUN inbound binds to the kernel-supplied fd and we
-        // overwrite address fields that don't apply on iOS.
-        try LibmihomoBridge.setTunFd(Int(fd))
-
-        // Start mihomo. Go reads runtime_settings.json (active profile id +
-        // runtime preferences) and the active profile YAML from disk; this
-        // call returns the parser / apply error verbatim if either fails.
-        ScriptNotifier.install()
-        try LibmihomoBridge.start()
+        try Task.checkCancellation()
+        let pump = PacketFlowPump(packetFlow)
+        try pump.start()
+        self.pump = pump
         TrafficAnalysisCollector.start()
-
         #if os(iOS)
-        // Watch the OS default network path. iOS surfaces Wi-Fi ↔ cellular
-        // switches and post-sleep reconnects through NWPathMonitor; mihomo's
-        // own DefaultInterfaceMonitor can't run inside the NE sandbox
-        // (AF_ROUTE is blocked). Without this, mihomo's interface cache and
-        // DNS upstream connections silently go stale across a network change
-        // and the tunnel appears alive but forwards nothing.
         pathMonitor.start()
         #endif
-
-        Self.logger.info("startTunnel done")
-    }
-
-    @objc private func systemTimeZoneDidChange(_: Notification) {
-        LibmihomoBridge.updateLogTimeZone()
+        Self.logger.info("meow-rs packet flow started")
     }
 
     override func stopTunnel(with reason: NEProviderStopReason) async {
@@ -178,13 +90,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         #endif
         TrafficAnalysisCollector.stop()
         pathMonitor.stop()
-        // Flush before mihomo shuts down so the trailing "session ended"
-        // marker reflects the real reason for stopping. (Stop() also
-        // calls StopLogFile defensively, but doing it here is explicit.)
-        LibmihomoBridge.stopLogFile()
-        NotificationCenter.default.removeObserver(self, name: .NSSystemTimeZoneDidChange, object: nil)
-        ScriptNotifier.uninstall()
-        LibmihomoBridge.stop()
+        pump?.stop()
+        pump = nil
+        await Task.detached { CoreBridge.stop() }.value
         if let token = memoryObserverToken {
             MemoryMonitor.shared.remove(token)
             memoryObserverToken = nil
@@ -193,28 +101,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         ProxyCatLogPersistence.shared.stop()
     }
 
-    override func sleep() async {
-        #if os(iOS)
-        LibmihomoBridge.setTunnelCacheSleeping(true)
-        #endif
-        // The OS asks us to quiet down. mihomo's command server keeps
-        // serving so the host app can still see status if it foregrounds.
-        Self.logger.info("sleep -> keeping mihomo running")
-    }
-
     override func wake() {
-        #if os(iOS)
-        LibmihomoBridge.setTunnelCacheSleeping(false)
-        #endif
-        // Belt-and-suspenders for the case where iOS quietly swapped the
-        // default route during deep sleep without letting our
-        // NWPathMonitor witness the transition. `NetworkPathMonitor`
-        // throttles the destructive close-all side so repeated wake
-        // callbacks do not look like a tunnel outage.
         pathMonitor.handleWake()
     }
-
-    // MARK: - Setup
 
     private func startProxyCatLogFile() {
         do {
@@ -224,63 +113,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             Self.logger.warning("could not open proxycat session log: \(error.localizedDescription)")
         }
     }
-
-    /// Sets every path the Go core needs before Start. Idempotent — safe
-    /// to call again on a future startTunnel after a reconnect.
-    private func configureLibmihomoPaths() {
-        // Tell mihomo to keep its mutable state (downloaded providers,
-        // external-ui) inside the App Group container. The default
-        // ~/.config/mihomo path is unwritable in the iOS Network Extension
-        // sandbox. Keep bbolt cache.db inside this extension's own private
-        // Application Support container on iOS so no file lock is ever held
-        // inside the shared App Group container (eliminating 0xdead10cc).
-        LibmihomoBridge.setHomeDir(FilePath.workingDirectory.path)
-        #if os(iOS)
-        LibmihomoBridge.setCacheDir(FilePath.tunnelPrivateCacheDirectory.path)
-        #endif
-
-        // Tell mihomo where to expose the gRPC command server. Same
-        // path the host app's CommandClient dials. mihomo's REST API
-        // remains user-facing (the in-app metacubexd web view still
-        // uses HTTP loopback when enabled), and native UI controller
-        // requests now ride this gRPC channel too.
-        LibmihomoBridge.setCommandSocketPath(FilePath.commandSocketPath)
-
-        // Tell mihomo where to bind its REST controller's Unix-domain
-        // listener. `CommandClient.ControllerRequest` executes /proxies,
-        // /connections, /group/.../delay, etc. against this private socket
-        // inside the extension, so the host app never depends on the
-        // toggleable loopback HTTP listener.
-        LibmihomoBridge.setControllerSocketPath(FilePath.controllerSocketPath)
-
-        // The runtime settings path is already in place for early startup logging.
-        LibmihomoBridge.setProfilesDir(FilePath.profilesDirectory.path)
-        LibmihomoBridge.setProfileIndexPath(FilePath.profileIndexFilePath)
-        LibmihomoBridge.setModuleFilePath(FilePath.moduleFilePath.path)
-
-        // Where per-session log files land for the Saved Logs UI.
-        LibmihomoBridge.setLogFileDir(FilePath.logsDirectory.path)
-    }
-
-    private func prepareCaptureDirectory() -> Bool {
-        // Captured HTTP messages are local diagnostics. Exclude the entire
-        // directory from device backups before the Go writer publishes files.
-        do {
-            var directory = FilePath.mitmCaptureDirectory
-            try FileManager.default.createDirectory(
-                at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
-            )
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            try directory.setResourceValues(values)
-            return true
-        } catch {
-            Self.logger.warning("MITM capture disabled for this session: \(error.localizedDescription)")
-            return false
-        }
-    }
-
-    // MARK: - Network settings
 
     private func configureNetworkSettings(_ plan: TunnelNetworkPlan) async throws {
         let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "127.0.0.1")
@@ -312,7 +144,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             dns.matchDomains = [""]
             settings.dnsSettings = dns
         }
-        settings.mtu = NSNumber(value: LibmihomoBridge.tunnelMTU)
+        settings.mtu = NSNumber(value: CoreBridge.tunnelMTU)
 
         try await setTunnelNetworkSettings(settings)
     }
@@ -332,16 +164,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private func handleMemoryPressure(_ snapshot: MemoryMonitor.Snapshot) {
         guard snapshot.pressure != .normal else { return }
         Self.logger.warning("memory pressure=\(snapshot.pressure.description) \(snapshot.logFields)")
-        // iOS may change the process limit while the tunnel is running.
-        if snapshot.estimatedLimit > 0 {
-            LibmihomoBridge.setMemoryLimit(Int64(snapshot.estimatedLimit))
-        }
-        LibmihomoBridge.notifyMemoryPressure()
+        CoreBridge.notifyMemoryPressure()
     }
-}
-
-private struct PTPError: LocalizedError {
-    let message: String
-    init(_ message: String) { self.message = message }
-    var errorDescription: String? { message }
 }

@@ -1,0 +1,4 @@
+module MeowCore {
+  header "proxycat_core.h"
+  export *
+}

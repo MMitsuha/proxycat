@@ -3,7 +3,7 @@ import SwiftUI
 
 struct AdvancedSettingsView: View {
     var body: some View {
-        let v = LibmihomoBridge.version
+        let v = CoreBridge.version
 
         Form {
             Section("Diagnostics") {
@@ -23,22 +23,13 @@ struct AdvancedSettingsView: View {
                 }
             }
 
-            Section("mihomo Core") {
-                copyableRow("Version", value: v.mihomo)
-                copyableRow("Commit", value: v.mihomoCommit, mono: true)
-                copyableRow("Built", value: v.mihomoBuildTime, mono: true)
-                copyableRow("Tags", value: v.buildTags.isEmpty ? "—" : v.buildTags, mono: true)
-                LabeledContent("Meta") {
-                    Image(systemName: v.meta ? "checkmark.circle.fill" : "xmark.circle")
-                        .foregroundStyle(v.meta ? .green : .secondary)
-                }
-            }
-
-            Section("Runtime") {
-                copyableRow("Go", value: v.go, mono: true)
-                copyableRow("Platform", value: v.platform, mono: true)
-                copyableRow("Wrapper commit", value: v.wrapperCommit, mono: true)
-                copyableRow("Wrapper built", value: v.wrapperBuildTime, mono: true)
+            Section {
+                copyableRow("Version", value: v?.version ?? "—")
+                copyableRow("Commit", value: v?.commit ?? "—", mono: true)
+                copyableRow("Runtime", value: v?.rust ?? "—", mono: true)
+                copyableRow("Platform", value: v?.target ?? "—", mono: true)
+            } header: {
+                Text(verbatim: "meow-rs")
             }
 
             bundledAssetsSection

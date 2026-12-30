@@ -2,14 +2,10 @@ import Foundation
 import Library
 import Network
 
-/// Watches the OS default network path and nudges mihomo when it changes.
+/// Watches the OS default network path and nudges meow-rs when it changes.
 ///
-/// iOS surfaces Wi-Fi ↔ cellular switches and post-sleep reconnects
-/// through `NWPathMonitor`; mihomo's own `DefaultInterfaceMonitor`
-/// can't run inside the NE sandbox (AF_ROUTE is blocked). Without this,
-/// mihomo's interface cache and DNS upstream connections silently go
-/// stale across a network change and the tunnel appears alive but
-/// forwards nothing.
+/// Refresh DNS and adapter pools after network transitions. On macOS,
+/// the physical interface is sampled before installing the tunnel routes.
 ///
 /// All mutable state lives on one serial queue. The class deliberately
 /// owns the whole debounce / generation state machine so
@@ -91,15 +87,15 @@ final class NetworkPathMonitor {
         }
     }
 
-    /// How long to coalesce NWPathMonitor updates before nudging mihomo.
+    /// How long to coalesce NWPathMonitor updates before nudging meow-rs.
     /// iOS often emits two or three updates back-to-back during a single
     /// transition (e.g. "Wi-Fi up but unsatisfied" → "cellular satisfied"
-    /// → "Wi-Fi satisfied" all within a second); collapse them so mihomo
+    /// → "Wi-Fi satisfied" all within a second); collapse them so meow-rs
     /// only refreshes once per real-world transition.
     private static let pathChangeDebounce: DispatchTimeInterval = .milliseconds(500)
     /// Short post-start grace window during which non-transport path
     /// settling (e.g. auxiliary interfaces or flags stabilizing right after
-    /// utun comes up) refreshes mihomo without tearing down active tunnels.
+    /// utun comes up) refreshes meow-rs without tearing down active tunnels.
     private static let startupSettleWindow: DispatchTimeInterval = .milliseconds(1500)
     private static let wakeConnectionCloseMinimumInterval: TimeInterval = 30
 
@@ -157,12 +153,8 @@ final class NetworkPathMonitor {
         monitor?.cancel()
         monitor = nil
         // Bump generation so any callback or work item still queued from
-        // the canceled monitor bails before reaching mihomo.
+        // the canceled monitor bails before reaching meow-rs.
         queue.sync { resetState() }
-        #if os(macOS)
-        LibmihomoBridge.setTunnelUplink("")
-        #endif
-        LibmihomoBridge.setScriptNetworkType("unavailable")
         TrafficAnalysisCollector.setNetworkType("unavailable")
     }
 
@@ -174,9 +166,8 @@ final class NetworkPathMonitor {
             guard let self else { return }
             let closeConnections = self.shouldCloseConnectionsForWake()
             self.performPathRefresh(closeConnections: closeConnections, reason: "wake")
-            LibmihomoBridge.notifyModuleEvent("wake")
         }
-        logger.info("wake -> scheduled mihomo path refresh")
+        logger.info("wake -> scheduled meow-rs path refresh")
     }
 
     // MARK: - State machine (queue-isolated)
@@ -199,7 +190,7 @@ final class NetworkPathMonitor {
     /// or a baseline transition. iOS can emit repeated callbacks for the
     /// same still-satisfied path while the host app backgrounds; those
     /// must not close all tunneled connections. Real transitions still
-    /// refresh mihomo and force active apps to reconnect through the
+    /// refresh meow-rs and force active apps to reconnect through the
     /// fresh route.
     private func handlePathUpdate(_ path: NWPath, generation: Int) {
         guard generation == self.generation else { return }
@@ -207,10 +198,13 @@ final class NetworkPathMonitor {
         let signature = PathSignature(path)
         #if os(macOS)
         // New dials must switch immediately, before the debounced DNS reset.
-        LibmihomoBridge.setTunnelUplink(signature.uplink)
+        do {
+            _ = try CoreBridge.updatePath(uplink: signature.uplink)
+        } catch {
+            logger.error("Cannot bind physical interface: \(error.localizedDescription)")
+        }
         #endif
         let network = signature.networkType
-        LibmihomoBridge.setScriptNetworkType(network)
         TrafficAnalysisCollector.setNetworkType(network)
         logger.info(
             "NWPathMonitor update generation=\(generation) baseline=\(baseline.rawValue) \(describe(path))"
@@ -265,21 +259,17 @@ final class NetworkPathMonitor {
             self.pendingClosesConnections = false
             self.pendingReason = nil
             self.performPathRefresh(closeConnections: closeConnections, reason: reason)
-            if closeConnections {
-                LibmihomoBridge.notifyModuleEvent("network-changed")
-            }
         }
         pendingWorkItem = work
         queue.asyncAfter(deadline: .now() + Self.pathChangeDebounce, execute: work)
     }
 
     private func performPathRefresh(closeConnections: Bool, reason: String) {
-        LibmihomoBridge.notifyDefaultInterfaceChanged()
-        if closeConnections {
-            let closed = LibmihomoBridge.closeAllConnections()
-            logger.info("refreshed mihomo path reason=\(reason), closed \(closed) connections")
-        } else {
-            logger.info("refreshed mihomo path reason=\(reason)")
+        do {
+            let closed = try CoreBridge.updatePath(close: closeConnections)
+            logger.info("refreshed meow-rs path reason=\(reason), closed \(closed) connections")
+        } catch {
+            logger.error("Cannot refresh path: \(error.localizedDescription)")
         }
     }
 

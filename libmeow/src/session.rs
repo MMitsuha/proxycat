@@ -1,0 +1,438 @@
+//! The packet tunnel owns one prepared or running engine. The controller
+//! and packet pump share its routing table; a failed rebuild can't publish it.
+//! Startup and provider reconciliation adapted from meow-ios-ffi f72f3ec,
+//! Copyright (c) 2026 Max Lv, MIT (see LICENSE.meow-ios).
+use crate::{
+    profile::{self, NetworkPlan, Settings},
+    runtime,
+};
+use anyhow::{bail, ensure, Result};
+use dashmap::DashMap;
+use meow_api::{
+    log_stream::{LogBroadcastLayer, LogMessage},
+    ApiServer,
+};
+use meow_config::{
+    proxy_provider::ProxyProvider, proxy_provider_refresh::ProxyProviderRefreshSupervisor,
+    raw::RawConfig, rule_provider::RuleProvider, rule_provider_refresh::RefreshSupervisor,
+};
+use meow_tunnel::{TrackedTcp, Tunnel};
+use parking_lot::{Mutex, RwLock};
+use serde_json::Value;
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicBool, AtomicU8, Ordering},
+        Arc, LazyLock, Once,
+    },
+    time::Duration,
+};
+use tokio::sync::broadcast;
+use tracing_subscriber::{layer::SubscriberExt, Layer};
+
+pub static LEVEL: AtomicU8 = AtomicU8::new(2);
+static UPLINK: Mutex<Option<meow_common::OutboundIfaceGuard>> = Mutex::new(None);
+static SESSION: Mutex<Option<Arc<Live>>> = Mutex::new(None);
+static LOGS: LazyLock<broadcast::Sender<LogMessage>> = LazyLock::new(|| broadcast::channel(256).0);
+
+pub fn subscribe() -> broadcast::Receiver<LogMessage> {
+    LOGS.subscribe()
+}
+
+pub struct Live {
+    pub root: PathBuf,
+    pub settings: RwLock<Settings>,
+    pub tunnel: Tunnel,
+    pub router: axum::Router,
+    pub token: String,
+    pub proxies: Arc<DashMap<String, Arc<ProxyProvider>>>,
+    pub plan: NetworkPlan,
+    pub stopped: AtomicBool,
+    revision: RwLock<[u8; 32]>,
+    raw: Arc<RwLock<RawConfig>>,
+    rules: Arc<RwLock<HashMap<String, Arc<RuleProvider>>>>,
+    rule_refresh: Arc<RefreshSupervisor>,
+    proxy_refresh: Arc<ProxyProviderRefreshSupervisor>,
+    registry: meow_proxy::dialer::ProxyRegistry,
+    module_hash: RwLock<[u8; 32]>,
+}
+
+pub fn current() -> Option<Arc<Live>> {
+    SESSION.lock().clone()
+}
+
+fn install_tracing() {
+    static INIT: Once = Once::new();
+    INIT.call_once(|| {
+        let layer = LogBroadcastLayer { tx: LOGS.clone() }
+            .with_filter(tracing_subscriber::filter::LevelFilter::DEBUG);
+        let _ = tracing::subscriber::set_global_default(tracing_subscriber::registry().with(layer));
+    });
+}
+
+fn health(tunnel: &Tunnel, raw: &RawConfig, enabled: bool) {
+    let checks = if enabled {
+        meow_config::extract_health_check_specs_with_default(
+            raw.proxy_groups.as_deref().unwrap_or_default(),
+            meow_config::effective_health_check_lazy(raw.health_check_lazy),
+        )
+    } else {
+        Vec::new()
+    };
+    tunnel.reconcile_health_checks(&checks);
+}
+fn install_dns(tunnel: &Tunnel, dns: meow_config::DnsConfig) {
+    if let Some(cell) = dns.respect_rules_cell {
+        meow_tunnel::rules_dialer::publish(&cell, tunnel, dns.respect_rules_bootstrap);
+    }
+    meow_common::set_host_resolver(Arc::new(
+        meow_dns::ResolverHostHook::new_with_proxy_resolver(
+            dns.resolver.clone(),
+            dns.proxy_resolver,
+        ),
+    ));
+    tunnel.set_resolver(dns.resolver, dns.enabled);
+}
+
+fn guard_memory(available: u64) -> Result<()> {
+    ensure!(
+        available == 0 || available >= 6 * 1024 * 1024,
+        "RELOAD_MEMORY"
+    );
+    Ok(())
+}
+
+pub fn prepare(root: &Path, available: u64) -> Result<Value> {
+    guard_memory(available)?;
+    let _guard = meow_api::routes::CONFIG_MUTATION.blocking_lock();
+    ensure!(current().is_none(), "A tunnel is already active");
+    install_tracing();
+    let c = profile::load(root)?;
+    let dir = root.join("Working");
+    std::fs::create_dir_all(&dir)?;
+    meow_common::set_home_dir(dir.clone());
+    meow_config::set_external_plugins_allowed(false);
+    meow_config::set_provider_fetch_deadline(Some(Duration::from_secs(15)));
+    LEVEL.store(c.settings.log_level, Ordering::Release);
+    let config = runtime().block_on(meow_config::build_config(c.raw, Some(&dir)))?;
+    ensure!(
+        config.dropped_providers.is_empty(),
+        "Missing configuration provider"
+    );
+    profile::targets(&config.proxies, &config.rules, &config.sub_rules)?;
+    // Modules are local immutable Surge sources, never executable profile YAML.
+    let module_hash = meow_config::sha256_bytes(&c.modules);
+    ensure!(c.modules == b"[]", "Surge policy not installed");
+    let keepalive = meow_config::resolve_outbound_tcp_keepalive(&config.raw)?;
+    profile::unchanged(root, c.revision)?;
+    let _rt = runtime().enter();
+    let tunnel = Tunnel::new_with_policy(
+        config.dns.resolver_slot.clone(),
+        config.direct_policy.clone(),
+    );
+    tunnel.set_selection_backing(config.selection.clone());
+    tunnel.set_dns_outbound_cell(config.provider_dns_cell.clone());
+    tunnel.set_dialer_registry(config.provider_dialer_registry.clone());
+    tunnel.set_mode(config.general.mode);
+    tunnel.set_process_lookup_mode(config.general.find_process_mode);
+    tunnel.set_tcp_idle_timeout(config.general.tcp_idle_timeout);
+    tunnel.set_connection_notes(config.general.connection_notes);
+    meow_common::set_outbound_tcp_keepalive(keepalive);
+    meow_common::dial::set_tcp_concurrent(config.general.tcp_concurrent);
+    meow_proxy::health::set_unified_delay(config.raw.unified_delay.unwrap_or(false));
+    tunnel.update_routing_with_https(
+        config.proxies,
+        config.rules,
+        config.sub_rules,
+        config.dialer_registry,
+        config.https,
+    );
+    install_dns(&tunnel, config.dns);
+    health(&tunnel, &config.raw, c.settings.enable_auto_latency_test);
+    meow_tunnel::udp::spawn_nat_sweeper(
+        &tunnel.inner().nat_table,
+        meow_tunnel::udp::DEFAULT_UDP_IDLE,
+        meow_tunnel::udp::DEFAULT_SWEEP_INTERVAL,
+    );
+    let proxies = Arc::new(DashMap::from_iter(config.proxy_providers));
+    let rules = Arc::new(RwLock::new(config.rule_providers));
+    let proxy_refresh = Arc::new(ProxyProviderRefreshSupervisor::default());
+    let rule_refresh = Arc::new(RefreshSupervisor::default());
+    rule_refresh.reconcile(&rules);
+    proxy_refresh.reconcile(&proxies, config.raw.proxy_providers.as_ref());
+    meow_config::proxy_provider::spawn_deferred_initial_fetches(&proxies);
+    let raw = Arc::new(RwLock::new(config.raw));
+    let token = uuid::Uuid::new_v4().simple().to_string();
+    let router = ApiServer::new(
+        tunnel.clone(),
+        None,
+        Some(token.clone()),
+        meow_config::ApiCorsConfig {
+            allow_origins: vec!["http://127.0.0.1:9090".into()],
+            allow_private_network: false,
+        },
+        None,
+        raw.clone(),
+        Arc::new(meow_config::DiskConfigBaseline::new()),
+        LOGS.clone(),
+        proxies.clone(),
+        rules.clone(),
+        rule_refresh.clone(),
+        proxy_refresh.clone(),
+        vec![],
+        Some(&dir.join("ui")),
+        None,
+        Arc::new(RwLock::new(None)),
+        config.provider_dialer_registry.clone(),
+        None,
+        config.listeners.lan_acl_slot,
+    )
+    .router();
+    let plan = serde_json::to_value(&c.plan)?;
+    let live = Arc::new(Live {
+        root: root.to_owned(),
+        settings: RwLock::new(c.settings),
+        tunnel,
+        router,
+        token,
+        proxies,
+        plan: c.plan,
+        stopped: AtomicBool::new(false),
+        revision: RwLock::new(c.revision),
+        raw,
+        rules,
+        rule_refresh,
+        proxy_refresh,
+        registry: config.provider_dialer_registry,
+        module_hash: RwLock::new(module_hash),
+    });
+    *SESSION.lock() = Some(live);
+    Ok(plan)
+}
+
+impl Live {
+    pub fn refresh_level(&self) -> Result<()> {
+        let level = profile::settings(&self.root)?.log_level;
+        self.settings.write().log_level = level;
+        LEVEL.store(level, Ordering::Release);
+        Ok(())
+    }
+
+    pub async fn reload(&self, available: u64) -> Result<()> {
+        guard_memory(available)?;
+        let _lane = meow_api::routes::CONFIG_MUTATION.lock().await;
+        ensure!(!self.stopped.load(Ordering::Acquire), "Tunnel stopped");
+        let root = self.root.clone();
+        let c = tokio::task::spawn_blocking(move || profile::load(&root)).await??;
+        if c.plan != self.plan {
+            bail!("ROUTES_RECONNECT");
+        }
+        let mut raw = c.raw;
+        if let Some(proxies) = raw.proxies.as_mut() {
+            meow_config::ech_dns::preresolve_ech(proxies, true)
+                .await
+                .map_err(anyhow::Error::msg)?;
+        }
+        let mode = raw
+            .mode
+            .as_deref()
+            .unwrap_or("rule")
+            .parse::<meow_common::TunnelMode>()
+            .map_err(|_| anyhow::anyhow!("Invalid mode"))?;
+        let keepalive = meow_config::resolve_outbound_tcp_keepalive(&raw)?;
+        let idle = meow_config::resolve_tcp_idle_timeout(&raw)?;
+        let providers = self
+            .proxies
+            .iter()
+            .map(|e| (e.key().clone(), e.value().clone()))
+            .collect();
+        let slot = self.tunnel.resolver_slot();
+        let selection = self.tunnel.selection_backing();
+        let provider_dns = self.tunnel.dns_outbound_cell();
+        let policy = self.tunnel.direct_policy_cell();
+        let registry = self.registry.clone();
+        let dir = self.root.join("Working");
+        let (raw, rebuilt) = tokio::task::spawn_blocking(move || {
+            let result = meow_config::rebuild_from_raw_runtime_with_policy(
+                &raw,
+                Some(&slot),
+                &providers,
+                Some(&dir),
+                &registry,
+                &selection,
+                &provider_dns,
+                Some(&policy),
+                None,
+            );
+            (raw, result)
+        })
+        .await?;
+        let cfg = rebuilt?;
+        ensure!(
+            cfg.dropped_providers.is_empty(),
+            "Missing configuration provider"
+        );
+        profile::targets(&cfg.proxies, &cfg.rules, &cfg.sub_rules)?;
+        let dns = meow_config::parse_dns_from_raw(
+            &raw,
+            Some(&self.root.join("Working")),
+            &cfg.proxies,
+            Some(&cfg.rule_providers),
+            Some(&cfg.prefetched_payloads),
+            Some(&self.tunnel.resolver()),
+            Some(&cfg.dialer_registry),
+        )
+        .await?;
+        ensure!(c.modules == b"[]", "Surge policy not installed");
+        let hash = meow_config::sha256_bytes(&c.modules);
+        let cold = hash != *self.module_hash.read()
+            || self.settings.read().active_id != c.settings.active_id;
+        profile::unchanged(&self.root, c.revision)?;
+        ensure!(!self.stopped.load(Ordering::Acquire), "Tunnel stopped");
+        // All fallible work precedes publication. Reuse the live provider and
+        // selection registries so refreshes cannot publish to a retired table.
+        let mut current = self.raw.write();
+        let mut settings = self.settings.write();
+        meow_common::set_outbound_tcp_keepalive(keepalive);
+        meow_common::dial::set_tcp_concurrent(meow_config::effective_tcp_concurrent(
+            raw.tcp_concurrent,
+        ));
+        meow_common::set_global_ua(raw.global_ua.as_deref());
+        meow_proxy::health::set_unified_delay(raw.unified_delay.unwrap_or(false));
+        self.tunnel.set_tcp_idle_timeout(idle);
+        self.tunnel
+            .set_connection_notes(raw.connection_notes.unwrap_or(false));
+        self.tunnel
+            .set_allow_inbound_loopback(meow_config::effective_allow_inbound_loopback(
+                raw.allow_inbound_loopback,
+            ));
+        self.tunnel
+            .set_disallow_inbound_private(meow_config::effective_disallow_inbound_private(
+                raw.disallow_inbound_private,
+            ));
+        self.tunnel
+            .set_process_lookup_mode(raw.find_process_mode.unwrap_or_default());
+        self.tunnel.selection_backing().commit(true);
+        install_dns(&self.tunnel, dns);
+        if cold {
+            self.clear_capture();
+            self.tunnel.reload_routing_with_https(
+                cfg.proxies,
+                cfg.rules,
+                cfg.sub_rules,
+                Some(mode),
+                cfg.dialer_registry,
+                cfg.https,
+            );
+            self.tunnel.close_all_udp_sessions();
+        } else {
+            self.tunnel.set_mode(mode);
+            self.tunnel.update_routing_with_https(
+                cfg.proxies,
+                cfg.rules,
+                cfg.sub_rules,
+                cfg.dialer_registry,
+                cfg.https,
+            );
+        }
+        self.rule_refresh
+            .commit_registry(&self.rules, cfg.rule_providers);
+        meow_api::routes::commit_proxy_providers(
+            &self.proxies,
+            &cfg.proxy_providers,
+            true,
+            raw.proxy_providers.as_ref(),
+            &self.proxy_refresh,
+        );
+        health(&self.tunnel, &raw, c.settings.enable_auto_latency_test);
+        LEVEL.store(c.settings.log_level, Ordering::Release);
+        *self.revision.write() = c.revision;
+        *self.module_hash.write() = hash;
+        *settings = c.settings;
+        *current = raw;
+        Ok(())
+    }
+
+    fn clear_capture(&self) {
+        let cap = &self.tunnel.inner().capture;
+        if let Some(session) = cap.overview() {
+            cap.clear(session.id);
+        }
+    }
+}
+
+pub fn path(uplink: Option<&str>, close: bool) -> Result<usize> {
+    if let Some(name) = uplink {
+        let mut guard = UPLINK.lock();
+        if name.is_empty() {
+            return Ok(0);
+        }
+        if guard.as_ref().is_none_or(|v| v.interface() != name) {
+            ensure!(!name.starts_with("utun"), "Invalid physical interface");
+            let next = meow_common::install_outbound_interface(name)?;
+            next.commit();
+            *guard = Some(next);
+        }
+        return Ok(0);
+    }
+    let Some(live) = current() else { return Ok(0) };
+    if close {
+        let n = live
+            .tunnel
+            .flush_for_outbound_interface_change(TrackedTcp::Cancel, std::iter::empty());
+        return Ok(n.tcp + n.udp);
+    }
+    live.tunnel.resolver().reset_connections();
+    meow_dns::reset_pooled_connections();
+    Ok(0)
+}
+
+pub fn stop() {
+    let _guard = meow_api::routes::CONFIG_MUTATION.blocking_lock();
+    if let Some(live) = SESSION.lock().take() {
+        live.stopped.store(true, Ordering::Release);
+        live.clear_capture();
+        live.tunnel.reconcile_health_checks(&[]);
+        live.tunnel.statistics().close_all_connections();
+        live.tunnel.close_all_udp_sessions();
+    }
+    meow_common::clear_host_resolver();
+    UPLINK.lock().take();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn prepared_routes_and_invalid_reload_are_transactional() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir(root.join("Profiles")).unwrap();
+        std::fs::write(
+            root.join("runtime_settings.json"),
+            r#"{"activeProfileID":"BB4BA329-3C2C-4F94-9FEE-E8BCDB7C1C3E"}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("Profiles/index.json"),
+            r#"[{"id":"BB4BA329-3C2C-4F94-9FEE-E8BCDB7C1C3E","fileName":"a.yaml"}]"#,
+        )
+        .unwrap();
+        let source = root.join("Profiles/a.yaml");
+        std::fs::write(&source, "rules: ['MATCH,DIRECT']").unwrap();
+        let plan = prepare(root, 0).unwrap();
+        assert_eq!(plan["scoped"], false);
+        let live = current().unwrap();
+        let saved = live.tunnel.route_snapshot();
+        std::fs::write(&source, "rules: ['MATCH,no-such-target']").unwrap();
+        assert!(runtime().block_on(live.reload(0)).is_err());
+        assert!(Arc::ptr_eq(&saved, &live.tunnel.route_snapshot()));
+        std::fs::write(&source, "rules: ['MATCH,REJECT']").unwrap();
+        runtime().block_on(live.reload(0)).unwrap();
+        assert!(!Arc::ptr_eq(&saved, &live.tunnel.route_snapshot()));
+        stop();
+        stop();
+        assert!(current().is_none());
+    }
+}

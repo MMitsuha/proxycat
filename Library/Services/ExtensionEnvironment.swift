@@ -54,7 +54,6 @@ public final class ExtensionEnvironment {
     }
 
     public init(profile: ExtensionProfile, commandClient: CommandClient) {
-        Self.configureMihomoPaths()
         self.profile = profile
         self.commandClient = commandClient
         self.lifecycle = VPNLifecycleCoordinator(profile: profile, commandClient: commandClient)
@@ -69,18 +68,6 @@ public final class ExtensionEnvironment {
         if let token = memoryObserverToken {
             MemoryMonitor.shared.remove(token)
         }
-    }
-
-    // The host app process has its own Go runtime, so the extension's
-    // path setters don't propagate. We re-apply the same paths here so
-    // host-side `validate()` finds the bundled GeoIP/GeoSite files in
-    // the working directory, and so any future host-side calls into the
-    // bridge see the same shared state the extension does.
-    private static func configureMihomoPaths() {
-        LibmihomoBridge.setHomeDir(FilePath.workingDirectory.path)
-        LibmihomoBridge.setRuntimeSettingsPath(FilePath.runtimeSettingsFilePath)
-        LibmihomoBridge.setProfilesDir(FilePath.profilesDirectory.path)
-        LibmihomoBridge.setProfileIndexPath(FilePath.profileIndexFilePath)
     }
 
     public func bootstrap() async {
