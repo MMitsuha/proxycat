@@ -1,5 +1,4 @@
 import Foundation
-import Libmihomo
 import Observation
 
 public struct RuleTestCase: Codable, Equatable, Identifiable, Sendable {
@@ -248,9 +247,10 @@ public enum RuleTester {
     ) throws -> [RuleTestResult] {
         let query = Batch(cases: cases, profileID: profileID?.uuidString ?? "", trace: trace, resolvedIPs: resolvedIPs)
         let input = try JSONEncoder().encode(query)
-        let output = try LibmihomoBridge.call { LibmihomoRunRuleTests(yaml, modules, input, &$0) }
-        guard let output else { throw CocoaError(.fileReadCorruptFile) }
-        let results = try JSONDecoder().decode([RuleTestResult].self, from: output)
+        let results: [RuleTestResult] = try CoreBridge.call("rules.simulate", [
+            "yaml": yaml, "modules": String(decoding: modules, as: UTF8.self),
+            "batch": try JSONSerialization.jsonObject(with: input),
+        ])
         guard results.count == cases.count else { throw CocoaError(.fileReadCorruptFile) }
         return results
     }

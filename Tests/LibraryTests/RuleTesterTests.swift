@@ -93,7 +93,7 @@ extension RuleTesterTests {
         #expect(input.id != previous && !input.id.contains("Browser"))
         let output = try RuleTester.evaluate([input], yaml: """
         rules:
-          - IN-TYPE,SOCKS,DIRECT
+          - IN-TYPE,SOCKS5,DIRECT
           - AND,((PROCESS-NAME,Browser),(SRC-IP-CIDR,192.0.2.0/24)),REJECT
           - MATCH,DIRECT
         """, trace: true)

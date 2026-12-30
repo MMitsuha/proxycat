@@ -522,27 +522,17 @@ pub fn targets(
 // Offline validation is process-global upstream. Host and extension are separate
 // processes; in-process command tests still serialize with configuration changes.
 pub fn validate(mut raw: RawConfig, root: &Path) -> Result<()> {
-    let _guard = meow_api::routes::CONFIG_MUTATION.blocking_lock();
-    let previous = meow_config::is_offline_validate();
-    let ua = meow_common::global_ua();
-    struct Restore(bool, Option<String>);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            meow_config::set_offline_validate(self.0);
-            meow_common::set_global_ua(self.1.as_deref());
-        }
-    }
-    let _restore = Restore(previous, ua.as_deref().map(str::to_owned));
-    meow_config::set_offline_validate(true);
-    // Do not touch selection/cache state when editing a document.
-    raw.profile.get_or_insert_default().store_selected = Some(false);
-    let home = root.join("Working");
-    let cfg = crate::runtime().block_on(meow_config::build_config(raw, Some(&home)))?;
-    ensure!(
-        cfg.dropped_providers.is_empty(),
-        "A provider could not be loaded"
-    );
-    targets(&cfg.proxies, &cfg.rules, &cfg.sub_rules)
+    crate::offline(|| {
+        // Do not touch selection/cache state when editing a document.
+        raw.profile.get_or_insert_default().store_selected = Some(false);
+        let home = root.join("Working");
+        let cfg = crate::runtime().block_on(meow_config::build_config(raw, Some(&home)))?;
+        ensure!(
+            cfg.dropped_providers.is_empty(),
+            "A provider could not be loaded"
+        );
+        targets(&cfg.proxies, &cfg.rules, &cfg.sub_rules)
+    })
 }
 
 #[cfg(test)]

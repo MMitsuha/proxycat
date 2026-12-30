@@ -94,12 +94,20 @@ struct Endpoint {
     live: Arc<Live>,
     history: Mutex<History>,
     epoch: String,
+    sample: AtomicU64,
 }
 
 impl Endpoint {
     fn status(&self, since: Option<u64>, detail: bool) -> Value {
         let stats = self.live.tunnel.statistics();
-        let (up, down, up_total, down_total) = stats.traffic_snapshot();
+        let (up, down, tick_up, tick_down) = stats.traffic_snapshot();
+        // An extension shutdown can occur between rate ticks. The detailed
+        // recorder must see all bytes, including that final partial second.
+        let (up_total, down_total) = if detail {
+            stats.snapshot()
+        } else {
+            (tick_up, tick_down)
+        };
         let (cursor, logs) = {
             let h = self.history.lock();
             (
@@ -114,8 +122,48 @@ impl Endpoint {
         let mut result = json!({"epoch":self.epoch,"up":up,"down":down,"upTotal":up_total,"downTotal":down_total,"connections":stats.active_connection_count(),"resident":RESIDENT.load(Ordering::Relaxed),"available":AVAILABLE.load(Ordering::Relaxed),"cursor":cursor,"logs":logs});
         if detail {
             result["profileID"] = json!(self.live.settings.read().active_id);
-            result["rows"]=Value::Array(stats.active_connections().iter().take(1024).map(|c|
-                json!({"id":c.id,"up":c.counters.upload.load(Ordering::Relaxed),"down":c.counters.download.load(Ordering::Relaxed),"chains":c.chains,"rule":c.rule,"host":c.metadata.host})).collect());
+            let table = self.live.tunnel.route_snapshot();
+            let mut connections = stats.active_connections();
+            if connections.len() > 1024 {
+                // Keep adjacent samples overlapping, and never permanently
+                // exclude the tail of a stable connection table.
+                connections.sort_unstable_by_key(|c| c.id);
+                let offset = (self.sample.fetch_add(1, Ordering::Relaxed) as usize / 16)
+                    .wrapping_mul(512)
+                    % connections.len();
+                connections.rotate_left(offset);
+            }
+            result["rows"] = Value::Array(
+                connections
+                    .iter()
+                    .take(1024)
+                    .map(|c| {
+                        use meow_common::AdapterType;
+                        let route = c
+                            .chains
+                            .first()
+                            .and_then(|leaf| table.proxies.get(leaf.as_ref()))
+                            .map(|proxy| match proxy.adapter_type() {
+                                AdapterType::Direct | AdapterType::Compatible => "direct",
+                                AdapterType::Reject | AdapterType::RejectDrop => "reject",
+                                _ => "proxy",
+                            });
+                        let rule = if matches!(c.rule.as_str(), "RULE-SET" | "RuleSet")
+                            && !c.rule_payload.is_empty()
+                        {
+                            format!("{} ({})", c.rule, c.rule_payload)
+                        } else {
+                            c.rule.to_string()
+                        };
+                        json!({
+                            "id":c.id,
+                            "up":c.counters.upload.load(Ordering::Relaxed),
+                            "down":c.counters.download.load(Ordering::Relaxed),
+                            "chains":c.chains, "route":route,"rule":rule,"host":c.metadata.host
+                        })
+                    })
+                    .collect(),
+            );
         }
         result
     }
@@ -345,6 +393,7 @@ pub fn start(live: Arc<Live>) -> Result<()> {
         live,
         history: Mutex::new(History::default()),
         epoch: uuid::Uuid::new_v4().to_string(),
+        sample: AtomicU64::new(0),
     });
     let web = if endpoint.live.settings.read().disable_external_controller {
         None

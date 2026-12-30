@@ -1,5 +1,4 @@
 import Foundation
-import Libmihomo
 
 public struct RuleLocationDraft: Sendable {
     public let profile: Profile
@@ -15,10 +14,10 @@ public struct RuleLocationDraft: Sendable {
 
     init(profile: Profile, rule: RuleTestResult.Location, yaml: String) throws {
         guard !rule.module, rule.line > 0,
-              let data = try? LibmihomoBridge.call({
-                  LibmihomoReadRuleLocation(yaml, rule.scope ?? "", rule.position, rule.line, rule.text, &$0)
-              }) else { throw ProfileError.contentChanged }
-        let options = try JSONDecoder().decode(Options.self, from: data)
+              let options: Options = try? CoreBridge.call("rules.location", [
+                  "yaml": yaml, "position": rule.position, "line": rule.line,
+                  "scope": rule.scope ?? "", "text": rule.text,
+              ]) else { throw ProfileError.contentChanged }
         self.profile = profile
         self.rule = rule
         self.yaml = yaml
@@ -28,9 +27,10 @@ public struct RuleLocationDraft: Sendable {
 
     func replacingPolicy(with target: String) throws -> String {
         guard !policy.isEmpty, !target.isEmpty, choices.contains(target),
-              let patched = try? LibmihomoBridge.call({
-                  LibmihomoPatchRulePolicy(yaml, rule.scope ?? "", rule.position, rule.line, rule.text, target, &$0)
-              }) else {
+              let patched: String = try? CoreBridge.call("rules.location", [
+                  "yaml": yaml, "position": rule.position, "line": rule.line,
+                  "scope": rule.scope ?? "", "text": rule.text, "target": target,
+              ]) else {
             throw RuleEditError()
         }
         return patched

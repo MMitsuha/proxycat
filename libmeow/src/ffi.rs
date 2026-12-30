@@ -46,6 +46,7 @@ fn dispatch(op: &str, args: &Value) -> Result<Value> {
     meow_common::set_home_dir(root.join("Working"));
     meow_config::set_external_plugins_allowed(false);
     match op {
+        key if key.starts_with("rules.") => crate::diagnostics::dispatch(key, args, root),
         key if key.starts_with("surge.") => crate::surge::dispatch(key, args, root),
         "ipc" | "memory" | "sample" => crate::control::dispatch(op, args),
         "prepare" => {

@@ -1,35 +1,19 @@
-# ProxyCat default profile template.
-#
-# Add your own proxies / proxy-groups below. Without remote proxies this
-# profile still validates and connects, but all traffic uses DIRECT.
-#
-# The Network Extension overrides the TUN fd and a few TUN fields at
-# runtime; the values here are copied from the sample profile so the
-# editor starts from a known-good configuration.
+# ProxyCat • meow-rs
+# Add your proxies to the group below. The initial profile is direct only.
+# Manage HTTPS rewriting separately in Surge Modules.
 
 mode: rule
-# ProxyCat overrides this value with the level selected in Logs (default: warning).
 log-level: warning
 ipv6: true
 allow-lan: false
-mixed-port: 7890
-external-controller: 127.0.0.1:9090
 
 tun:
-  enable: true
-  stack: gvisor
   dns-hijack:
     - any:53
-  auto-route: true
-  auto-detect-interface: true
-  mtu: 1500
 
 dns:
   enable: true
-  # ProxyCat's VPN extension overrides enhanced-mode with redir-host on every
-  # start and reload, even when the profile specifies fake-ip.
-  enhanced-mode: fake-ip
-  fake-ip-range: 198.18.0.1/16
+  enhanced-mode: redir-host
   default-nameserver:
     - 1.1.1.1
     - 8.8.8.8
@@ -37,23 +21,10 @@ dns:
     - https://1.1.1.1/dns-query
     - https://8.8.8.8/dns-query
 
-# MITM is disabled by default. Turn it on from Profiles → swipe → MITM,
-# or edit this block directly.
-mitm:
-  enable: false
-  domain: []
-  ports:
-    - 80
-    - 443
-  encrypted-sni-policy: skip
-  rules: []
-
-# DIRECT is built in; add your own proxies and list them here.
 proxy-groups:
-  - name: "Proxy"
+  - name: Proxy
     type: select
-    proxies:
-      - DIRECT
+    proxies: [DIRECT]
 
 rules:
   - DOMAIN-SUFFIX,local,DIRECT

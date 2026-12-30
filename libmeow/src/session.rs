@@ -485,6 +485,9 @@ mod tests {
         assert_eq!(plan["scoped"], false);
         let live = current().unwrap();
         crate::control::start(live.clone()).unwrap();
+        live.tunnel.statistics().add_upload(1234);
+        let detail = crate::control::dispatch("sample", &serde_json::json!({})).unwrap();
+        assert_eq!(detail["upTotal"], 1234);
         let get = |path: &str| {
             crate::control::dispatch(
                 "ipc",

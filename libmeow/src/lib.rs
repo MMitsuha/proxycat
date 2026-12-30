@@ -1,5 +1,6 @@
 //! Rust boundary shared by ProxyCat's host app and packet tunnel extension.
 mod control;
+mod diagnostics;
 mod ffi;
 mod identity;
 mod packet_flow;
@@ -21,4 +22,28 @@ fn runtime() -> &'static Runtime {
             .expect("create meow runtime")
     });
     &RT
+}
+
+// meow-config toggles offline mode process-wide. Only the app, which never
+// runs a tunnel, uses offline validation. Serialize it with other builds.
+fn offline<T>(operation: impl FnOnce() -> anyhow::Result<T>) -> anyhow::Result<T> {
+    let _guard = meow_api::routes::CONFIG_MUTATION.blocking_lock();
+    #[cfg(not(test))]
+    anyhow::ensure!(
+        session::current().is_none(),
+        "Offline validation unavailable in a running tunnel"
+    );
+    struct Restore(bool, Option<String>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            meow_config::set_offline_validate(self.0);
+            meow_common::set_global_ua(self.1.as_deref());
+        }
+    }
+    let _restore = Restore(
+        meow_config::is_offline_validate(),
+        meow_common::global_ua().as_deref().map(str::to_owned),
+    );
+    meow_config::set_offline_validate(true);
+    operation()
 }

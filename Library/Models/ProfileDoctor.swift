@@ -1,5 +1,4 @@
 import Foundation
-import Libmihomo
 
 /// A local, read-only check of one saved profile, before module overlays.
 public enum ProfileDoctor {
@@ -53,6 +52,8 @@ public enum ProfileDoctor {
 
     static func inspect(yaml: String, settings: RuntimeSettings.Snapshot = .defaults) throws -> [Finding] {
         let snapshot = try JSONEncoder().encode(settings)
-        return try LibmihomoBridge.decodeJSON { LibmihomoDiagnoseProfile(yaml, snapshot, &$0) }
+        return try CoreBridge.call("rules.doctor", [
+            "yaml": yaml, "settings": try JSONSerialization.jsonObject(with: snapshot),
+        ])
     }
 }
