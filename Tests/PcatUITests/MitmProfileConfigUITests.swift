@@ -118,16 +118,20 @@ final class MitmProfileConfigUITests: XCTestCase {
         app.scrollModuleView(to: impact)
         impact.tap()
         XCTAssertTrue(app.navigationBars["Module Permissions & Impact"].waitForExistence(timeout: 5))
-        let secondImpactLabel = app.staticTexts.matching(
-            NSPredicate(format: "label == %@ AND hittable == YES", secondModule)
-        ).firstMatch
-        let firstImpactLabel = app.staticTexts.matching(
-            NSPredicate(format: "label == %@ AND hittable == YES", firstModule)
-        ).firstMatch
-        XCTAssertTrue(secondImpactLabel.waitForExistence(timeout: 5))
-        XCTAssertTrue(firstImpactLabel.waitForExistence(timeout: 5))
+        let secondImpactLabel = app.waitForHittableMatch(
+            in: app.staticTexts.matching(NSPredicate(format: "label == %@", secondModule)),
+            timeout: 8,
+            scroll: false,
+            description: "second module in execution order"
+        )
+        let firstImpactLabel = app.waitForHittableMatch(
+            in: app.staticTexts.matching(NSPredicate(format: "label == %@", firstModule)),
+            timeout: 8,
+            scroll: false,
+            description: "first module in execution order"
+        )
         XCTAssertLessThan(secondImpactLabel.frame.minY, firstImpactLabel.frame.minY)
-        app.navigationBars.buttons.firstMatch.tap()
+        app.navigationBars["Module Permissions & Impact"].buttons.firstMatch.tap()
 
         // Changing a module's target profile in the editor must reset its routing grant.
         rowSecond.tap()
@@ -138,13 +142,17 @@ final class MitmProfileConfigUITests: XCTestCase {
         XCTAssertEqual(allowPolicy.value as? String, "1")
         let nameField = app.textFields["module.name"]
         app.scrollModuleView(to: nameField, towardTop: true)
-        let profilePicker = app.buttons.matching(
-            NSPredicate(
-                format: "label CONTAINS %@ AND NOT (identifier BEGINSWITH 'profile.') AND hittable == YES",
-                profileName
-            )
-        ).firstMatch
-        XCTAssertTrue(profilePicker.waitForExistence(timeout: 5))
+        let profilePicker = app.waitForHittableMatch(
+            in: app.buttons.matching(
+                NSPredicate(
+                    format: "label CONTAINS %@ AND NOT (identifier BEGINSWITH 'profile.')",
+                    profileName
+                )
+            ),
+            timeout: 5,
+            scroll: false,
+            description: "Profile picker for \(profileName)"
+        )
         profilePicker.tap()
         let allProfiles = app.buttons["All Profiles"]
         XCTAssertTrue(allProfiles.waitForExistence(timeout: 5))
@@ -225,38 +233,56 @@ final class MitmProfileConfigUITests: XCTestCase {
         let yamlEditor = app.textViews["profileEditor.yaml"]
         let saveButton = app.navigationBars["New Profile"].buttons["Save"]
 
-        let rejectedYAMLs = [
-            """
-            mode: rule
-            mitm:
-              enable: false
-              ports: [443]
-            rules:
-            - MATCH,DIRECT
-            """,
-            """
-            mode: rule
-            module:
-            rules:
-            - MATCH,DIRECT
-            """,
-            """
-            mode: rule
-            script: []
-            rules:
-            - MATCH,DIRECT
-            """,
+        let rejectedYAMLs: [(yaml: String, expectedError: String)] = [
+            (
+                """
+                mode: rule
+                mitm:
+                  enable: false
+                  ports: [443]
+                rules:
+                - MATCH,DIRECT
+                """,
+                "unknown field"
+            ),
+            (
+                """
+                mode: rule
+                mitm:
+                rules:
+                - MATCH,DIRECT
+                """,
+                "Import HTTPS rules separately as Surge modules"
+            ),
+            (
+                """
+                mode: rule
+                module: []
+                rules:
+                - MATCH,DIRECT
+                """,
+                "Import HTTPS rules separately as Surge modules"
+            ),
+            (
+                """
+                mode: rule
+                script: []
+                rules:
+                - MATCH,DIRECT
+                """,
+                "Import HTTPS rules separately as Surge modules"
+            ),
         ]
 
-        for yaml in rejectedYAMLs {
-            yamlEditor.enterFixtureText(yaml)
+        for testCase in rejectedYAMLs {
+            yamlEditor.enterFixtureText(testCase.yaml)
             let readyToSave = expectation(
                 for: NSPredicate(format: "isEnabled == YES"),
                 evaluatedWith: saveButton
             )
             wait(for: [readyToSave], timeout: 5)
             saveButton.tap()
-            app.dismissAlert(titled: "Save failed", containing: "Import HTTPS rules separately as Surge modules")
+            app.dismissAlert(titled: "Save failed", containing: testCase.expectedError)
             XCTAssertFalse(saveButton.isEnabled)
         }
 

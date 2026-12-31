@@ -239,7 +239,7 @@ final class EndToEndJourneyUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["MITM Certificate"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Install Certificate"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Refresh Status"].exists)
-        app.navigationBars.buttons.firstMatch.tap()
+        app.navigationBars["MITM Certificate"].buttons.firstMatch.tap()
 
         // Toggle Disable Web Controller, navigate Storage & Diagnostics, and verify persistence on relaunch.
         scrollTo(disableWebController, in: app)
@@ -348,7 +348,7 @@ final class EndToEndJourneyUITests: XCTestCase {
         XCTAssertTrue(globalRow.waitForExistence(timeout: 8))
         let globalID = globalRow.identifier.replacingOccurrences(of: "modules.row.", with: "")
         XCTAssertEqual(app.switches["modules.enabled.\(globalID)"].value as? String, "1")
-        app.navigationBars.buttons.firstMatch.tap()
+        app.navigationBars["Surge Modules"].buttons.firstMatch.tap()
 
         // Open active profile's scoped Surge Modules via the quick shortcut.
         let modulesShortcut = app.buttons["profile.quick.modules"]
@@ -357,13 +357,16 @@ final class EndToEndJourneyUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Surge Modules"].waitForExistence(timeout: 10))
 
         // Verify MITM Certificate screen is reachable read-only from Surge Modules.
-        let certLink = app.buttons["MITM Certificate"]
-        app.scrollModuleView(to: certLink)
-        XCTAssertTrue(certLink.waitForExistence(timeout: 5))
+        let certLink = app.waitForHittableMatch(
+            in: app.buttons.matching(NSPredicate(format: "label == %@", "MITM Certificate")),
+            timeout: 8,
+            description: "MITM Certificate link"
+        )
         certLink.tap()
+        XCTAssertTrue(app.navigationBars["MITM Certificate"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Install Certificate"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Refresh Status"].exists)
-        app.navigationBars.buttons.firstMatch.tap()
+        app.navigationBars["MITM Certificate"].buttons.firstMatch.tap()
 
         let scopedRule = "DOMAIN,\(scopedHost),REJECT"
         app.chooseModuleAction("New / Paste Module")
@@ -392,40 +395,54 @@ final class EndToEndJourneyUITests: XCTestCase {
         app.scrollModuleView(to: impactEntry)
         impactEntry.tap()
         XCTAssertTrue(app.navigationBars["Module Permissions & Impact"].waitForExistence(timeout: 5))
-        let globalOrder = app.staticTexts.matching(
-            NSPredicate(format: "label == %@ AND hittable == YES", globalModuleName)
-        ).firstMatch
-        let scopedOrder = app.staticTexts.matching(
-            NSPredicate(format: "label == %@ AND hittable == YES", scopedModuleName)
-        ).firstMatch
-        XCTAssertTrue(globalOrder.waitForExistence(timeout: 5))
-        XCTAssertTrue(scopedOrder.waitForExistence(timeout: 5))
+        let globalOrder = app.waitForHittableMatch(
+            in: app.staticTexts.matching(NSPredicate(format: "label == %@", globalModuleName)),
+            timeout: 8,
+            scroll: false,
+            description: "global module in execution order"
+        )
+        let scopedOrder = app.waitForHittableMatch(
+            in: app.staticTexts.matching(NSPredicate(format: "label == %@", scopedModuleName)),
+            timeout: 8,
+            scroll: false,
+            description: "scoped module in execution order"
+        )
         XCTAssertLessThan(globalOrder.frame.minY, scopedOrder.frame.minY)
-        let globalImpactRule = app.staticTexts.matching(
-            NSPredicate(format: "label == %@ AND hittable == YES", globalRule)
-        ).firstMatch
-        app.scrollModuleView(to: globalImpactRule)
-        XCTAssertTrue(globalImpactRule.waitForExistence(timeout: 5))
-        let scopedImpactRule = app.staticTexts.matching(
-            NSPredicate(format: "label == %@ AND hittable == YES", scopedRule)
-        ).firstMatch
-        app.scrollModuleView(to: scopedImpactRule)
-        XCTAssertTrue(scopedImpactRule.waitForExistence(timeout: 5))
-        app.navigationBars.buttons.firstMatch.tap()
+        app.waitForHittableMatch(
+            in: app.staticTexts.matching(NSPredicate(format: "label == %@", globalRule)),
+            timeout: 8,
+            description: "global rule in impact view"
+        )
+        app.waitForHittableMatch(
+            in: app.staticTexts.matching(NSPredicate(format: "label == %@", scopedRule)),
+            timeout: 8,
+            description: "scoped rule in impact view"
+        )
+        app.navigationBars["Module Permissions & Impact"].buttons.firstMatch.tap()
         app.navigationBars["Surge Modules"].dismissUsingButton("Done")
 
         // Enabled Surge [Rule] modules must run ahead of main YAML rules in offline Rule Test.
         Self.selectTab(dashboardTab)
-        app.buttons["dashboard.diagnostics"].tap()
-        app.buttons["diagnostics.rules"].tap()
+        let diagnosticsButton = app.buttons["dashboard.diagnostics"]
+        XCTAssertTrue(diagnosticsButton.waitForExistence(timeout: 5))
+        diagnosticsButton.tap()
+        let rulesButton = app.buttons["diagnostics.rules"]
+        XCTAssertTrue(rulesButton.waitForExistence(timeout: 5))
+        rulesButton.tap()
         let destination = app.textFields["ruleTest.destination"]
         XCTAssertTrue(destination.waitForExistence(timeout: 5))
         replaceText(in: destination, with: "\(scopedHost)\n")
         XCTAssertTrue(app.staticTexts[scopedRule].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons[scopedModuleName].exists)
+        let scopedSource = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS %@", scopedModuleName)
+        ).firstMatch
+        XCTAssertTrue(scopedSource.waitForExistence(timeout: 5))
         replaceText(in: destination, with: "\(globalHost)\n")
         XCTAssertTrue(app.staticTexts[globalRule].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons[globalModuleName].exists)
+        let globalSource = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS %@", globalModuleName)
+        ).firstMatch
+        XCTAssertTrue(globalSource.waitForExistence(timeout: 5))
 
         // Relaunch and verify both global and profile-scoped modules persisted enabled.
         app.terminate()

@@ -94,11 +94,8 @@ extension XCUIApplication {
             line: line
         )
         for text in expectedTexts {
-            let label = staticTexts.matching(
-                NSPredicate(format: "label CONTAINS %@ AND hittable == YES", text)
-            ).firstMatch
-            scrollModuleView(to: label)
-            XCTAssertTrue(label.waitForExistence(timeout: 5), "Missing review text: \(text)", file: file, line: line)
+            let query = staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text))
+            waitForHittableMatch(in: query, timeout: 8, description: "review text '\(text)'", file: file, line: line)
         }
         apply.tap()
         XCTAssertTrue(reviewBar.waitForNonExistence(timeout: 10), "Review sheet did not dismiss", file: file, line: line)
@@ -130,6 +127,52 @@ extension XCUIApplication {
             line: line
         )
         alert.dismissUsingButton("OK")
+    }
+
+    /// Finds a visible, hittable element matching `query`, scrolling if needed.
+    /// Avoids `hittable` in `NSPredicate` (which XCUITest rejects with
+    /// `XCTElementQueryInvalidPredicate`) while skipping obscured elements
+    /// behind modal sheets.
+    @discardableResult
+    func waitForHittableMatch(
+        in query: XCUIElementQuery,
+        timeout: TimeInterval = 8,
+        scroll: Bool = true,
+        towardTop: Bool = false,
+        description: String = "matching element",
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) -> XCUIElement {
+        let deadline = Date().addingTimeInterval(timeout)
+        var drags = 0
+        var waitedBeforeScroll = false
+        while true {
+            if let hit = query.allElementsBoundByIndex.first(where: { $0.exists && $0.isHittable }) {
+                return hit
+            }
+            if Date() >= deadline { break }
+            if !waitedBeforeScroll {
+                waitedBeforeScroll = true
+                RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+                continue
+            }
+            if scroll && drags < 8 {
+                let window = windows.firstMatch
+                if window.exists {
+                    let hasKeyboard = keyboards.firstMatch.exists
+                    let startY: CGFloat = towardTop ? (hasKeyboard ? 0.22 : 0.30) : (hasKeyboard ? 0.48 : 0.72)
+                    let endY: CGFloat = towardTop ? (hasKeyboard ? 0.48 : 0.74) : (hasKeyboard ? 0.20 : 0.28)
+                    let from = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: startY))
+                    let to = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: endY))
+                    from.press(forDuration: 0.12, thenDragTo: to)
+                    drags += 1
+                    continue
+                }
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        }
+        XCTFail("Timed out waiting for hittable \(description)", file: file, line: line)
+        return query.firstMatch
     }
 
     func scrollModuleView(to element: XCUIElement, towardTop: Bool = false) {
@@ -278,7 +321,7 @@ final class ModulesUITests: XCTestCase {
         let impactRule = app.staticTexts[expandedRule]
         app.scrollModuleView(to: impactRule)
         XCTAssertTrue(impactRule.waitForExistence(timeout: 5))
-        app.navigationBars.buttons.firstMatch.tap()
+        app.navigationBars["Module Permissions & Impact"].buttons.firstMatch.tap()
 
         // Relaunch and confirm enabled state, parameters, and grant persisted.
         app.terminate()
@@ -292,6 +335,8 @@ final class ModulesUITests: XCTestCase {
         app.scrollModuleView(to: hostParam)
         XCTAssertTrue(hostParam.waitForExistence(timeout: 10))
         XCTAssertEqual(hostParam.value as? String, updatedHost)
+        app.scrollModuleView(to: policyParam)
+        XCTAssertTrue(policyParam.waitForExistence(timeout: 5))
         XCTAssertEqual(policyParam.value as? String, "REJECT")
         app.scrollModuleView(to: allowPolicy)
         XCTAssertEqual(allowPolicy.value as? String, "1")
@@ -405,17 +450,14 @@ final class ModulesUITests: XCTestCase {
         app.dismissAlert(titled: "Action failed", containing: "Install and trust the local MITM certificate first.")
 
         // Inspect MITM Certificate screen read-only (never tap Install Certificate).
-        let certLink = app.buttons.matching(
-            NSPredicate(format: "label == %@ AND hittable == YES", "MITM Certificate")
-        ).firstMatch
-        app.scrollModuleView(to: certLink)
-        XCTAssertTrue(certLink.waitForExistence(timeout: 5))
+        let certQuery = app.buttons.matching(NSPredicate(format: "label == %@", "MITM Certificate"))
+        let certLink = app.waitForHittableMatch(in: certQuery, timeout: 8, description: "MITM Certificate link")
         certLink.tap()
         XCTAssertTrue(app.navigationBars["MITM Certificate"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Install Certificate"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Refresh Status"].exists)
         XCTAssertFalse(app.staticTexts["Trusted"].exists)
-        app.navigationBars.buttons.firstMatch.tap()
+        app.navigationBars["MITM Certificate"].buttons.firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Surge Module"].waitForExistence(timeout: 5))
 
         // Saving as a disabled draft still succeeds and persists across relaunch.
@@ -502,7 +544,7 @@ final class ModulesUITests: XCTestCase {
                   - name: reading
                     title: Reading
                 """,
-                "No active Surge rules"
+                "expected section header"
             ),
             (
                 "Legacy Quantumult X format",
@@ -510,7 +552,7 @@ final class ModulesUITests: XCTestCase {
                 hostname = reader.test
                 (?<=view=)small(?=&) url 307 large
                 """,
-                "No active Surge rules"
+                "expected section header"
             ),
             (
                 "Legacy Loon format",
@@ -526,6 +568,14 @@ final class ModulesUITests: XCTestCase {
                 mitm:
                   enable: true
                   domains: [example.test]
+                """,
+                "expected section header"
+            ),
+            (
+                "Empty Surge section",
+                """
+                [Rule]
+                # empty
                 """,
                 "No active Surge rules"
             ),

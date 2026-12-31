@@ -278,7 +278,7 @@ final class MacEndToEndUITests: XCTestCase {
             Self.deleteProfile(named: profileName, in: app, window: window)
         }
 
-        // Legacy YAML containing reserved MITM keys must be rejected.
+        // Legacy MITM YAML and reserved keys must be rejected.
         main.menuButtons["profiles.add"].click()
         app.menuItems["New / Paste YAML"].firstMatch.click()
         replaceText(in: main.textFields["profileEditor.name"], with: "Rejected " + suffix)
@@ -286,9 +286,19 @@ final class MacEndToEndUITests: XCTestCase {
             in: profileYAMLEditor(in: main),
             with: "mode: rule\nmitm:\n  enable: false\nrules:\n- MATCH,DIRECT"
         )
-        main.sheets.buttons["Save"].firstMatch.click()
+        let saveProfile = main.sheets.buttons["Save"].firstMatch
+        saveProfile.click()
+        dismissMacAlert(containing: "unknown field", in: app, window: main)
+        replaceText(
+            in: profileYAMLEditor(in: main),
+            with: "mode: rule\nmitm:\nrules:\n- MATCH,DIRECT"
+        )
+        let saveReady = expectation(for: NSPredicate(format: "isEnabled == YES"), evaluatedWith: saveProfile)
+        wait(for: [saveReady], timeout: 5)
+        saveProfile.click()
         dismissMacAlert(containing: "Import HTTPS rules separately as Surge modules", in: app, window: main)
         main.sheets.buttons["Cancel"].firstMatch.click()
+        XCTAssertTrue(main.sheets.firstMatch.waitForNonExistence(timeout: 5))
 
         let yaml = """
         mode: rule
@@ -558,15 +568,22 @@ final class MacEndToEndUITests: XCTestCase {
         file: StaticString = #filePath,
         line: UInt = #line
     ) {
-        let apply = window.buttons["module.apply"]
-        XCTAssertTrue(apply.waitForExistence(timeout: 10), "Review sheet Apply button did not appear", file: file, line: line)
+        let reviewSheet = window.sheets.containing(.button, identifier: "module.apply").firstMatch
+        XCTAssertTrue(
+            reviewSheet.waitForExistence(timeout: 10),
+            "Review sheet did not appear",
+            file: file,
+            line: line
+        )
+        let apply = reviewSheet.buttons["module.apply"]
+        XCTAssertTrue(apply.waitForExistence(timeout: 5), "Review sheet Apply button did not appear", file: file, line: line)
         let ready = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "isEnabled == YES"),
             object: apply
         )
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed, file: file, line: line)
         for text in expectedTexts {
-            let label = window.staticTexts.matching(
+            let label = reviewSheet.staticTexts.matching(
                 NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@", text, text)
             ).firstMatch
             XCTAssertTrue(label.waitForExistence(timeout: 5), "Missing review text: \(text)", file: file, line: line)
@@ -583,24 +600,33 @@ final class MacEndToEndUITests: XCTestCase {
         file: StaticString = #filePath,
         line: UInt = #line
     ) {
-        let message = window.staticTexts.matching(
-            NSPredicate(format: "value CONTAINS[c] %@ OR label CONTAINS[c] %@", substring, substring)
-        ).firstMatch
-        XCTAssertTrue(
-            message.waitForExistence(timeout: 10),
-            "Expected alert containing '\(substring)'",
-            file: file,
-            line: line
+        let messagePredicate = NSPredicate(
+            format: "value CONTAINS[c] %@ OR label CONTAINS[c] %@",
+            substring,
+            substring
         )
-        let ok = window.sheets.buttons["OK"].firstMatch
-        if ok.waitForExistence(timeout: 3) {
-            ok.click()
-        } else {
-            let fallback = app.buttons["OK"].firstMatch
-            XCTAssertTrue(fallback.waitForExistence(timeout: 5), file: file, line: line)
-            fallback.click()
+        let deadline = Date().addingTimeInterval(10)
+        var alertContainer: XCUIElement?
+        while Date() < deadline {
+            let candidates = window.sheets.allElementsBoundByIndex + app.dialogs.allElementsBoundByIndex
+            if let match = candidates.first(where: { container in
+                container.exists
+                    && container.buttons["OK"].firstMatch.exists
+                    && container.staticTexts.matching(messagePredicate).firstMatch.exists
+            }) {
+                alertContainer = match
+                break
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         }
-        XCTAssertTrue(message.waitForNonExistence(timeout: 5), file: file, line: line)
+        guard let container = alertContainer else {
+            XCTFail("Expected alert containing '\(substring)'", file: file, line: line)
+            return
+        }
+        let ok = container.buttons["OK"].firstMatch
+        XCTAssertTrue(ok.waitForExistence(timeout: 3), file: file, line: line)
+        ok.click()
+        XCTAssertTrue(ok.waitForNonExistence(timeout: 5), "Alert OK button did not dismiss", file: file, line: line)
     }
 
     private func replaceText(
