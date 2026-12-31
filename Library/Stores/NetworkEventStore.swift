@@ -81,7 +81,11 @@ public final class NetworkEventStore: Sendable {
         try NSFileCoordinator.coordinateWrite(at: url) { [self] location in
             var events: [NetworkEvent] = []
             if let event {
-                events = try read(from: location)
+                do {
+                    events = try read(from: location)
+                } catch where error is DecodingError || (error as? CocoaError)?.code == .fileReadCorruptFile {
+                    events = []
+                }
                 // Writes from different processes may arrive out of timestamp order.
                 let index = events.firstIndex { $0.date <= event.date } ?? events.endIndex
                 events.insert(event, at: index)

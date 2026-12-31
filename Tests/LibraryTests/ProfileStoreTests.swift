@@ -510,4 +510,108 @@ import Testing
         try store.setActive(second)
         #expect(makeStore().activeProfileID == second.id)
     }
+
+    @Test func stagedItemUsesHiddenNonYAMLPathInsideTargetDirectory() throws {
+        defer { try? fm.removeItem(at: root) }
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        var item = ProfileStore.StagedItem(in: directory)
+        #expect(item.url.deletingLastPathComponent().standardizedFileURL == directory.standardizedFileURL)
+        #expect(item.url.lastPathComponent.hasPrefix("."))
+        #expect(!item.url.isYAMLFile)
+
+        let destination = directory.appendingPathComponent("live.yaml")
+        try Data("mode: direct\n".utf8).write(to: destination)
+        try Data("mode: rule\n".utf8).write(to: item.url)
+        #expect(throws: CocoaError.self) {
+            try item.install(at: destination) {
+                throw CocoaError(.fileWriteUnknown)
+            }
+        }
+        item.cleanUp()
+        #expect(try String(contentsOf: destination, encoding: .utf8) == "mode: direct\n")
+        #expect(try fm.contentsOfDirectory(atPath: directory.path) == ["live.yaml"])
+    }
+
+    @Test func importMergedChecksWritabilityAndRestoreGeneration() async throws {
+        defer { try? fm.removeItem(at: root) }
+        let store = makeStore()
+        let first = try await store.importYAML("mixed-port: 7890\nrules: ['MATCH,DIRECT']", name: "First")
+        let second = try await store.importYAML("mixed-port: 7891\nrules: ['DOMAIN,a.test,REJECT']", name: "Second")
+
+        // 1. Concurrent restore in progress rejects importMerged immediately via checkWritable().
+        let restoreEntered = AsyncOneShot()
+        let allowRestore = AsyncOneShot()
+        let restored = Profile(name: "Restored", fileName: "restored.yaml")
+        let restoreTask = Task {
+            try await store.replaceAll(
+                with: [restored],
+                contentsByID: [restored.id: "mixed-port: 7892\n"],
+                activeProfileID: restored.id,
+                validateYAML: { _ in
+                    restoreEntered.signal()
+                    await allowRestore.wait()
+                },
+                beforeInstall: {},
+                commitSettings: { _ in }
+            )
+        }
+        await restoreEntered.wait()
+        await #expect(throws: CancellationError.self) {
+            try await store.importMerged([first, second], name: "DuringRestore")
+        }
+        allowRestore.signal()
+        try await restoreTask.value
+
+        // 2. Restore completing while mergeSources is in flight invalidates restoreGeneration.
+        let freshFirst = try await store.importYAML("mixed-port: 7893\n", name: "FreshFirst")
+        let freshSecond = try await store.importYAML("mixed-port: 7894\n", name: "FreshSecond")
+        let mergePaused = AsyncOneShot()
+        let allowMerge = AsyncOneShot()
+        let staleMerge = Task {
+            try await store.importMerged([freshFirst, freshSecond], name: "StaleMerge") { _ in
+                mergePaused.signal()
+                await allowMerge.wait()
+                return "mixed-port: 7893\n"
+            }
+        }
+        await mergePaused.wait()
+        let finalProfile = Profile(name: "Final", fileName: "final.yaml")
+        try await store.replaceAll(
+            with: [finalProfile],
+            contentsByID: [finalProfile.id: "mixed-port: 7895\n"],
+            activeProfileID: finalProfile.id
+        )
+        allowMerge.signal()
+        await #expect(throws: CancellationError.self) { try await staleMerge.value }
+        #expect(store.profiles == [finalProfile])
+
+        // 3. Corrupt index.json rejects importMerged before reading or modifying catalog.
+        let corrupt = Data("corrupt-index".utf8)
+        try corrupt.write(to: index)
+        let corruptStore = makeStore()
+        await #expect(throws: CocoaError.self) {
+            try await corruptStore.importMerged([finalProfile, finalProfile], name: "OnCorrupt")
+        }
+        #expect(try Data(contentsOf: index) == corrupt)
+    }
+
+    @Test func activeIsNilWhenActiveProfileIDCannotBeRepaired() async throws {
+        defer { try? fm.removeItem(at: root) }
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        let profile = Profile(name: "Stored", fileName: "stored.yaml")
+        try JSONEncoder().encode([profile]).write(to: index)
+        try Data("mixed-port: 7890\n".utf8).write(to: directory.appendingPathComponent(profile.fileName))
+
+        // Obstruct runtime_settings.json so RuntimeSettings has activeProfileID == nil and cannot save.
+        try fm.createDirectory(at: runtimeURL, withIntermediateDirectories: false)
+        let store = makeStore()
+        #expect(store.profiles == [profile])
+        #expect(store.activeProfileID == nil)
+        #expect(store.active == nil)
+
+        try fm.removeItem(at: runtimeURL)
+        store.reload()
+        #expect(store.activeProfileID == profile.id)
+        #expect(store.active == profile)
+    }
 }

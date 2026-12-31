@@ -382,7 +382,7 @@ import Testing
         let fixture = try SyncFixture(pruneSavedLogs: { pruned.append($0) })
         defer { fixture.cleanUp() }
         let local = try await fixture.profiles.importYAML(.init(content: "mixed-port: 7890\n"), name: "Local")
-        fixture.host.automaticallyUpdatesProfiles = false
+        fixture.host.automaticallyUpdatesProfiles = true
         let oldHost = fixture.host.snapshot
         let oldRuntime = fixture.runtime.snapshot
         let store = fixture.makeStore()
@@ -680,6 +680,317 @@ import Testing
         } catch {
             Issue.record("Unexpected error: \(error)")
         }
+    }
+
+    @MainActor @Test func restoreNowDuringActiveSyncExecutesRestoreWithoutOverwritingCloud() async throws {
+        let fixture = try SyncFixture()
+        defer { fixture.cleanUp() }
+        let local = try await fixture.profiles.importYAML("mixed-port: 7890\n", name: "Local")
+        let initial = fixture.makeStore()
+        await initial.syncNow()
+        try #require(initial.phase == .ready)
+        let originalCloud = try #require(try await ICloudBackupStore.readSnapshotIfExists(at: fixture.cloudURL))
+
+        // Local edits alone would normally push over cloud if reconcile() ran.
+        try await fixture.profiles.updateContent(of: local, yaml: "mixed-port: 7899\n")
+
+        let gate = SyncGate()
+        var firstRead = true
+        let store = fixture.makeStore(readSnapshot: { url in
+            if firstRead {
+                firstRead = false
+                await gate.pause()
+            }
+            return try await ICloudBackupStore.readSnapshotIfExists(at: url)
+        })
+
+        // Start an automatic sync (via startAutoSync) that pauses mid-read.
+        store.startAutoSync()
+        defer { store.isEnabled = false }
+        try #require(await gate.waitUntilPaused())
+
+        // User confirms Restore while the automatic sync is active.
+        let restore = Task { await store.restoreNow() }
+        await Task.yield()
+        await gate.resume()
+        await restore.value
+
+        #expect(store.phase == .ready)
+        #expect(try await ICloudBackupStore.readSnapshotIfExists(at: fixture.cloudURL) == originalCloud)
+        let active = try #require(fixture.profiles.active)
+        #expect(try await fixture.profiles.readCurrentYAML(of: active) == "mixed-port: 7890\n")
+    }
+
+    @MainActor @Test(arguments: [false, true])
+    func backUpNowReplacingDuringActiveSyncRunsUploadOrReturnsFreshConfirmation(cloudChangesDuringWait: Bool) async throws {
+        let fixture = try SyncFixture()
+        defer { fixture.cleanUp() }
+        let local = try await fixture.profiles.importYAML("mixed-port: 7890\n", name: "Local")
+        let cloud = try fixture.writeCloudBackup(names: ["Cloud"])
+
+        let gate = SyncGate()
+        var pauseNextRead = false
+        let store = fixture.makeStore(readSnapshot: { url in
+            if pauseNextRead {
+                pauseNextRead = false
+                await gate.pause()
+            }
+            return try await ICloudBackupStore.readSnapshotIfExists(at: url)
+        })
+
+        let confirmation = try #require(await store.backUpNow())
+        #expect(confirmation.backup.id == cloud.id)
+
+        pauseNextRead = true
+        let activeSync = Task { await store.syncNow() }
+        try #require(await gate.waitUntilPaused())
+
+        let manualBackup = Task { await store.backUpNow(replacing: confirmation) }
+        await Task.yield()
+        var newer: ICloudBackupSnapshot?
+        if cloudChangesDuringWait {
+            newer = try fixture.writeCloudBackup(names: ["NewerCloud"])
+        }
+        await gate.resume()
+        await activeSync.value
+        let result = await manualBackup.value
+
+        if cloudChangesDuringWait {
+            // Upload did not run because cloud changed: must NOT return nil.
+            let fresh = try #require(result)
+            #expect(fresh.backup.id == newer?.id)
+            #expect(store.phase == .conflict)
+            #expect(try await ICloudBackupStore.readSnapshotIfExists(at: fixture.cloudURL) == newer)
+        } else {
+            #expect(result == nil)
+            #expect(store.phase == .ready)
+            let uploaded = try #require(try await ICloudBackupStore.readSnapshotIfExists(at: fixture.cloudURL))
+            #expect(uploaded.content.profiles.map(\.profile) == [local])
+        }
+    }
+
+    @MainActor @Test(arguments: [false, true])
+    func disableAndReEnableDuringErrorOrCloudChangePreservesStateAndRunsQueuedSync(reEnable: Bool) async throws {
+        let fixture = try SyncFixture()
+        defer { fixture.cleanUp() }
+        _ = try await fixture.profiles.importYAML("mixed-port: 7890\n", name: "Local")
+
+        let gate = SyncGate()
+        var failFirstRead = true
+        let store = fixture.makeStore(readSnapshot: { url in
+            if failFirstRead {
+                failFirstRead = false
+                await gate.pause()
+                throw CocoaError(.fileReadUnknown)
+            }
+            return try await ICloudBackupStore.readSnapshotIfExists(at: url)
+        })
+
+        let sync = Task { await store.syncNow() }
+        try #require(await gate.waitUntilPaused())
+        store.isEnabled = false
+        if reEnable {
+            store.isEnabled = true
+            // Give the re-enable Task a chance to queue needsSync = true while the first sync is paused.
+            await Task.yield()
+        }
+        await gate.resume()
+        await sync.value
+
+        if reEnable {
+            try #require(await waitUntil { !store.isSyncing && store.lastSyncedAt != nil })
+            #expect(store.phase == .ready)
+            #expect(store.lastError == nil)
+            #expect(try await ICloudBackupStore.readSnapshotIfExists(at: fixture.cloudURL) != nil)
+        } else {
+            #expect(store.phase == .disabled)
+            #expect(store.lastError == nil)
+        }
+    }
+
+    @MainActor @Test(arguments: [false, true])
+    func disableAndReEnableDuringCloudBackupChangedPreservesStateAndRunsQueuedSync(reEnable: Bool) async throws {
+        let fixture = try SyncFixture()
+        defer { fixture.cleanUp() }
+        let local = try await fixture.profiles.importYAML("mixed-port: 7890\n", name: "Local")
+        let initial = fixture.makeStore()
+        await initial.syncNow()
+        try #require(initial.phase == .ready)
+        try await fixture.profiles.updateContent(of: local, yaml: "mixed-port: 7891\n")
+
+        let gate = SyncGate()
+        var pauseFirstRead = true
+        let store = fixture.makeStore(readSnapshot: { url in
+            let snapshot = try await ICloudBackupStore.readSnapshotIfExists(at: url)
+            if pauseFirstRead {
+                pauseFirstRead = false
+                await gate.pause()
+            }
+            return snapshot
+        })
+
+        let sync = Task { await store.syncNow() }
+        try #require(await gate.waitUntilPaused())
+        // Change the cloud backup so writeSnapshot throws SyncInterruption.cloudBackupChanged.
+        _ = try fixture.writeCloudBackup(names: ["Concurrent"])
+        store.isEnabled = false
+        if reEnable {
+            store.isEnabled = true
+            await Task.yield()
+        }
+        await gate.resume()
+        await sync.value
+
+        if reEnable {
+            try #require(await waitUntil { !store.isSyncing && store.phase != .syncing })
+            // The queued re-enable reconcile ran and detected the real conflict instead of hanging or dropping.
+            #expect(store.phase == .conflict)
+        } else {
+            #expect(store.phase == .disabled)
+            #expect(store.lastError == nil)
+        }
+    }
+
+    @MainActor @Test(arguments: [false, true])
+    func cancelledReadHandsOffQueuedSyncWithoutSettingError(useURLError: Bool) async throws {
+        let fixture = try SyncFixture()
+        defer { fixture.cleanUp() }
+        _ = try await fixture.profiles.importYAML("mixed-port: 7890\n", name: "Local")
+
+        let gate = SyncGate()
+        var cancelFirstRead = true
+        let store = fixture.makeStore(readSnapshot: { url in
+            if cancelFirstRead {
+                cancelFirstRead = false
+                await gate.pause()
+                throw useURLError ? URLError(.cancelled) : CancellationError()
+            }
+            return try await ICloudBackupStore.readSnapshotIfExists(at: url)
+        })
+
+        let first = Task { await store.syncNow() }
+        try #require(await gate.waitUntilPaused())
+        first.cancel()
+        await store.syncNow()
+        await gate.resume()
+        await first.value
+
+        try #require(await waitUntil { !store.isSyncing && store.lastSyncedAt != nil })
+        #expect(store.phase == .ready)
+        #expect(store.lastError == nil)
+        #expect(try await ICloudBackupStore.readSnapshotIfExists(at: fixture.cloudURL) != nil)
+    }
+
+    @MainActor @Test(arguments: [
+        "file:///etc/passwd",
+        "data:text/plain,mode:rule",
+        "ftp://example.com/sub.yaml",
+        "http:///missing-host",
+    ])
+    func nonHTTPSubscriptionURLsAreRejectedAcrossBackupDecodeValidationAndRestore(rawURL: String) async throws {
+        let fixture = try SyncFixture()
+        defer { fixture.cleanUp() }
+        let local = try await fixture.profiles.importYAML("mode: direct\n", name: "Local")
+        let badURL = try #require(URL(string: rawURL))
+        let badProfile = Profile(name: "Tampered", fileName: "tampered.yaml", remoteURL: badURL)
+
+        // 1. ICloudBackupSnapshot.make rejects non-HTTP(S) remoteURL.
+        #expect(throws: ProfileError.invalidURL) {
+            try ICloudBackupSnapshot.make(
+                profiles: [badProfile],
+                contentsByID: [badProfile.id: "mode: rule\n"],
+                runtimeSettings: .defaults,
+                hostSettings: .defaults,
+                sourceDeviceID: UUID(),
+                appVersion: nil
+            )
+        }
+
+        // 2. Tampered JSON snapshot is rejected on decode and coordinated read.
+        let tampered = ICloudBackupSnapshot(
+            sourceDeviceID: UUID(),
+            appVersion: nil,
+            content: .init(
+                runtimeSettings: .defaults,
+                hostSettings: .defaults,
+                profiles: [ICloudBackupProfile(profile: badProfile, yaml: "mode: rule\n")]
+            )
+        )
+        let data = try ICloudBackupSnapshot.fileEncoder.encode(tampered)
+        try data.write(to: fixture.cloudURL)
+
+        #expect(throws: ProfileError.invalidURL) {
+            _ = try ICloudBackupSnapshot.decoder.decode(ICloudBackupSnapshot.self, from: data)
+        }
+        await #expect(throws: ProfileError.invalidURL) {
+            _ = try await ICloudBackupStore.readSnapshotIfExists(at: fixture.cloudURL)
+        }
+
+        // 3. Both disk-backed and in-memory injected snapshots are rejected during restore/sync/status.
+        for injected in [false, true] {
+            let store = injected
+                ? fixture.makeStore(readSnapshot: { _ in tampered })
+                : fixture.makeStore()
+            await store.refreshStatus()
+            if case .error = store.phase {} else { Issue.record("refreshStatus accepted bad remoteURL") }
+            await store.restoreNow()
+            if case .error = store.phase {} else { Issue.record("restoreNow accepted bad remoteURL") }
+            #expect(fixture.profiles.profiles == [local])
+        }
+
+        // 4. ProfileStore.replaceAll also rejects non-HTTP(S) remoteURL.
+        await #expect(throws: ProfileError.invalidURL) {
+            try await fixture.profiles.replaceAll(
+                with: [badProfile],
+                contentsByID: [badProfile.id: "mode: rule\n"],
+                activeProfileID: badProfile.id
+            )
+        }
+        #expect(fixture.profiles.profiles == [local])
+    }
+
+    @MainActor @Test func refreshStatusPreservesActiveErrorAndDiscardsInterleavedSyncResults() async throws {
+        let fixture = try SyncFixture()
+        defer { fixture.cleanUp() }
+        _ = try await fixture.profiles.importYAML("mixed-port: 7890\n", name: "Local")
+        let cloud = try fixture.writeCloudBackup(names: ["Cloud"])
+
+        // 1. Existing .error phase must not be overwritten with .ready by refreshStatus().
+        try Data("[".utf8).write(to: fixture.profileDirectory.appendingPathComponent(AppConfiguration.profileIndexFileName))
+        let brokenProfiles = ProfileStore(root: fixture.root, runtime: fixture.runtime)
+        let storeWithError = fixture.makeStore(profiles: brokenProfiles)
+        await storeWithError.syncNow()
+        let expectedError = ICloudBackupError.unreadableProfileCatalog.localizedDescription
+        #expect(storeWithError.phase == .error(expectedError))
+        #expect(storeWithError.lastError == expectedError)
+
+        await storeWithError.refreshStatus()
+        #expect(storeWithError.phase == .error(expectedError))
+        #expect(storeWithError.lastError == expectedError)
+        #expect(storeWithError.lastBackup?.id == cloud.id)
+
+        // 2. Interleaved failed sync while refreshStatus() is awaiting must not be overwritten.
+        let gate = SyncGate()
+        var pauseRefresh = true
+        let raceStore = fixture.makeStore(profiles: brokenProfiles, readSnapshot: { url in
+            if pauseRefresh {
+                pauseRefresh = false
+                await gate.pause()
+            }
+            return try await ICloudBackupStore.readSnapshotIfExists(at: url)
+        })
+        let statusTask = Task { await raceStore.refreshStatus() }
+        try #require(await gate.waitUntilPaused())
+
+        await raceStore.syncNow()
+        #expect(raceStore.phase == .error(expectedError))
+        #expect(raceStore.lastError == expectedError)
+        #expect(!raceStore.isSyncing)
+
+        await gate.resume()
+        await statusTask.value
+        #expect(raceStore.phase == .error(expectedError))
+        #expect(raceStore.lastError == expectedError)
     }
 }
 

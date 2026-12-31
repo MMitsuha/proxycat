@@ -45,9 +45,12 @@ public struct MemoryStats: Equatable, Sendable {
 
     /// Best-effort estimate of the per-process memory limit on this device.
     /// Apple doesn't expose it publicly so we infer it from
-    /// `resident + available`. Caller should treat as "rough budget".
+    /// `resident + available`. Returns `0` when `available <= 0` (matching
+    /// `MemoryMonitor.Snapshot.estimatedLimit` on macOS where headroom is
+    /// unavailable). Caller should treat as "rough budget".
     public var estimatedLimit: Int {
-        resident + available
+        guard available > 0 else { return 0 }
+        return resident + available
     }
 
     /// 0...1 fraction of the budget consumed.

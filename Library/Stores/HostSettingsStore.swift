@@ -15,27 +15,27 @@ public final class HostSettingsStore {
 
     public var autoConnect: AutoConnectConfig {
         didSet {
-            guard !isReplacing else { return }
-            persistAndBroadcast()
+            guard !isReplacing, autoConnect != oldValue else { return }
+            persistAndBroadcast(orRestore: { autoConnect = oldValue })
         }
     }
     public var logRetention: LogRetention {
         didSet {
-            guard !isReplacing else { return }
-            persistAndBroadcast()
+            guard !isReplacing, logRetention != oldValue else { return }
+            guard persistAndBroadcast(orRestore: { logRetention = oldValue }) else { return }
             pruneSavedLogs(logRetention)
         }
     }
     public var webEditor: WebEditorSettings {
         didSet {
-            guard !isReplacing else { return }
-            persistAndBroadcast()
+            guard !isReplacing, webEditor != oldValue else { return }
+            persistAndBroadcast(orRestore: { webEditor = oldValue })
         }
     }
     public var automaticallyUpdatesProfiles: Bool {
         didSet {
-            guard !isReplacing else { return }
-            persistAndBroadcast()
+            guard !isReplacing, automaticallyUpdatesProfiles != oldValue else { return }
+            persistAndBroadcast(orRestore: { automaticallyUpdatesProfiles = oldValue })
         }
     }
 
@@ -71,7 +71,8 @@ public final class HostSettingsStore {
         self.automaticallyUpdatesProfiles = stored.automaticallyUpdatesProfiles
     }
 
-    private func persistAndBroadcast() {
+    @discardableResult
+    private func persistAndBroadcast(orRestore restore: () -> Void) -> Bool {
         // Don't broadcast on failure: subscribers would re-apply from
         // in-memory state while the persisted file still holds the old
         // value, silently reverting on the next cold launch.
@@ -79,8 +80,14 @@ public final class HostSettingsStore {
             snapshot,
             to: path,
             category: "HostSettingsStore"
-        ) else { return }
+        ) else {
+            isReplacing = true
+            restore()
+            isReplacing = false
+            return false
+        }
         NotificationCenter.default.post(name: AppConfiguration.hostSettingsDidChange, object: self)
+        return true
     }
 
     public func replace(with snapshot: HostSettings) throws {

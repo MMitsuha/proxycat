@@ -27,6 +27,56 @@ import Testing
         #expect(DailyUsage.dayKey(for: date, calendar: cal) == "2026-01-07")
     }
 
+    @Test func dayKeyEnforcesGregorianAcrossNonGregorianCalendars() throws {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = try #require(TimeZone(secondsFromGMT: 0))
+
+        // Japanese Imperial era boundary: Heisei 31 (2019-04-30) -> Reiwa 1 (2019-05-01).
+        let heiseiEnd = try #require(utc.date(from: DateComponents(year: 2019, month: 4, day: 30, hour: 12)))
+        let reiwaStart = try #require(utc.date(from: DateComponents(year: 2019, month: 5, day: 1, hour: 12)))
+        var japanese = Calendar(identifier: .japanese)
+        japanese.timeZone = utc.timeZone
+        #expect(DailyUsage.dayKey(for: heiseiEnd, calendar: japanese) == "2019-04-30")
+        #expect(DailyUsage.dayKey(for: reiwaStart, calendar: japanese) == "2019-05-01")
+        #expect(DailyUsage.dayKey(for: heiseiEnd, calendar: japanese) < DailyUsage.dayKey(for: reiwaStart, calendar: japanese))
+
+        // Buddhist calendar (year +543).
+        var buddhist = Calendar(identifier: .buddhist)
+        buddhist.timeZone = utc.timeZone
+        let sample = try #require(utc.date(from: DateComponents(year: 2026, month: 5, day: 3, hour: 12)))
+        #expect(DailyUsage.dayKey(for: sample, calendar: buddhist) == "2026-05-03")
+
+        // Chinese calendar leap month 2 in 2023: regular 2nd month vs leap 2nd month must not collide.
+        var chinese = Calendar(identifier: .chinese)
+        chinese.timeZone = utc.timeZone
+        let chineseRegular = try #require(utc.date(from: DateComponents(year: 2023, month: 3, day: 15, hour: 12)))
+        let chineseLeap = try #require(utc.date(from: DateComponents(year: 2023, month: 4, day: 14, hour: 12)))
+        #expect(DailyUsage.dayKey(for: chineseRegular, calendar: chinese) == "2023-03-15")
+        #expect(DailyUsage.dayKey(for: chineseLeap, calendar: chinese) == "2023-04-14")
+
+        // Hebrew calendar leap year Adar I vs Adar II in 2024.
+        var hebrew = Calendar(identifier: .hebrew)
+        hebrew.timeZone = utc.timeZone
+        let adarI = try #require(utc.date(from: DateComponents(year: 2024, month: 3, day: 1, hour: 12)))
+        let adarII = try #require(utc.date(from: DateComponents(year: 2024, month: 4, day: 1, hour: 12)))
+        #expect(DailyUsage.dayKey(for: adarI, calendar: hebrew) == "2024-03-01")
+        #expect(DailyUsage.dayKey(for: adarII, calendar: hebrew) == "2024-04-01")
+
+        // Time zone from the supplied calendar must still be honored.
+        let instant = try #require(utc.date(from: DateComponents(year: 2026, month: 5, day: 3, hour: 20)))
+        var tokyo = Calendar(identifier: .japanese)
+        tokyo.timeZone = try #require(TimeZone(secondsFromGMT: 9 * 3600))
+        #expect(DailyUsage.dayKey(for: instant, calendar: japanese) == "2026-05-03")
+        #expect(DailyUsage.dayKey(for: instant, calendar: tokyo) == "2026-05-04")
+
+        // Window filtering remains Gregorian even with non-Gregorian calendars.
+        let entries = [
+            DailyUsageEntry(day: "2019-04-30", up: 10, down: 20),
+            DailyUsageEntry(day: "2019-05-01", up: 30, down: 40),
+        ]
+        #expect(DailyUsage.entriesInWindow(entries, days: 2, endingAt: reiwaStart, calendar: japanese).map(\.day) == ["2019-04-30", "2019-05-01"])
+    }
+
     // MARK: - delta
 
     @Test func deltaFirstSampleSeedsBaselineWithoutCrediting() {

@@ -97,7 +97,7 @@ public final class ProfileStore {
     }
 
     public var active: Profile? {
-        guard let id = activeProfileID else { return profiles.first }
+        guard let id = activeProfileID else { return nil }
         return profiles.first(where: { $0.id == id })
     }
 
@@ -206,7 +206,7 @@ public final class ProfileStore {
         let before = try profiles[currentIndex(for: profile, generation: generation)]
         if name != nil, before.name != profile.name { throw ProfileError.contentChanged }
         let destination = directory.appendingPathComponent(profile.fileName)
-        var item = StagedItem()
+        var item = StagedItem(in: directory)
         let staging = item.url
         defer { item.cleanUp() }
         let capturePrevious = comparisons?.hasCases == true
@@ -306,7 +306,7 @@ public final class ProfileStore {
         )
         profile.subscriptionUsage = usage
         profile.subscriptionDefaults = defaults == SubscriptionValues() ? nil : defaults
-        var item = StagedItem()
+        var item = StagedItem(in: directory)
         let staging = item.url
         defer { item.cleanUp() }
         try await Task.detached(priority: .userInitiated) {
@@ -326,11 +326,24 @@ public final class ProfileStore {
     /// Read in selection order so the first profile owns conflicting definitions.
     @discardableResult
     public func importMerged(_ profiles: [Profile], name: String) async throws -> Profile {
+        try await importMerged(profiles, name: name) { urls in
+            try await Task.detached(priority: .userInitiated) {
+                let sources = try urls.map { try String(contentsOf: $0, encoding: .utf8) }
+                return try ProfileMerge.merge(sources: sources)
+            }.value
+        }
+    }
+
+    func importMerged(
+        _ profiles: [Profile],
+        name: String,
+        mergeSources: ([URL]) async throws -> String
+    ) async throws -> Profile {
+        try checkWritable()
+        let generation = restoreGeneration
         let urls = profiles.map { directory.appendingPathComponent($0.fileName) }
-        let merged = try await Task.detached(priority: .userInitiated) {
-            let sources = try urls.map { try String(contentsOf: $0, encoding: .utf8) }
-            return try ProfileMerge.merge(sources: sources)
-        }.value
+        let merged = try await mergeSources(urls)
+        guard generation == restoreGeneration else { throw CancellationError() }
         return try await importYAML(merged, name: name)
     }
 
@@ -516,7 +529,7 @@ public final class ProfileStore {
             try JSONFileStore.save(catalog, to: indexURL.path)
             return
         }
-        var item = StagedItem()
+        var item = StagedItem(in: directory)
         defer { item.cleanUp() }
         try JSONFileStore.save(catalog, to: item.url.path)
         try item.install(at: indexURL) {
@@ -539,7 +552,11 @@ public final class ProfileStore {
         let url: URL
         private var containsOnlyBackup = false
 
-        init(at url: URL = FileManager.default.temporaryDirectory.appendingPathComponent("profile-\(UUID().uuidString)")) {
+        init(in directory: URL) {
+            self.url = directory.appendingPathComponent(".staged-\(UUID().uuidString).tmp")
+        }
+
+        init(at url: URL) {
             self.url = url
         }
 
@@ -638,8 +655,11 @@ public final class ProfileStore {
         contentsByID: [UUID: String]
     ) throws -> [Profile] {
         try validateProfileIdentities(profiles)
-        for profile in profiles where contentsByID[profile.id] == nil {
-            throw ProfileRestoreError.missingContent(profile.name)
+        for profile in profiles {
+            try ICloudBackupProfile.validateRemoteURL(profile.remoteURL)
+            guard contentsByID[profile.id] != nil else {
+                throw ProfileRestoreError.missingContent(profile.name)
+            }
         }
         return profiles
     }

@@ -75,4 +75,30 @@ import Testing
         #expect(stale.entries(for: .domain).isEmpty)
         #expect(try load("ok").entries(for: .domain).first?.bytes.total == 14)
     }
+
+    @Test func archiveKeepsGregorianDayKeysForNonGregorianCalendars() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = try #require(TimeZone(secondsFromGMT: 0))
+        let now = try #require(utc.date(from: DateComponents(year: 2019, month: 5, day: 1, hour: 12)))
+        let hours = Array(repeating: ["up": 1, "down": 2], count: 24)
+        try JSONEncoder().encode(["generation": "live", "consent": ""])
+            .write(to: directory.appendingPathComponent("policy.json"))
+        for key in ["2019-04-30", "2019-05-01"] {
+            let raw: [String: Any] = ["day": key, "generation": "live", "consent": "", "hours": hours, "breakdown": [:]]
+            try JSONSerialization.data(withJSONObject: raw).write(to: directory.appendingPathComponent(key + ".json"))
+        }
+
+        for identifier in [Calendar.Identifier.japanese, .buddhist, .chinese, .hebrew] {
+            var calendar = Calendar(identifier: identifier)
+            calendar.timeZone = utc.timeZone
+            let loaded = try TrafficAnalysis.load(directory: directory, now: now, calendar: calendar)
+            #expect(loaded.days.map(\.day) == ["2019-04-30", "2019-05-01"])
+            let startKey = DailyUsage.dayKey(for: now.addingTimeInterval(-86_400), calendar: calendar)
+            let endKey = DailyUsage.dayKey(for: now, calendar: calendar)
+            #expect(loaded.filtered(to: startKey...endKey).days.map(\.day) == ["2019-04-30", "2019-05-01"])
+        }
+    }
 }

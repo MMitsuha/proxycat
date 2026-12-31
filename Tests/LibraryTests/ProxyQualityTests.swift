@@ -45,6 +45,8 @@ struct ProxyQualityTests {
         var probeCount = 0
         var snapshotCount = 0
         var supportsMemberLookup = true
+        var includeProviderB = true
+        var observedProbeCancellation = false
 
         func sendControllerRequest(
             _ request: ControllerHTTPRequest, timeout: TimeInterval
@@ -62,11 +64,13 @@ struct ProxyQualityTests {
                 }}
                 """.utf8))
             case "/providers/proxies":
+                let providerB = includeProviderB
+                    ? #","B":{"name":"B","vehicleType":"HTTP","proxies":[{"name":"Node","type":"ss","history":[]}]}"#
+                    : ""
                 return .init(status: 200, body: Data("""
                 {"providers":{
                   "A":{"name":"A","vehicleType":"HTTP","proxies":[{"name":"Node","type":"ss",
-                    "history":[{"time":"2026-01-01T00:00:00Z","delay":42}]}]},
-                  "B":{"name":"B","vehicleType":"HTTP","proxies":[{"name":"Node","type":"ss","history":[]}]}
+                    "history":[{"time":"2026-01-01T00:00:00Z","delay":42}]}]}\(providerB)
                 }}
                 """.utf8))
             case "/proxycat/group-members":
@@ -78,6 +82,7 @@ struct ProxyQualityTests {
                 }
                 probeCount += 1
                 await onProbe?()
+                if Task.isCancelled { observedProbeCancellation = true }
                 return .init(status: status, body: Data("{\"delay\":\(delay)}".utf8))
             }
         }
@@ -253,5 +258,127 @@ struct ProxyQualityTests {
             in: group, search: "Other", groupSearch: "", order: .configuration, hideUnavailable: false
         ).first)
         #expect(reloaded.qualitySamples(for: other).map(\.delay) == [30])
+    }
+
+    @Test func refreshWithoutConfigurationRevisionLoadsPersistedQualityHistory() async throws {
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        let initialHistory = ProxyQualityHistory(path: path)
+        let initialStore = await store(using: initialHistory)
+        await initialStore.testNode("Node", in: initialStore.providers[1])
+        await initialHistory.pendingWrite?.value
+
+        let reopenedHistory = ProxyQualityHistory(path: path)
+        let reopenedStore = ProxiesStore(controller: MeowController(transport: transport), qualityHistory: reopenedHistory)
+        reopenedStore.setQualityProfile(profile)
+        await reopenedStore.refresh()
+        #expect(try reopenedStore.qualitySamples(for: member(reopenedStore)).map(\.delay) == [50])
+    }
+
+    @Test func preLoadFlushAndClearMergeOntoDiskHistoryAndClearAllInvalidatesInFlightLoad() async throws {
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+        let seed: [String: [ProxyQualitySample]] = [
+            "A": [ProxyQualitySample(date: t0, delay: 10)],
+            "B": [ProxyQualitySample(date: t0, delay: 20)],
+            "C": [ProxyQualitySample(date: t0, delay: 30)],
+        ]
+        try JSONFileStore.save(seed, to: path)
+
+        let history = ProxyQualityHistory(path: path)
+        history.buffer(ProxyQualitySample(date: t0.addingTimeInterval(1), delay: 15), for: "A")
+        history.flush()
+        history.clear("B")
+        history.buffer(ProxyQualitySample(date: t0.addingTimeInterval(2), delay: 25), for: "B")
+        history.flush()
+        history.clear("C")
+        await history.pendingWrite?.value
+
+        let reloaded = ProxyQualityHistory(path: path)
+        await reloaded.load()
+        #expect(reloaded["A"]?.samples.map(\.delay) == [10, 15])
+        #expect(reloaded["B"]?.samples.map(\.delay) == [25])
+        #expect(reloaded["C"] == nil)
+
+        // clearAll() must invalidate any concurrent in-flight load() so cleared data is never resurrected.
+        let clearing = ProxyQualityHistory(path: path)
+        let loadTask = Task { await clearing.load() }
+        clearing.clearAll()
+        await loadTask.value
+        await clearing.pendingWrite?.value
+        #expect(clearing.isEmpty)
+
+        let afterClear = ProxyQualityHistory(path: path)
+        await afterClear.load()
+        #expect(afterClear.isEmpty)
+    }
+
+    @Test func refreshRetainsProbeResultsForExistingNodesAndPrunesRemovedOnes() async throws {
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        let history = ProxyQualityHistory(path: path)
+        let store = await store(using: history)
+        let custom = try #require(store.groups.first { $0.name == "Custom" })
+        await store.testNode("Node", in: custom)
+        let before = try #require(store.members(
+            in: custom, search: "Node", groupSearch: "", order: .configuration, hideUnavailable: false
+        ).first)
+        #expect(before.delay == 50)
+
+        // Refresh while node still exists retains custom-option probeResults.
+        await store.refresh()
+        let retained = try #require(store.members(
+            in: custom, search: "Node", groupSearch: "", order: .configuration, hideUnavailable: false
+        ).first)
+        #expect(retained.delay == 50)
+
+        // Refresh after provider B disappears prunes its stale probeResults.
+        transport.includeProviderB = false
+        await store.refresh()
+        transport.includeProviderB = true
+        await store.refresh()
+        let afterPrune = try #require(store.members(
+            in: custom, search: "Node", groupSearch: "", order: .configuration, hideUnavailable: false
+        ).first)
+        #expect(afterPrune.delay == nil)
+        await history.pendingWrite?.value
+    }
+
+    @Test func cancellingProbeProducerDoesNotBreakSharedWaiterOrDropQualitySample() async throws {
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        let history = ProxyQualityHistory(path: path)
+        let store = await store(using: history)
+        let group = try #require(store.groups.first { $0.name == "Nested" })
+        let provider = store.providers[1]
+
+        let probeStarted = AsyncOneShot()
+        let allowProbe = AsyncOneShot()
+        transport.onProbe = {
+            probeStarted.signal()
+            await allowProbe.wait()
+        }
+        defer { transport.onProbe = nil }
+
+        let producer = Task { await store.testGroup(group) }
+        await probeStarted.wait()
+
+        // Join as a shared waiter on the same ProbeRequest (Node in provider B with default options).
+        let waiter = Task { await store.testNode("Node", in: provider) }
+        let deadline = ContinuousClock.now + .seconds(2)
+        while !store.isTesting("Node", in: provider), ContinuousClock.now < deadline {
+            await Task.yield()
+        }
+
+        // Cancel the producer while the shared waiter is still live.
+        producer.cancel()
+        await Task.yield()
+        allowProbe.signal()
+
+        await producer.value
+        await waiter.value
+
+        #expect(transport.probeCount == 1)
+        #expect(!transport.observedProbeCancellation)
+        #expect(try member(store).delay == 50)
+        #expect(try store.qualitySamples(for: member(store)).map(\.delay) == [50])
+        await history.pendingWrite?.value
     }
 }

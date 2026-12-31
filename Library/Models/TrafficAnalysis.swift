@@ -64,9 +64,6 @@ public struct TrafficAnalysis: Sendable, Equatable {
             if policy.consent.isEmpty || day.consent != policy.consent {
                 day.breakdown.removeValue(forKey: TrafficDimension.domain.rawValue)
             }
-            // The archive uses Gregorian file keys. Daily usage uses the user's
-            // calendar, so map both to the same day before filtering.
-            day.day = DailyUsage.dayKey(for: date, calendar: calendar)
             days.append(day)
         }
         return Self(days: days, domainsEnabled: !policy.consent.isEmpty)

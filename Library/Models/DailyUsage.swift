@@ -67,11 +67,12 @@ public enum DailyUsage {
     /// the most recent slice; older entries are dropped on every persist.
     public static let maxRetainedDays = 30
 
-    /// `YYYY-MM-DD` for `date` in `calendar`. Forced to a fixed POSIX
-    /// locale so the persisted key never depends on the user's region
-    /// (which would break sort order between installs / migrations).
+    /// `YYYY-MM-DD` for `date` in `calendar`'s time zone, normalized to the
+    /// Gregorian calendar and POSIX locale so persisted day keys always sort
+    /// chronologically and never depend on the user's calendar or region.
     public static func dayKey(for date: Date, calendar: Calendar = .current) -> String {
-        var cal = calendar
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = calendar.timeZone
         cal.locale = Locale(identifier: "en_US_POSIX")
         let components = cal.dateComponents([.year, .month, .day], from: date)
         let y = components.year ?? 1970
@@ -126,9 +127,12 @@ public enum DailyUsage {
         calendar: Calendar = .current
     ) -> [DailyUsageEntry] {
         guard days > 0 else { return [] }
-        let cutoff = calendar.date(byAdding: .day, value: -(days - 1), to: endingAt) ?? endingAt
-        let cutoffKey = dayKey(for: cutoff, calendar: calendar)
-        let endKey = dayKey(for: endingAt, calendar: calendar)
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = calendar.timeZone
+        cal.locale = Locale(identifier: "en_US_POSIX")
+        let cutoff = cal.date(byAdding: .day, value: -(days - 1), to: endingAt) ?? endingAt
+        let cutoffKey = dayKey(for: cutoff, calendar: cal)
+        let endKey = dayKey(for: endingAt, calendar: cal)
         return entries.filter { $0.day >= cutoffKey && $0.day <= endKey }
     }
 

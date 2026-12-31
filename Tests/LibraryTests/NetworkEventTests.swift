@@ -133,6 +133,21 @@ struct NetworkEventTests {
         #expect(try await store.events().isEmpty)
     }
 
+    @Test func recordingEventSelfHealsCorruptHistoryFile() async throws {
+        let store = NetworkEventStore(directory: directory)
+        try await store.clear()
+        try Data("broken".utf8).write(to: store.url)
+        await #expect(throws: DecodingError.self) { try await store.events() }
+
+        store.record(.vpn(.connected), at: now)
+        let recovered = try await store.events()
+        #expect(recovered.map(\.kind) == [.vpn(.connected)])
+
+        store.record(.proxyTestFailed, at: now.addingTimeInterval(5))
+        let updated = try await store.events()
+        #expect(updated.map(\.kind) == [.proxyTestFailed, .vpn(.connected)])
+    }
+
     @Test func proxyChangesExcludeFirstLoadsMissingValuesAndNames() async throws {
         func group(_ name: String, now: String, type: String = "Selector") throws -> Proxy {
             let data = try JSONSerialization.data(withJSONObject: [

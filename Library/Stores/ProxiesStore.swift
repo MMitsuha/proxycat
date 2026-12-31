@@ -131,7 +131,7 @@ public final class ProxiesStore {
                 }
             }
             let sources = groups.isEmpty ? [:] : try await controller.groupMemberSources(ambiguous)
-            if self.configurationRevision != nil { await qualityHistory.load() }
+            await qualityHistory.load()
             guard generation == self.generation, requestID == refreshID, !Task.isCancelled else { return }
             NetworkEventStore.shared.observeProxyChanges(from: self.groups, to: groups)
             self.groups = groups
@@ -142,7 +142,7 @@ public final class ProxiesStore {
             providerByNode = owners
             ambiguousNodeNames = ambiguous
             groupSources = sources
-            probeResults = [:]
+            probeResults = probeResults.filter { merged[$0.key.address] != nil }
             hasLoaded = true
             loadError = nil
         } catch {
@@ -307,6 +307,7 @@ public final class ProxiesStore {
         groupSources = [:]
         providerByName = [:]
         probeResults = [:]
+        for probe in runningProbes.values { probe.task?.cancel() }
         runningProbes = [:]
         hasLoaded = false
         loadError = nil
@@ -714,8 +715,10 @@ public final class ProxiesStore {
         let error: String?
     }
 
+    @MainActor
     private final class SharedProbe {
         var waiters: [CheckedContinuation<ProbeReading, Never>] = []
+        var task: Task<(reading: ProbeReading, recordable: Bool), Never>?
     }
 
     private func probe(_ request: ProbeRequest, generation: Int) async -> ProbeReading {
@@ -736,24 +739,39 @@ public final class ProxiesStore {
         }
         guard generation == self.generation, !Task.isCancelled || !running.waiters.isEmpty else { return reading }
         let key = qualityKey(for: request)
-        do {
-            let delay = try await controller.proxyDelay(
-                name: request.address.name, provider: request.address.provider, url: request.options.url,
-                timeoutMs: request.options.timeout, expectedStatus: request.options.expected
-            )
-            reading = ProbeReading(request: request, delay: delay, error: nil)
-        } catch {
-            reading = ProbeReading(request: request, delay: 0, error: error.localizedDescription)
-            // Only these controller responses mean the node test failed.
-            // IPC, cancellation, malformed replies and missing nodes do not.
-            guard case .requestFailed(let status, _) = error, status == 503 || status == 504 else {
-                return reading
+        let probeTask = Task { () -> (reading: ProbeReading, recordable: Bool) in
+            do {
+                let delay = try await self.controller.proxyDelay(
+                    name: request.address.name, provider: request.address.provider, url: request.options.url,
+                    timeoutMs: request.options.timeout, expectedStatus: request.options.expected
+                )
+                return (ProbeReading(request: request, delay: delay, error: nil), !Task.isCancelled)
+            } catch {
+                let reading = ProbeReading(request: request, delay: 0, error: error.localizedDescription)
+                // Only these controller responses mean the node test failed.
+                // IPC, cancellation, malformed replies and missing nodes do not.
+                guard !Task.isCancelled,
+                      case MeowControllerError.requestFailed(let status, _) = error,
+                      status == 503 || status == 504 else {
+                    return (reading, false)
+                }
+                return (reading, true)
             }
         }
+        running.task = probeTask
+        let result = await withTaskCancellationHandler {
+            await probeTask.value
+        } onCancel: {
+            Task { @MainActor in
+                if running.waiters.isEmpty { running.task?.cancel() }
+            }
+        }
+        reading = result.reading
+        guard result.recordable else { return reading }
         // This is the sole producer, before any shared waiters resume. The
         // next /proxies refresh can contain this same test in multiple arrays.
-        if let key, generation == self.generation, !Task.isCancelled, reading.delay >= 0,
-           key == qualityKey(for: request) {
+        if let key, generation == self.generation, (!Task.isCancelled || !running.waiters.isEmpty),
+           reading.delay >= 0, key == qualityKey(for: request) {
             let sample = ProxyQualitySample(date: Date(), delay: reading.delay == 0 ? nil : reading.delay)
             qualityHistory.buffer(sample, for: key)
         }

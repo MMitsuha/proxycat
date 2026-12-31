@@ -60,7 +60,7 @@ public struct ValidatedProfileYAML: Equatable, Sendable {
     }
 }
 
-public enum ProfileError: LocalizedError {
+public enum ProfileError: LocalizedError, Equatable {
     case notRemote
     case invalidURL
     case httpStatus(Int)

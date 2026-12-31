@@ -4,14 +4,39 @@ public struct ICloudBackupProfile: Codable, Equatable, Sendable {
     public var profile: Profile
     public var yaml: String
 
+    private enum CodingKeys: String, CodingKey {
+        case profile
+        case yaml
+    }
+
     public init(profile: Profile, yaml: String) {
         self.profile = profile
         self.yaml = yaml
     }
 
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let profile = try container.decode(Profile.self, forKey: .profile)
+        try Self.validateRemoteURL(profile.remoteURL)
+        let yaml = try container.decode(String.self, forKey: .yaml)
+        self.init(profile: profile, yaml: yaml)
+    }
+
     init(validating profile: Profile, yaml: String) throws {
+        try Self.validateRemoteURL(profile.remoteURL)
         let validated = try ProfileStore.validateYAMLSynchronously(yaml)
         self.init(profile: profile, yaml: validated.content)
+    }
+
+    /// Rejects non-HTTP(S) schemes (such as `file://` or `data:`) so a
+    /// tampered cloud snapshot cannot inject local URLs into `RemoteProfileFetcher`.
+    nonisolated static func validateRemoteURL(_ url: URL?) throws {
+        guard let url else { return }
+        guard let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = url.host, !host.isEmpty else {
+            throw ProfileError.invalidURL
+        }
     }
 }
 

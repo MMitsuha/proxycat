@@ -18,10 +18,11 @@ public final class ICloudBackupStore {
             syncGeneration &+= 1
             if isEnabled {
                 installObserversIfNeeded()
-                Task { await syncNow() }
+                launchAutoSync()
             } else {
-                scheduledSyncTask?.cancel()
+                cancelAutomaticSyncs()
                 needsSync = false
+                cancelAllManualWaiters()
                 phase = .disabled
             }
         }
@@ -37,6 +38,8 @@ public final class ICloudBackupStore {
     @ObservationIgnored private var state: ICloudSyncState
     @ObservationIgnored private var observerTokens: [NSObjectProtocol] = []
     @ObservationIgnored private var scheduledSyncTask: Task<Void, Never>?
+    @ObservationIgnored private var autoSyncTasks: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var manualWaiters: [SyncWaiter] = []
     /// Set when a sync request arrives while another is running; the
     /// active run folds it in with a follow-up reconcile instead of
     /// dropping the change until some unrelated event triggers a sync.
@@ -45,6 +48,9 @@ public final class ICloudBackupStore {
     /// that the user turned sync off (or off-and-on).
     @ObservationIgnored private var syncGeneration = 0
     @ObservationIgnored private var activeSyncGeneration: Int?
+    /// Monotonic counter incremented whenever `runSync` starts or finishes
+    /// so `refreshStatus()` never overwrites results of an interleaved sync.
+    @ObservationIgnored private var syncAttempt = 0
     /// Each upload gets a fresh permit. Re-enabling sync cannot revive an old writer.
     @ObservationIgnored private var pendingUpload: OSAllocatedUnfairLock<Bool>?
     @ObservationIgnored private let statePath: String
@@ -55,6 +61,13 @@ public final class ICloudBackupStore {
     @ObservationIgnored private let backupURL: @MainActor () async throws -> URL
     @ObservationIgnored private let readSnapshot: @MainActor (URL) async throws -> ICloudBackupSnapshot?
     @ObservationIgnored private let validateRestoreYAML: @Sendable (String) async throws -> Void
+
+    @MainActor
+    private final class SyncWaiter {
+        let id = UUID()
+        var continuation: CheckedContinuation<Void, Never>?
+        var granted = false
+    }
 
     private enum SyncInterruption: Error {
         case disabled
@@ -128,7 +141,7 @@ public final class ICloudBackupStore {
             phase = .disabled
             return
         }
-        Task { await syncNow() }
+        launchAutoSync()
     }
 
     public func refreshStatus() async {
@@ -139,17 +152,20 @@ public final class ICloudBackupStore {
 
         guard !isSyncing, phase != .conflict else { return }
         let generation = syncGeneration
+        let attempt = syncAttempt
         let lastSync = lastSyncedAt
         do {
             let url = try await backupURL()
-            guard generation == syncGeneration else { return }
+            guard generation == syncGeneration, attempt == syncAttempt, !isSyncing, phase != .conflict else { return }
             let snapshot = try await readSnapshot(url)
-            guard generation == syncGeneration, lastSync == lastSyncedAt, !isSyncing, phase != .conflict else { return }
+            guard generation == syncGeneration, attempt == syncAttempt, lastSync == lastSyncedAt, !isSyncing, phase != .conflict else { return }
             lastBackup = snapshot.map(ICloudBackupSummary.init(snapshot:))
+            if case .error = phase { return }
             phase = .ready
             lastError = nil
         } catch {
-            guard generation == syncGeneration, lastSync == lastSyncedAt, !isSyncing, phase != .conflict else { return }
+            guard !error.isCancellation, !Task.isCancelled else { return }
+            guard generation == syncGeneration, attempt == syncAttempt, lastSync == lastSyncedAt, !isSyncing, phase != .conflict else { return }
             setFailure(error)
         }
     }
@@ -171,7 +187,7 @@ public final class ICloudBackupStore {
             return nil
         }
         var requestedConfirmation: BackupConfirmation?
-        await runSync {
+        await runSync(manual: true) {
             let (url, cloud) = try await loadCloudSnapshot()
             let local = localState
             let content = try await currentContent(basedOn: local)
@@ -190,6 +206,7 @@ public final class ICloudBackupStore {
                 }
                 try await upload(content, checksum: checksum, replacing: cloud, to: url)
             } catch SyncInterruption.cloudBackupChanged(let current) {
+                try Task.checkCancellation()
                 try ensureEnabled()
                 requestedConfirmation = current.map { BackupConfirmation(snapshot: $0, url: url, generation: syncGeneration) }
                 throw SyncInterruption.cloudBackupChanged(current)
@@ -203,7 +220,7 @@ public final class ICloudBackupStore {
             phase = .disabled
             return
         }
-        await runSync {
+        await runSync(manual: true) {
             try self.ensureEnabled()
             let local = self.localState
             let (_, snapshot) = try await self.loadCloudSnapshot()
@@ -283,32 +300,135 @@ public final class ICloudBackupStore {
         updateSyncedState(snapshot: snapshot, checksum: checksum)
     }
 
-    private func runSync(retryOnLocalChange: Bool = false, _ operation: () async throws -> Void) async {
+    private func launchAutoSync() {
+        let id = UUID()
+        autoSyncTasks[id] = Task { [weak self] in
+            defer { self?.autoSyncTasks[id] = nil }
+            await self?.syncNow()
+        }
+    }
+
+    private func cancelAutomaticSyncs() {
+        scheduledSyncTask?.cancel()
+        scheduledSyncTask = nil
+        let tasks = autoSyncTasks.values
+        autoSyncTasks.removeAll()
+        for task in tasks {
+            task.cancel()
+        }
+    }
+
+    private func cancelManualWaiter(id: UUID) {
+        guard let index = manualWaiters.firstIndex(where: { $0.id == id }) else { return }
+        let waiter = manualWaiters.remove(at: index)
+        let continuation = waiter.continuation
+        waiter.continuation = nil
+        continuation?.resume()
+    }
+
+    private func cancelAllManualWaiters() {
+        let waiters = manualWaiters
+        manualWaiters.removeAll()
+        for waiter in waiters {
+            let continuation = waiter.continuation
+            waiter.continuation = nil
+            continuation?.resume()
+        }
+    }
+
+    private func acquireManualSyncTurn() async -> Bool {
+        guard !Task.isCancelled, isEnabled else {
+            if !isEnabled { phase = .disabled }
+            return false
+        }
+        if !isSyncing, manualWaiters.isEmpty {
+            isSyncing = true
+            return true
+        }
+        let requestGeneration = syncGeneration
+        let waiter = SyncWaiter()
+        let waiterID = waiter.id
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                guard !Task.isCancelled, isEnabled, requestGeneration == syncGeneration else {
+                    continuation.resume()
+                    return
+                }
+                waiter.continuation = continuation
+                manualWaiters.append(waiter)
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.cancelManualWaiter(id: waiterID)
+            }
+        }
+        guard waiter.granted else { return false }
+        guard !Task.isCancelled, isEnabled, requestGeneration == syncGeneration else {
+            releaseSyncBaton(handOffQueuedSync: isEnabled && needsSync)
+            return false
+        }
+        return true
+    }
+
+    private func releaseSyncBaton(handOffQueuedSync: Bool) {
+        if isEnabled, !manualWaiters.isEmpty {
+            let next = manualWaiters.removeFirst()
+            next.granted = true
+            let continuation = next.continuation
+            next.continuation = nil
+            continuation?.resume()
+            return
+        }
+        isSyncing = false
+        needsSync = false
+        if !isEnabled {
+            cancelAllManualWaiters()
+            phase = .disabled
+            return
+        }
+        if phase == .syncing {
+            phase = .ready
+        }
+        if handOffQueuedSync {
+            // A cancelled task cannot service another caller's request.
+            // Reconcile fresh data without replaying a manual backup or restore.
+            launchAutoSync()
+        }
+    }
+
+    private func runSync(
+        manual: Bool = false,
+        retryOnLocalChange: Bool = false,
+        _ operation: () async throws -> Void
+    ) async {
         guard !Task.isCancelled else { return }
         guard isEnabled else {
             needsSync = false
             phase = .disabled
             return
         }
-        guard !isSyncing else {
-            // Don't drop the request: fold it into a follow-up reconcile
-            // once the current attempt finishes.
-            needsSync = true
-            return
+        if manual {
+            // Explicit user backup/restore must supersede pending automatic syncs
+            // and wait for any active sync instead of folding into reconcile().
+            cancelAutomaticSyncs()
+            guard await acquireManualSyncTurn() else { return }
+        } else {
+            guard !isSyncing, manualWaiters.isEmpty else {
+                // Don't drop the request: fold it into a follow-up reconcile
+                // once the current attempt finishes.
+                needsSync = true
+                return
+            }
+            isSyncing = true
         }
 
-        isSyncing = true
+        syncAttempt &+= 1
         phase = .syncing
         var handOffQueuedSync = false
         defer {
-            isSyncing = false
             activeSyncGeneration = nil
-            needsSync = false
-            if handOffQueuedSync, isEnabled {
-                // A cancelled task cannot service another caller's request.
-                // Reconcile fresh data without replaying a manual backup or restore.
-                Task { await syncNow() }
-            }
+            syncAttempt &+= 1
+            releaseSyncBaton(handOffQueuedSync: handOffQueuedSync)
         }
 
         var firstAttempt = true
@@ -339,25 +459,57 @@ public final class ICloudBackupStore {
                 // re-enable can still pick up pending work.
                 firstAttempt = false
             } catch SyncInterruption.localDataChanged {
-                guard canRetry else {
+                if Task.isCancelled {
+                    handOffQueuedSync = needsSync
+                    phase = isEnabled ? .ready : .disabled
+                    return
+                }
+                if isEnabled, activeSyncGeneration == syncGeneration {
+                    guard canRetry, manualWaiters.isEmpty else {
+                        if !canRetry {
+                            setFailure(ICloudBackupError.conflict)
+                        }
+                        return
+                    }
+                    firstAttempt = false
+                    // A local-change retry belongs to this task, unlike a queued request.
+                    continue
+                }
+                firstAttempt = false
+            } catch SyncInterruption.cloudBackupChanged(let current) {
+                if Task.isCancelled {
+                    handOffQueuedSync = needsSync
+                    phase = isEnabled ? .ready : .disabled
+                    return
+                }
+                if isEnabled, activeSyncGeneration == syncGeneration {
+                    lastBackup = current.map(ICloudBackupSummary.init(snapshot:))
                     setFailure(ICloudBackupError.conflict)
                     return
                 }
                 firstAttempt = false
-                // A local-change retry belongs to this task, unlike a queued request.
-                continue
-            } catch SyncInterruption.cloudBackupChanged(let current) {
-                guard isEnabled, activeSyncGeneration == syncGeneration else { return }
-                lastBackup = current.map(ICloudBackupSummary.init(snapshot:))
-                setFailure(ICloudBackupError.conflict)
-                return
             } catch {
-                setFailure(error)
-                return
+                if error.isCancellation || Task.isCancelled {
+                    handOffQueuedSync = needsSync
+                    phase = isEnabled ? .ready : .disabled
+                    return
+                }
+                if isEnabled, activeSyncGeneration == syncGeneration {
+                    setFailure(error)
+                    return
+                }
+                firstAttempt = false
             }
 
             guard isEnabled else {
                 phase = .disabled
+                return
+            }
+            if !manualWaiters.isEmpty {
+                if completed {
+                    phase = .ready
+                    lastError = nil
+                }
                 return
             }
             guard needsSync else {
@@ -488,6 +640,9 @@ public final class ICloudBackupStore {
         }
         let profiles = snapshot.content.profiles.map(\.profile)
         try ProfileStore.validateProfileIdentities(profiles)
+        for profile in profiles {
+            try ICloudBackupProfile.validateRemoteURL(profile.remoteURL)
+        }
         return Dictionary(uniqueKeysWithValues: snapshot.content.profiles.map { ($0.profile.id, $0.yaml) })
     }
 

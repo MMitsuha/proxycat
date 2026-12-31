@@ -48,7 +48,9 @@ public struct SurgeModule: Identifiable, Codable, Equatable, Sendable {
     /// Swift string equality normalizes Unicode. Meow approves the original bytes.
     private static func sameValues(_ lhs: [String: String], _ rhs: [String: String]) -> Bool {
         lhs.count == rhs.count && lhs.allSatisfy { key, value in
-            rhs[key]?.utf8.elementsEqual(value.utf8) == true
+            guard let index = rhs.index(forKey: key) else { return false }
+            return rhs[index].key.utf8.elementsEqual(key.utf8)
+                && rhs[index].value.utf8.elementsEqual(value.utf8)
         }
     }
 

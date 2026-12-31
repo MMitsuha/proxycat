@@ -17,11 +17,14 @@ import Testing
         #expect(abs(m.fraction - 0.5) < 1e-9)
     }
 
-    @Test func fractionClampedToOne() {
-        // Pathological "available" overflow: shouldn't appear in practice
-        // but the Dashboard ProgressView would render past 1.0 if it did.
-        let m = MemoryStats(resident: 100, available: -50)
-        #expect(m.fraction == 1.0)
+    @Test func limitIsUnknownWhenAvailableIsZeroOrNegative() {
+        let macOSStyle = MemoryStats(resident: 50_000_000, available: 0)
+        #expect(macOSStyle.estimatedLimit == 0)
+        #expect(macOSStyle.fraction == 0)
+
+        let negativeAvailable = MemoryStats(resident: 100, available: -50)
+        #expect(negativeAvailable.estimatedLimit == 0)
+        #expect(negativeAvailable.fraction == 0)
     }
 
     @Test func fractionWithZeroLimit() {

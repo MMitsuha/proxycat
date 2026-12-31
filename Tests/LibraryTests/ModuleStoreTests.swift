@@ -308,6 +308,33 @@ struct ModuleStoreTests {
         #expect(store.modules[0].source.utf8.elementsEqual(first.source.utf8))
     }
 
+    @Test func canonicallyEquivalentArgumentKeyClearsGrantsAndChangesExecution() {
+        let nfcKey = "caf\u{e9}"
+        let nfdKey = "cafe\u{301}"
+        #expect(nfcKey == nfdKey)
+        #expect(!nfcKey.utf8.elementsEqual(nfdKey.utf8))
+
+        var initial = rule(original)
+        initial.values = [nfcKey: "custom.test"]
+        initial.allowPolicy = true
+        initial.allowHTTPS = true
+        initial.caFingerprint = "fingerprint"
+
+        var changed = initial
+        changed.values = [nfdKey: "custom.test"]
+        #expect(!changed.allowPolicy)
+        #expect(!changed.allowHTTPS)
+        #expect(changed.caFingerprint.isEmpty)
+        #expect(!initial.sameExecution(as: changed))
+
+        // Even with identical grants restored, differing UTF-8 key bytes remain a distinct execution.
+        changed.allowPolicy = initial.allowPolicy
+        changed.allowHTTPS = initial.allowHTTPS
+        changed.caFingerprint = initial.caFingerprint
+        #expect(initial == changed)
+        #expect(!initial.sameExecution(as: changed))
+    }
+
     @Test func delayedRefreshCannotUndoManualChanges() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let started = AsyncOneShot()
