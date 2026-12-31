@@ -165,7 +165,10 @@ final class EndToEndJourneyUITests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(app.buttons["logs.mitm"].waitForExistence(timeout: 5))
         app.buttons["logs.mitm"].tap()
-        XCTAssertTrue(app.buttons["mitmLogs.clear"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["MITM Logs"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["mitmLogs.disconnected"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Connect the VPN to view HTTPS activity."].exists)
+        XCTAssertFalse(app.buttons["Start Capture"].exists)
         app.navigationBars.buttons.firstMatch.tap()
 
         // Open Latency Test directly from the top of Settings (no scroll needed).
@@ -226,6 +229,18 @@ final class EndToEndJourneyUITests: XCTestCase {
         let expectedSummary = toggledAuto == "1" ? "Automatic" : "Manual"
         XCTAssertTrue(latencyRow.label.contains(expectedSummary), "Expected \(expectedSummary) in \(latencyRow.label)")
 
+        // Verify Surge Modules & MITM Certificate settings rows without installing any CA.
+        let settingsModules = app.buttons["settings.modules"]
+        scrollTo(settingsModules, in: app)
+        XCTAssertTrue(settingsModules.waitForExistence(timeout: 5))
+        let settingsCert = app.buttons["settings.mitmCertificate"]
+        scrollTo(settingsCert, in: app)
+        settingsCert.tap()
+        XCTAssertTrue(app.navigationBars["MITM Certificate"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Install Certificate"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Refresh Status"].exists)
+        app.navigationBars.buttons.firstMatch.tap()
+
         // Toggle Disable Web Controller, navigate Storage & Diagnostics, and verify persistence on relaunch.
         scrollTo(disableWebController, in: app)
         let currentDisableWeb = try XCTUnwrap(disableWebController.value as? String)
@@ -239,11 +254,16 @@ final class EndToEndJourneyUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Cache size"].waitForExistence(timeout: 5))
         app.navigationBars.buttons.firstMatch.tap()
 
+        let versionRow = app.descendants(matching: .any)["settings.version"].firstMatch
+        scrollTo(versionRow, in: app)
+        XCTAssertTrue(versionRow.exists)
+
         let advancedRow = app.buttons["settings.advanced"]
         scrollTo(advancedRow, in: app)
         advancedRow.tap()
         let diagnosticsLink = app.buttons["settings.networkDiagnostics"]
         XCTAssertTrue(diagnosticsLink.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", "meow-rs")).firstMatch.exists)
         diagnosticsLink.tap()
         XCTAssertTrue(app.buttons["diagnostics.run"].waitForExistence(timeout: 5))
 
@@ -254,17 +274,21 @@ final class EndToEndJourneyUITests: XCTestCase {
         XCTAssertEqual(disableWebController.value as? String, toggledWeb)
     }
 
-    // MARK: - Modules & MITM journey
+    // MARK: - Surge modules & profile scope journey
 
     func testModulesAndMitmConfigJourney() throws {
         let app = launchEnglish()
+        let dashboardTab = app.tabBars.buttons["Dashboard"]
         let profilesTab = app.tabBars.buttons["Profiles"]
         Self.selectTab(profilesTab)
 
         let originalActiveID = activeProfileIdentifier(in: app)
         let suffix = String(UUID().uuidString.prefix(8))
-        let profileName = "E2E MITM " + suffix
-        let moduleName = "E2E Mod " + suffix
+        let profileName = "E2E Surge " + suffix
+        let globalModuleName = "E2E Global " + suffix
+        let scopedModuleName = "E2E Scoped " + suffix
+        let globalHost = "global-\(suffix).example.test"
+        let scopedHost = "scoped-\(suffix).example.test"
 
         addTeardownBlock { @MainActor in
             app.terminate()
@@ -274,11 +298,13 @@ final class EndToEndJourneyUITests: XCTestCase {
             let modulesLink = app.buttons["profiles.modules"]
             if modulesLink.waitForExistence(timeout: 5) {
                 modulesLink.tap()
-                let modRow = app.buttons.matching(
-                    NSPredicate(format: "identifier BEGINSWITH 'modules.row.' AND label CONTAINS %@", moduleName)
-                ).firstMatch
-                if modRow.waitForExistence(timeout: 3) {
-                    app.deleteTestModule(modRow, named: moduleName)
+                for name in [scopedModuleName, globalModuleName] {
+                    let modRow = app.buttons.matching(
+                        NSPredicate(format: "identifier BEGINSWITH 'modules.row.' AND label CONTAINS %@", name)
+                    ).firstMatch
+                    if modRow.waitForExistence(timeout: 3) {
+                        app.deleteTestModule(modRow, named: name)
+                    }
                 }
                 app.navigationBars.buttons.firstMatch.tap()
             }
@@ -294,120 +320,131 @@ final class EndToEndJourneyUITests: XCTestCase {
         let row = createProfile(named: profileName, yaml: yaml, in: app)
         activateProfile(row, in: app)
 
-        // Configure MITM on the active profile.
-        let mitmShortcut = app.buttons["profile.quick.mitm"]
-        XCTAssertTrue(mitmShortcut.waitForExistence(timeout: 5))
-        mitmShortcut.tap()
-        XCTAssertTrue(app.buttons["mitm.ports"].waitForExistence(timeout: 10))
+        // Add and enable a global Surge [Rule] module via Profiles -> Modules.
+        let globalRule = "DOMAIN,\(globalHost),REJECT"
+        app.buttons["profiles.modules"].tap()
+        app.chooseModuleAction("New / Paste Module")
+        XCTAssertTrue(app.navigationBars["Surge Module"].waitForExistence(timeout: 5))
+        app.textFields["module.name"].enterFixtureText(globalModuleName)
+        app.textViews["module.source"].enterFixtureText(
+            "#!arguments=target:\(globalHost)\n[Rule]\nDOMAIN,{{{target}}},REJECT"
+        )
+        let validateButton = app.buttons["module.validate"]
+        app.scrollModuleView(to: validateButton)
+        validateButton.tap()
+        let allowPolicy = app.switches["module.allowPolicy"]
+        app.scrollModuleView(to: allowPolicy)
+        XCTAssertTrue(allowPolicy.waitForExistence(timeout: 10))
+        app.setModuleSwitch(allowPolicy, to: "1")
+        let editorEnabled = app.switches["module.enabled"]
+        app.scrollModuleView(to: editorEnabled, towardTop: true)
+        app.setModuleSwitch(editorEnabled, to: "1")
+        app.buttons["module.save"].tap()
+        app.approveModuleReviewSheet(expecting: ["All Profiles", globalRule])
 
-        let certLink = app.buttons["mitm.certificate"]
+        let globalRow = app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH 'modules.row.' AND label CONTAINS %@", globalModuleName)
+        ).firstMatch
+        XCTAssertTrue(globalRow.waitForExistence(timeout: 8))
+        let globalID = globalRow.identifier.replacingOccurrences(of: "modules.row.", with: "")
+        XCTAssertEqual(app.switches["modules.enabled.\(globalID)"].value as? String, "1")
+        app.navigationBars.buttons.firstMatch.tap()
+
+        // Open active profile's scoped Surge Modules via the quick shortcut.
+        let modulesShortcut = app.buttons["profile.quick.modules"]
+        XCTAssertTrue(modulesShortcut.waitForExistence(timeout: 5))
+        modulesShortcut.tap()
+        XCTAssertTrue(app.navigationBars["Surge Modules"].waitForExistence(timeout: 10))
+
+        // Verify MITM Certificate screen is reachable read-only from Surge Modules.
+        let certLink = app.buttons["MITM Certificate"]
+        app.scrollModuleView(to: certLink)
         XCTAssertTrue(certLink.waitForExistence(timeout: 5))
         certLink.tap()
         XCTAssertTrue(app.buttons["Install Certificate"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Refresh Status"].exists)
         app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(app.buttons["mitm.domains"].waitForExistence(timeout: 5))
 
-        app.buttons["mitm.domains"].tap()
-        replaceText(in: app.textViews["mitm.scope.input"], with: "+.mitm-e2e.example")
-        app.navigationBars["Domain Filter"].buttons["Done"].tap()
-
-        app.buttons["mitm.ports"].tap()
-        replaceText(in: app.textViews["mitm.scope.input"], with: "443, 8443")
-        app.navigationBars["Ports"].buttons["Done"].tap()
-
-        let mitmEnabled = app.switches["mitm.enabled"]
-        Self.setSwitch(mitmEnabled, to: "1")
-
-        let addRule = app.buttons["mitm.addRule"]
-        scrollTo(addRule, in: app)
-        addRule.tap()
-        replaceText(in: app.textFields["mitm.rule.author"], with: "E2E Suite")
-        replaceText(in: app.descendants(matching: .any)["mitm.rule.description"], with: "Block demo endpoint")
-        replaceText(in: app.descendants(matching: .any)["mitm.rule.url"], with: "^https://mitm-e2e\\.example/ad")
-        let saveRule = app.navigationBars["Rewrite Rule"].buttons["Save"]
-        let ruleReady = expectation(for: NSPredicate(format: "isEnabled == YES"), evaluatedWith: saveRule)
-        wait(for: [ruleReady], timeout: 5)
-        saveRule.tap()
-
-        let firstRule = app.buttons["mitm.rule.1"]
-        scrollTo(firstRule, in: app)
-        XCTAssertTrue(firstRule.label.contains("Block demo endpoint"))
-        app.navigationBars["MITM Config"].buttons["Save"].tap()
-        XCTAssertTrue(mitmShortcut.waitForExistence(timeout: 10))
-
-        // Add, validate, inspect permissions, enable, and debug-test a Module.
-        app.buttons["profiles.modules"].tap()
-        app.chooseModuleAction("Local Response")
-
-        let nameField = app.textFields["module.name"]
-        nameField.enterFixtureText(moduleName)
-        // The window-level scroll gesture starts inside the software keyboard.
-        let keyboard = app.keyboards.firstMatch
-        if keyboard.exists {
-            nameField.typeText("\n")
-            XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
-        }
-        let validateButton = app.buttons["module.validate"]
-        scrollTo(validateButton, in: app)
-        XCTAssertTrue(validateButton.isHittable)
+        let scopedRule = "DOMAIN,\(scopedHost),REJECT"
+        app.chooseModuleAction("New / Paste Module")
+        XCTAssertTrue(app.navigationBars["Surge Module"].waitForExistence(timeout: 5))
+        app.textFields["module.name"].enterFixtureText(scopedModuleName)
+        app.textViews["module.source"].enterFixtureText("[Rule]\n\(scopedRule)")
+        app.scrollModuleView(to: validateButton)
         validateButton.tap()
+        app.scrollModuleView(to: allowPolicy)
+        XCTAssertTrue(allowPolicy.waitForExistence(timeout: 10))
+        app.setModuleSwitch(allowPolicy, to: "1")
+        app.scrollModuleView(to: editorEnabled, towardTop: true)
+        app.setModuleSwitch(editorEnabled, to: "1")
+        app.buttons["module.save"].tap()
+        app.approveModuleReviewSheet(expecting: [profileName, globalRule, scopedRule])
 
-        let impactLink = app.buttons["module.impact"]
-        scrollTo(impactLink, in: app, towardTop: true)
-        impactLink.tap()
-        XCTAssertTrue(app.navigationBars["Module Permissions & Impact"].waitForExistence(timeout: 5))
-        app.navigationBars.buttons.firstMatch.tap()
-        app.navigationBars["Module"].buttons["Save"].tap()
-
-        let modRow = app.buttons.matching(
-            NSPredicate(format: "identifier BEGINSWITH 'modules.row.' AND label CONTAINS %@", moduleName)
+        let scopedRow = app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH 'modules.row.' AND label CONTAINS %@", scopedModuleName)
         ).firstMatch
-        XCTAssertTrue(modRow.waitForExistence(timeout: 10))
-        let modID = modRow.identifier.replacingOccurrences(of: "modules.row.", with: "")
-        let modSwitch = app.switches["modules.enabled.\(modID)"]
-        XCTAssertTrue(modSwitch.waitForExistence(timeout: 5))
-        Self.setSwitch(modSwitch, to: "1")
+        XCTAssertTrue(scopedRow.waitForExistence(timeout: 8))
+        let scopedID = scopedRow.identifier.replacingOccurrences(of: "modules.row.", with: "")
+        XCTAssertEqual(app.switches["modules.enabled.\(scopedID)"].value as? String, "1")
 
+        // Verify Module Permissions & Impact lists global modules before profile-scoped modules.
         let impactEntry = app.buttons["modules.impact"]
-        scrollTo(impactEntry, in: app)
+        app.scrollModuleView(to: impactEntry)
         impactEntry.tap()
-        let impactRow = app.buttons["modules.impact.\(modID)"]
-        XCTAssertTrue(impactRow.waitForExistence(timeout: 8))
-        impactRow.tap()
-        XCTAssertTrue(app.staticTexts["Execution Order"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Module Permissions & Impact"].waitForExistence(timeout: 5))
+        let globalOrder = app.staticTexts.matching(
+            NSPredicate(format: "label == %@ AND hittable == YES", globalModuleName)
+        ).firstMatch
+        let scopedOrder = app.staticTexts.matching(
+            NSPredicate(format: "label == %@ AND hittable == YES", scopedModuleName)
+        ).firstMatch
+        XCTAssertTrue(globalOrder.waitForExistence(timeout: 5))
+        XCTAssertTrue(scopedOrder.waitForExistence(timeout: 5))
+        XCTAssertLessThan(globalOrder.frame.minY, scopedOrder.frame.minY)
+        let globalImpactRule = app.staticTexts.matching(
+            NSPredicate(format: "label == %@ AND hittable == YES", globalRule)
+        ).firstMatch
+        app.scrollModuleView(to: globalImpactRule)
+        XCTAssertTrue(globalImpactRule.waitForExistence(timeout: 5))
+        let scopedImpactRule = app.staticTexts.matching(
+            NSPredicate(format: "label == %@ AND hittable == YES", scopedRule)
+        ).firstMatch
+        app.scrollModuleView(to: scopedImpactRule)
+        XCTAssertTrue(scopedImpactRule.waitForExistence(timeout: 5))
         app.navigationBars.buttons.firstMatch.tap()
-        app.navigationBars.buttons.firstMatch.tap()
+        app.navigationBars["Surge Modules"].dismissUsingButton("Done")
 
-        let debugEntry = app.buttons["modules.debug"]
-        scrollTo(debugEntry, in: app)
-        debugEntry.tap()
-        let runDebug = app.buttons["moduleDebug.run"]
-        XCTAssertTrue(runDebug.waitForExistence(timeout: 5))
-        runDebug.tap()
-        XCTAssertTrue(app.navigationBars["Test Results"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.staticTexts["Test completed"].exists)
-        app.navigationBars.buttons.firstMatch.tap()
-        app.navigationBars["Module Debug Workbench"].buttons["Close"].tap()
+        // Enabled Surge [Rule] modules must run ahead of main YAML rules in offline Rule Test.
+        Self.selectTab(dashboardTab)
+        app.buttons["dashboard.diagnostics"].tap()
+        app.buttons["diagnostics.rules"].tap()
+        let destination = app.textFields["ruleTest.destination"]
+        XCTAssertTrue(destination.waitForExistence(timeout: 5))
+        replaceText(in: destination, with: "\(scopedHost)\n")
+        XCTAssertTrue(app.staticTexts[scopedRule].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons[scopedModuleName].exists)
+        replaceText(in: destination, with: "\(globalHost)\n")
+        XCTAssertTrue(app.staticTexts[globalRule].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons[globalModuleName].exists)
 
-        // Relaunch and verify both MITM config and Module state persisted.
+        // Relaunch and verify both global and profile-scoped modules persisted enabled.
         app.terminate()
         app.launch()
         Self.selectTab(profilesTab)
 
-        XCTAssertTrue(mitmShortcut.waitForExistence(timeout: 5))
-        mitmShortcut.tap()
-        XCTAssertTrue(app.switches["mitm.enabled"].waitForExistence(timeout: 10))
-        XCTAssertEqual(app.switches["mitm.enabled"].value as? String, "1")
-        XCTAssertTrue(app.buttons["mitm.domains"].label.contains("mitm-e2e.example"))
-        XCTAssertTrue(app.buttons["mitm.ports"].label.contains("8443"))
-        scrollTo(firstRule, in: app)
-        XCTAssertTrue(firstRule.label.contains("Block demo endpoint"))
-        app.navigationBars["MITM Config"].dismissUsingButton("Cancel")
+        XCTAssertTrue(modulesShortcut.waitForExistence(timeout: 5))
+        modulesShortcut.tap()
+        XCTAssertTrue(scopedRow.waitForExistence(timeout: 8))
+        XCTAssertEqual(app.switches["modules.enabled.\(scopedID)"].value as? String, "1")
+        app.navigationBars["Surge Modules"].dismissUsingButton("Done")
 
         XCTAssertTrue(app.buttons["profiles.modules"].waitForExistence(timeout: 5))
         app.buttons["profiles.modules"].tap()
-        XCTAssertTrue(modRow.waitForExistence(timeout: 5))
-        XCTAssertEqual(app.switches["modules.enabled.\(modID)"].value as? String, "1")
+        XCTAssertTrue(globalRow.waitForExistence(timeout: 8))
+        XCTAssertEqual(app.switches["modules.enabled.\(globalID)"].value as? String, "1")
+        app.scrollModuleView(to: scopedRow)
+        XCTAssertTrue(scopedRow.waitForExistence(timeout: 8))
+        XCTAssertEqual(app.switches["modules.enabled.\(scopedID)"].value as? String, "1")
     }
 
     // MARK: - Helpers

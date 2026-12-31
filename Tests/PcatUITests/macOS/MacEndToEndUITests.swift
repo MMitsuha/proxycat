@@ -24,7 +24,9 @@ final class MacEndToEndUITests: XCTestCase {
         XCTAssertTrue(main.buttons["logs.pause"].waitForExistence(timeout: 5))
         XCTAssertTrue(main.buttons["logs.saved"].exists)
         main.buttons["logs.mitm"].click()
-        XCTAssertTrue(main.buttons["mitmLogs.clear"].waitForExistence(timeout: 5))
+        XCTAssertTrue(main.descendants(matching: .any)["mitmLogs.disconnected"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(main.staticTexts["Connect the VPN to view HTTPS activity."].exists)
+        XCTAssertFalse(main.buttons["Start Capture"].exists)
 
         main.staticTexts["tab.statistics"].click()
         XCTAssertTrue(main.descendants(matching: .any)["statistics.range"].waitForExistence(timeout: 5))
@@ -39,6 +41,7 @@ final class MacEndToEndUITests: XCTestCase {
         XCTAssertTrue(main.buttons["diagnostics.run"].waitForExistence(timeout: 5))
         XCTAssertTrue(main.buttons["diagnostics.doctor"].exists)
         XCTAssertTrue(main.buttons["diagnostics.rules"].exists)
+        XCTAssertTrue(main.buttons["diagnostics.impact"].exists)
         XCTAssertTrue(main.buttons["diagnostics.modules"].exists)
 
         // Keep Settings in front while toggling and observe the dashboard behind it.
@@ -47,6 +50,23 @@ final class MacEndToEndUITests: XCTestCase {
 
         // Open Settings window, record initial toggles, and verify cross-view reactivity + persistence.
         let settings = openSettingsWindow(in: app)
+        XCTAssertTrue(settings.buttons["settings.modules"].waitForExistence(timeout: 5))
+        XCTAssertTrue(settings.buttons["settings.mitmCertificate"].exists)
+        XCTAssertTrue(settings.descendants(matching: .any)["settings.version"].firstMatch.exists)
+        let advancedRow = settings.buttons["settings.advanced"]
+        XCTAssertTrue(advancedRow.exists)
+        advancedRow.click()
+        let advancedWindow = app.windows.containing(.button, identifier: "settings.networkDiagnostics").firstMatch
+        XCTAssertTrue(advancedWindow.waitForExistence(timeout: 5))
+        XCTAssertTrue(
+            advancedWindow.staticTexts.matching(
+                NSPredicate(format: "value ==[c] %@ OR label ==[c] %@", "meow-rs", "meow-rs")
+            ).firstMatch.exists
+        )
+        let advancedBack = advancedWindow.toolbars.buttons["Back"].firstMatch
+        XCTAssertTrue(advancedBack.waitForExistence(timeout: 5))
+        advancedBack.click()
+
         let disableWeb = toggleControl("settings.disableExternalController", in: settings)
         XCTAssertTrue(disableWeb.waitForExistence(timeout: 5))
         let originalDisableWeb = boolValue(disableWeb)
@@ -226,7 +246,7 @@ final class MacEndToEndUITests: XCTestCase {
         relaunched.sheets.buttons["Done"].firstMatch.click()
     }
 
-    // MARK: - Modules & MITM journey
+    // MARK: - Surge modules & profile scope journey
 
     func testModulesAndMitmConfigurationJourney() throws {
         let app = launchEnglish()
@@ -235,8 +255,11 @@ final class MacEndToEndUITests: XCTestCase {
 
         let originalActiveID = activeProfileIdentifier(in: main)
         let suffix = String(UUID().uuidString.prefix(8))
-        let profileName = "MacMITM " + suffix
-        let moduleName = "MacMod " + suffix
+        let profileName = "MacSurge " + suffix
+        let scopedModuleName = "MacScoped " + suffix
+        let globalModuleName = "MacGlobal " + suffix
+        let scopedHost = "mac-scoped-\(suffix).example.test"
+        let globalHost = "mac-global-\(suffix).example.test"
 
         addTeardownBlock { @MainActor in
             app.terminate()
@@ -247,12 +270,25 @@ final class MacEndToEndUITests: XCTestCase {
             let modulesLink = window.buttons["profiles.modules"]
             if modulesLink.waitForExistence(timeout: 5) {
                 modulesLink.click()
-                Self.deleteModule(named: moduleName, in: app, window: window)
+                Self.deleteModule(named: scopedModuleName, in: app, window: window)
+                Self.deleteModule(named: globalModuleName, in: app, window: window)
             }
             window.staticTexts["tab.profiles"].click()
             Self.restoreActiveProfile(id: originalActiveID, in: window)
             Self.deleteProfile(named: profileName, in: app, window: window)
         }
+
+        // Legacy YAML containing reserved MITM keys must be rejected.
+        main.menuButtons["profiles.add"].click()
+        app.menuItems["New / Paste YAML"].firstMatch.click()
+        replaceText(in: main.textFields["profileEditor.name"], with: "Rejected " + suffix)
+        replaceText(
+            in: profileYAMLEditor(in: main),
+            with: "mode: rule\nmitm:\n  enable: false\nrules:\n- MATCH,DIRECT"
+        )
+        main.sheets.buttons["Save"].firstMatch.click()
+        dismissMacAlert(containing: "Import HTTPS rules separately as Surge modules", in: app, window: main)
+        main.sheets.buttons["Cancel"].firstMatch.click()
 
         let yaml = """
         mode: rule
@@ -262,95 +298,114 @@ final class MacEndToEndUITests: XCTestCase {
         let row = createProfile(named: profileName, yaml: yaml, in: app, window: main)
         activateProfile(row)
 
-        // Configure MITM on the active profile.
-        let mitmButton = main.buttons["profile.quick.mitm"]
-        XCTAssertTrue(mitmButton.waitForExistence(timeout: 5))
-        mitmButton.click()
-        XCTAssertTrue(main.buttons["mitm.ports"].waitForExistence(timeout: 10))
+        // Open profile-scoped Surge Modules via the active profile shortcut.
+        let modulesShortcut = main.buttons["profile.quick.modules"]
+        XCTAssertTrue(modulesShortcut.waitForExistence(timeout: 5))
+        modulesShortcut.click()
+        XCTAssertTrue(main.menuButtons["modules.add"].waitForExistence(timeout: 10))
 
-        main.buttons["mitm.domains"].click()
-        replaceText(in: main.textViews["mitm.scope.input"], with: "+.mac-e2e.example")
-        main.sheets.buttons["Done"].firstMatch.click()
-
-        main.buttons["mitm.ports"].click()
-        replaceText(in: main.textViews["mitm.scope.input"], with: "443, 8443")
-        main.sheets.buttons["Done"].firstMatch.click()
-
-        let mitmEnabled = toggleControl("mitm.enabled", in: main)
-        Self.setToggle(mitmEnabled, to: true)
-
-        main.buttons["mitm.addRule"].click()
-        replaceText(in: main.textFields["mitm.rule.author"], with: "Mac Suite")
-        replaceText(in: main.descendants(matching: .any)["mitm.rule.description"], with: "Block mac endpoint")
-        replaceText(in: main.descendants(matching: .any)["mitm.rule.url"], with: "^https://mac-e2e\\.example/demo")
-        let saveRule = main.buttons["mitm.rule.save"]
-        XCTAssertTrue(saveRule.waitForExistence(timeout: 5))
-        let ruleValid = expectation(for: NSPredicate(format: "isEnabled == YES"), evaluatedWith: saveRule)
-        wait(for: [ruleValid], timeout: 5)
-        saveRule.click()
-        XCTAssertTrue(main.textFields["mitm.rule.author"].waitForNonExistence(timeout: 5))
-
-        let firstRule = main.buttons["mitm.rule.1"]
-        XCTAssertTrue(firstRule.waitForExistence(timeout: 5))
-        main.sheets.buttons["Save"].firstMatch.click()
-        XCTAssertTrue(mitmButton.waitForExistence(timeout: 10))
-
-        // Add, validate, enable, and test a Module via the debug workbench.
-        main.buttons["profiles.modules"].click()
-        let addModule = main.menuButtons["modules.add"]
-        XCTAssertTrue(addModule.waitForExistence(timeout: 5))
-        addModule.click()
-        app.menuItems["Local Response"].firstMatch.click()
-
-        replaceText(in: main.textFields["module.name"], with: moduleName)
+        // Reject iOS-only module (#!system=iOS on macOS) and unsupported [Script] section.
+        chooseModuleAction("New / Paste Module", in: app, container: main)
+        let nameField = main.textFields["module.name"]
+        XCTAssertTrue(nameField.waitForExistence(timeout: 5))
+        let sourceEditor = moduleSourceEditor(in: main)
+        replaceText(in: sourceEditor, with: "#!system=iOS\n[Rule]\nDOMAIN,ios-only.example.test,DIRECT")
         main.buttons["module.validate"].click()
-        XCTAssertTrue(main.buttons["module.impact"].waitForExistence(timeout: 5))
-        main.sheets.buttons["Save"].firstMatch.click()
+        dismissMacAlert(containing: "targets another platform", in: app, window: main)
 
-        let modRow = main.buttons.matching(
-            NSPredicate(format: "identifier BEGINSWITH 'modules.row.' AND label CONTAINS %@", moduleName)
+        replaceText(in: sourceEditor, with: "[Script]\ndemo = type=cron, script-path=demo.js")
+        main.buttons["module.validate"].click()
+        dismissMacAlert(containing: "script execution is unavailable", in: app, window: main)
+
+        // Save an enabled profile-scoped [Rule] module after explicit policy approval and review.
+        let scopedRule = "DOMAIN,\(scopedHost),REJECT"
+        replaceText(in: nameField, with: scopedModuleName)
+        replaceText(in: sourceEditor, with: "#!arguments=host:\(scopedHost)\n[Rule]\nDOMAIN,{{{host}}},REJECT")
+        main.buttons["module.validate"].click()
+
+        let allowPolicy = waitForToggle("module.allowPolicy", in: main)
+        XCTAssertFalse(boolValue(allowPolicy))
+        XCTAssertTrue(main.textFields["module.parameter.host"].waitForExistence(timeout: 5))
+
+        let editorEnabled = waitForToggle("module.enabled", in: main)
+        Self.setToggle(editorEnabled, to: true)
+        Self.setToggle(allowPolicy, to: true)
+        main.buttons["module.save"].click()
+        approveMacReviewSheet(expecting: [profileName, scopedRule], in: main)
+
+        let scopedRow = main.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH 'modules.row.' AND label CONTAINS %@", scopedModuleName)
         ).firstMatch
-        XCTAssertTrue(modRow.waitForExistence(timeout: 10))
-        let modID = modRow.identifier.replacingOccurrences(of: "modules.row.", with: "")
-        let modToggle = toggleControl("modules.enabled.\(modID)", in: main)
-        XCTAssertTrue(modToggle.waitForExistence(timeout: 5))
-        Self.setToggle(modToggle, to: true)
-
-        main.buttons["modules.debug"].click()
-        let runDebug = main.buttons["moduleDebug.run"]
-        XCTAssertTrue(runDebug.waitForExistence(timeout: 5))
-        runDebug.click()
-        XCTAssertTrue(main.staticTexts["Test completed"].waitForExistence(timeout: 8))
-        // Test Results is pushed onto the workbench sheet's navigation stack.
-        let backToWorkbench = main.sheets.buttons["Back"].firstMatch
-        XCTAssertTrue(backToWorkbench.waitForExistence(timeout: 5))
-        backToWorkbench.click()
-        let closeWorkbench = main.sheets.buttons["Close"].firstMatch
-        XCTAssertTrue(closeWorkbench.waitForExistence(timeout: 5))
-        closeWorkbench.click()
+        XCTAssertTrue(scopedRow.waitForExistence(timeout: 10))
+        let scopedID = scopedRow.identifier.replacingOccurrences(of: "modules.row.", with: "")
+        XCTAssertTrue(boolValue(waitForToggle("modules.enabled.\(scopedID)", in: main)))
+        let doneButton = main.sheets.buttons["Done"].firstMatch
+        XCTAssertTrue(doneButton.waitForExistence(timeout: 5))
+        doneButton.click()
         XCTAssertTrue(main.sheets.firstMatch.waitForNonExistence(timeout: 5))
 
-        // Relaunch and confirm both MITM settings and enabled module persisted.
+        // Open global Modules, verify HTTPS gating without trusted CA, and add a global [Rule] module.
+        main.buttons["profiles.modules"].click()
+        XCTAssertTrue(main.menuButtons["modules.add"].waitForExistence(timeout: 5))
+
+        chooseModuleAction("Surge Example", in: app, container: main)
+        let allowHTTPS = waitForToggle("module.allowHTTPS", in: main)
+        XCTAssertFalse(boolValue(allowHTTPS))
+        Self.setToggle(waitForToggle("module.enabled", in: main), to: true)
+        Self.setToggle(allowHTTPS, to: true)
+        main.buttons["module.save"].click()
+        dismissMacAlert(containing: "Install and trust the local MITM certificate first.", in: app, window: main)
+        main.sheets.buttons["Cancel"].firstMatch.click()
+        XCTAssertTrue(main.sheets.firstMatch.waitForNonExistence(timeout: 5))
+
+        let globalRule = "DOMAIN,\(globalHost),DIRECT"
+        chooseModuleAction("New / Paste Module", in: app, container: main)
+        XCTAssertTrue(nameField.waitForExistence(timeout: 5))
+        replaceText(in: nameField, with: globalModuleName)
+        replaceText(in: moduleSourceEditor(in: main), with: "[Rule]\n\(globalRule)")
+        main.buttons["module.validate"].click()
+        let globalAllowPolicy = waitForToggle("module.allowPolicy", in: main)
+        Self.setToggle(waitForToggle("module.enabled", in: main), to: true)
+        Self.setToggle(globalAllowPolicy, to: true)
+        main.buttons["module.save"].click()
+        approveMacReviewSheet(expecting: ["All Profiles", globalRule], in: main)
+
+        let globalRow = main.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH 'modules.row.' AND label CONTAINS %@", globalModuleName)
+        ).firstMatch
+        XCTAssertTrue(globalRow.waitForExistence(timeout: 10))
+        let globalID = globalRow.identifier.replacingOccurrences(of: "modules.row.", with: "")
+        XCTAssertTrue(boolValue(waitForToggle("modules.enabled.\(globalID)", in: main)))
+
+        // Verify Module Permissions & Impact lists global modules ahead of profile-scoped modules.
+        main.buttons["modules.impact"].click()
+        let globalImpact = main.staticTexts[globalModuleName]
+        let scopedImpact = main.staticTexts[scopedModuleName]
+        XCTAssertTrue(globalImpact.waitForExistence(timeout: 8))
+        XCTAssertTrue(scopedImpact.waitForExistence(timeout: 8))
+        XCTAssertLessThan(globalImpact.frame.minY, scopedImpact.frame.minY)
+
+        // Relaunch and confirm both global and profile-scoped Surge modules persisted enabled.
         app.terminate()
         app.launch()
         let relaunched = app.windows["main"]
         XCTAssertTrue(relaunched.waitForExistence(timeout: 10))
         relaunched.staticTexts["tab.profiles"].click()
-        XCTAssertTrue(relaunched.buttons["profile.quick.mitm"].waitForExistence(timeout: 5))
-        relaunched.buttons["profile.quick.mitm"].click()
-        let persistedEnabled = toggleControl("mitm.enabled", in: relaunched)
-        XCTAssertTrue(persistedEnabled.waitForExistence(timeout: 10))
-        XCTAssertTrue(boolValue(persistedEnabled))
-        XCTAssertTrue(relaunched.buttons["mitm.rule.1"].waitForExistence(timeout: 5))
-        relaunched.sheets.buttons["Cancel"].firstMatch.click()
+        XCTAssertTrue(relaunched.buttons["profile.quick.modules"].waitForExistence(timeout: 5))
+        relaunched.buttons["profile.quick.modules"].click()
+        let persistedScoped = relaunched.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH 'modules.row.' AND label CONTAINS %@", scopedModuleName)
+        ).firstMatch
+        XCTAssertTrue(persistedScoped.waitForExistence(timeout: 8))
+        XCTAssertTrue(boolValue(toggleControl("modules.enabled.\(scopedID)", in: relaunched)))
+        relaunched.sheets.buttons["Done"].firstMatch.click()
 
         relaunched.buttons["profiles.modules"].click()
-        let persistedModRow = relaunched.buttons.matching(
-            NSPredicate(format: "identifier BEGINSWITH 'modules.row.' AND label CONTAINS %@", moduleName)
+        let persistedGlobal = relaunched.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH 'modules.row.' AND label CONTAINS %@", globalModuleName)
         ).firstMatch
-        XCTAssertTrue(persistedModRow.waitForExistence(timeout: 5))
-        let persistedModToggle = toggleControl("modules.enabled.\(modID)", in: relaunched)
-        XCTAssertTrue(boolValue(persistedModToggle))
+        XCTAssertTrue(persistedGlobal.waitForExistence(timeout: 8))
+        XCTAssertTrue(boolValue(toggleControl("modules.enabled.\(globalID)", in: relaunched)))
     }
 
     // MARK: - Helpers
@@ -382,6 +437,22 @@ final class MacEndToEndUITests: XCTestCase {
 
     private func toggleControl(_ id: String, in container: XCUIElement) -> XCUIElement {
         Self.toggleControl(id, in: container)
+    }
+
+    private func waitForToggle(
+        _ id: String,
+        in container: XCUIElement,
+        timeout: TimeInterval = 10,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) -> XCUIElement {
+        XCTAssertTrue(
+            container.descendants(matching: .any)[id].firstMatch.waitForExistence(timeout: timeout),
+            "Missing toggle: \(id)",
+            file: file,
+            line: line
+        )
+        return Self.toggleControl(id, in: container)
     }
 
     private static func toggleControl(_ id: String, in container: XCUIElement) -> XCUIElement {
@@ -457,6 +528,81 @@ final class MacEndToEndUITests: XCTestCase {
         window.sheets.containing(.textField, identifier: "profileEditor.name").textViews.element
     }
 
+    private func moduleSourceEditor(in window: XCUIElement) -> XCUIElement {
+        let direct = window.textViews["module.source"]
+        if direct.exists { return direct }
+        let scroll = window.scrollViews["module.source"]
+        if scroll.exists { return scroll.textViews.firstMatch }
+        let sheet = window.sheets.containing(.textField, identifier: "module.name").firstMatch
+        if sheet.exists { return sheet.textViews.firstMatch }
+        return window.textViews.firstMatch
+    }
+
+    private func chooseModuleAction(_ title: String, in app: XCUIApplication, container: XCUIElement) {
+        let add = container.menuButtons["modules.add"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        let inlineButton = container.buttons[title].firstMatch
+        if inlineButton.exists {
+            inlineButton.click()
+            return
+        }
+        add.click()
+        let item = app.menuItems[title].firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 5))
+        item.click()
+    }
+
+    private func approveMacReviewSheet(
+        expecting expectedTexts: [String] = [],
+        in window: XCUIElement,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let apply = window.buttons["module.apply"]
+        XCTAssertTrue(apply.waitForExistence(timeout: 10), "Review sheet Apply button did not appear", file: file, line: line)
+        let ready = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "isEnabled == YES"),
+            object: apply
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed, file: file, line: line)
+        for text in expectedTexts {
+            let label = window.staticTexts.matching(
+                NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@", text, text)
+            ).firstMatch
+            XCTAssertTrue(label.waitForExistence(timeout: 5), "Missing review text: \(text)", file: file, line: line)
+        }
+        apply.click()
+        XCTAssertTrue(apply.waitForNonExistence(timeout: 10), file: file, line: line)
+        XCTAssertTrue(window.textFields["module.name"].waitForNonExistence(timeout: 10), file: file, line: line)
+    }
+
+    private func dismissMacAlert(
+        containing substring: String,
+        in app: XCUIApplication,
+        window: XCUIElement,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let message = window.staticTexts.matching(
+            NSPredicate(format: "value CONTAINS[c] %@ OR label CONTAINS[c] %@", substring, substring)
+        ).firstMatch
+        XCTAssertTrue(
+            message.waitForExistence(timeout: 10),
+            "Expected alert containing '\(substring)'",
+            file: file,
+            line: line
+        )
+        let ok = window.sheets.buttons["OK"].firstMatch
+        if ok.waitForExistence(timeout: 3) {
+            ok.click()
+        } else {
+            let fallback = app.buttons["OK"].firstMatch
+            XCTAssertTrue(fallback.waitForExistence(timeout: 5), file: file, line: line)
+            fallback.click()
+        }
+        XCTAssertTrue(message.waitForNonExistence(timeout: 5), file: file, line: line)
+    }
+
     private func replaceText(
         in field: XCUIElement,
         with value: String,
@@ -501,13 +647,31 @@ final class MacEndToEndUITests: XCTestCase {
             NSPredicate(format: "identifier BEGINSWITH 'modules.row.' AND label CONTAINS %@", name)
         ).firstMatch
         guard row.waitForExistence(timeout: 5) else { return }
-        row.rightClick()
+        let id = row.identifier.replacingOccurrences(of: "modules.row.", with: "")
+        let menu = window.menuButtons["modules.menu.\(id)"]
+        if menu.waitForExistence(timeout: 3) {
+            menu.click()
+        } else {
+            row.rightClick()
+        }
         let deleteItem = app.menuItems["Delete"].firstMatch
         if deleteItem.waitForExistence(timeout: 3) {
             deleteItem.click()
             let confirm = window.sheets.buttons["Delete"].firstMatch
             if confirm.waitForExistence(timeout: 3) { confirm.click() }
-            _ = row.waitForNonExistence(timeout: 5)
+            if !row.waitForNonExistence(timeout: 3) {
+                let apply = window.buttons["module.apply"]
+                if apply.waitForExistence(timeout: 5) {
+                    let ready = XCTNSPredicateExpectation(
+                        predicate: NSPredicate(format: "isEnabled == YES"),
+                        object: apply
+                    )
+                    if XCTWaiter.wait(for: [ready], timeout: 10) == .completed {
+                        apply.click()
+                    }
+                }
+                _ = row.waitForNonExistence(timeout: 8)
+            }
         }
     }
 }

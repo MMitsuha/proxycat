@@ -57,23 +57,24 @@ final class ProfileTipsUITests: XCTestCase {
         XCTAssertTrue(message.exists)
         XCTAssertFalse(message.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
-        let firstLine: String
-        let secondLine: String
         switch message.label {
         case "可以添加以下规则让推送服务也走代理：":
-            firstLine = "- DOMAIN-SUFFIX,push.apple.com,PROXY"
-            secondLine = "- DOMAIN-SUFFIX,akadns.net,PROXY"
-        case "在 YAML 配置顶层添加以下选项，即可用低内存加载器读取 DAT 格式的 GeoIP 数据。":
-            firstLine = "geodata-mode: true"
-            secondLine = "geodata-loader: memconservative"
+            let yaml = app.staticTexts.matching(
+                NSPredicate(
+                    format: "label CONTAINS %@ AND label CONTAINS %@",
+                    "- DOMAIN-SUFFIX,push.apple.com,PROXY",
+                    "- DOMAIN-SUFFIX,akadns.net,PROXY"
+                )
+            ).firstMatch
+            XCTAssertTrue(yaml.exists)
+        case "要让某个域名及其子域名直连，把这条 DOMAIN-SUFFIX 规则放在 rules 列表的 MATCH 之前。":
+            let yaml = app.staticTexts.matching(
+                NSPredicate(format: "label CONTAINS %@", "- DOMAIN-SUFFIX,example.com,DIRECT")
+            ).firstMatch
+            XCTAssertTrue(yaml.exists)
         default:
             return
         }
-
-        let yaml = app.staticTexts.matching(
-            NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", firstLine, secondLine)
-        ).firstMatch
-        XCTAssertTrue(yaml.exists)
     }
 
     private func tapSwitchControl(_ toggle: XCUIElement) {
