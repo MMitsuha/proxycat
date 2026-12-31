@@ -7,7 +7,6 @@ struct FormSaveToolbar: ToolbarContent {
     var isWorking: Bool
     var canSave: Bool
     var saveSystemImage: String = "checkmark.circle"
-    var saveIdentifier: String? = nil
     let onCancel: () -> Void
     let onSave: () -> Void
 
@@ -34,18 +33,13 @@ struct FormSaveToolbar: ToolbarContent {
         if isWorking {
             ProgressView()
         } else {
-            let button = Button(action: onSave) {
+            Button(action: onSave) {
                 Label("Save", systemImage: saveSystemImage)
             }
             .disabled(!canSave)
             #if os(macOS)
             .keyboardShortcut("s")
             #endif
-            if let saveIdentifier {
-                button.accessibilityIdentifier(saveIdentifier)
-            } else {
-                button
-            }
         }
     }
 }

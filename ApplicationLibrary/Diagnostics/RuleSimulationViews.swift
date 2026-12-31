@@ -23,7 +23,6 @@ struct RuleMetadataView: View {
             Section("Inbound") {
                 field(.inboundType, "Inbound type", "TUN, HTTP, SOCKS5")
                 field(.inboundName, "Inbound name", "tun-in")
-                field(.inboundIP, "Inbound IP", "127.0.0.1")
                 field(.inboundPort, "Inbound port", "1–65535")
                 field(.inboundUser, "Inbound user", "user")
                 field(.rematchName, "Rematch name", "route")

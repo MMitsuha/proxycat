@@ -36,9 +36,9 @@ final class SavedLogFileViewModel {
     }
 }
 
-/// Browse model for the per-session log files. Directory listing,
+/// Browse model for the unified session log files. Directory listing,
 /// retention pruning, and deletion all run off the main actor — a
-/// long-lived install can hold a hundred files per kind, and the
+/// long-lived install can hold many unified session log files, and the
 /// listing previously blocked the first frame of the screen.
 @MainActor @Observable
 final class SavedLogsViewModel {

@@ -195,39 +195,27 @@ final class ProfileNodesUITests: XCTestCase {
     }
 
     private func createProfile(yaml: String? = nil) -> (XCUIApplication, XCUIElement) {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        app.launch()
+        let app = launchEnglish()
         let profiles = app.tabBars.buttons["Profiles"]
-        XCTAssertTrue(profiles.waitForExistence(timeout: 15))
-        profiles.tap()
-        app.navigationBars.buttons["Add"].tap()
-        app.buttons["New / Paste YAML"].tap()
+        app.selectTab(profiles)
         let name = "Node UI " + UUID().uuidString.prefix(8)
-        let nameField = app.textFields["profileEditor.name"]
-        nameField.tap()
-        nameField.typeKey("a", modifierFlags: .command)
-        nameField.typeText(name)
+        let row: XCUIElement
         if let yaml {
-            let editor = app.textViews["profileEditor.yaml"]
-            editor.tap()
-            editor.typeKey("a", modifierFlags: .command)
-            editor.typeText(yaml)
+            row = app.createProfile(named: name, yaml: yaml)
+        } else {
+            app.navigationBars.buttons["Add"].tap()
+            app.buttons["New / Paste YAML"].tap()
+            app.textFields["profileEditor.name"].replaceText(name)
+            app.navigationBars.buttons["Save"].tap()
+            row = app.profileRow(named: name)
+            XCTAssertTrue(row.waitForExistence(timeout: 15))
         }
-        app.navigationBars.buttons["Save"].tap()
-        let row = app.descendants(matching: .any).matching(
-            NSPredicate(format: "identifier BEGINSWITH 'profile.row.' AND label CONTAINS %@", name)
-        ).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 15))
         addTeardownBlock { @MainActor in
             app.terminate()
             app.launch()
+            guard profiles.waitForExistence(timeout: 15) else { return }
             profiles.tap()
-            XCTAssertTrue(row.waitForExistence(timeout: 10))
-            row.swipeLeft()
-            app.buttons["Delete"].tap()
-            XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+            app.deleteProfile(named: name)
         }
         return (app, row)
     }

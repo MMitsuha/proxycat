@@ -2,12 +2,10 @@ import Library
 import SwiftUI
 
 /// The extension writes one file per session containing both app and kernel logs.
-public struct SavedLogsView: View {
+struct SavedLogsView: View {
     @State private var model = SavedLogsViewModel()
 
-    public init() {}
-
-    public var body: some View {
+    var body: some View {
         @Bindable var model = model
         return Group {
             if model.entries.isEmpty {
@@ -70,7 +68,7 @@ public struct SavedLogsView: View {
         // .alert (modal) instead of .confirmationDialog: iOS 26 renders
         // confirmationDialog as a popover whose full-screen dismiss
         // region eats a rapid second tap on the trigger, making Delete
-        // All look like it needs two taps. See SettingsView.
+        // All look like it needs two taps. See StorageSettingsView.
         .alert(
             "Delete all saved logs?",
             isPresented: $model.confirmDeleteAll

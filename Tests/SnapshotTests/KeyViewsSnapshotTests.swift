@@ -95,7 +95,7 @@ import Testing
             from: Data(
                 """
                 {"name":"示例订阅 Example Subscription — 机场中转节点","vehicleType":"Fallback",\
-                "proxies":[{"name":"东京 01","type":"ss","history":[],"extra":{}}],\
+                "proxies":[{"name":"东京 01","type":"ss","history":[]}],\
                 "updatedAt":1796083200}
                 """
                 .utf8

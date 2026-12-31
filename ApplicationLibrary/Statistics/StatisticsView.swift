@@ -2,7 +2,7 @@ import Charts
 import Library
 import SwiftUI
 
-public struct StatisticsView: View {
+struct StatisticsView: View {
     @Environment(DailyUsageStore.self) private var dailyUsage
     @Environment(CommandClient.self) private var client
     @Environment(\.scenePhase) private var scenePhase
@@ -14,9 +14,7 @@ public struct StatisticsView: View {
     @State private var hourly = false
     @State private var showResetConfirm = false
 
-    public init() {}
-
-    public var body: some View {
+    var body: some View {
         // Build the windowed model once per body evaluation. All cards need
         // the same slice, and SwiftUI re-evaluates body on every dailyUsage
         // publish; threading a single model through avoids duplicate reduces.
@@ -28,7 +26,7 @@ public struct StatisticsView: View {
             VStack(spacing: ProxyCatUI.pageSpacing) {
                 overviewCard(model)
                 chartCard(model, analysis: analysis, window: window)
-                TrafficBreakdownCard(store: store, keys: window.keys)
+                TrafficBreakdownCard(store: store, analysis: analysis, keys: window.keys)
                 TrafficExportCard(analysis: analysis, daily: model.recent)
                     .disabled(store.isUpdating)
                 listCard(model)
@@ -51,7 +49,7 @@ public struct StatisticsView: View {
         // .alert (modal) instead of .confirmationDialog: iOS 26 renders
         // confirmationDialog as a popover whose full-screen dismiss
         // region eats a rapid second tap on the trigger button, making
-        // it look like Reset needs two taps. See SettingsView.
+        // it look like Reset needs two taps. See StorageSettingsView.
         .alert(
             "Reset statistics?",
             isPresented: $showResetConfirm

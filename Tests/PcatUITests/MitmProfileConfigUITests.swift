@@ -3,14 +3,9 @@ import XCTest
 @MainActor
 final class MitmProfileConfigUITests: XCTestCase {
     func testProfileScopedModulesReorderReviewAndPersist() throws {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        app.launch()
-
+        let app = launchEnglish()
         let profiles = app.tabBars.buttons["Profiles"]
-        XCTAssertTrue(profiles.waitForExistence(timeout: 15))
-        profiles.tap()
+        app.selectTab(profiles)
 
         let suffix = String(UUID().uuidString.prefix(8))
         let profileName = "Scope UI " + suffix
@@ -33,7 +28,7 @@ final class MitmProfileConfigUITests: XCTestCase {
         rules:
         - MATCH,DIRECT
         """
-        let profileRow = createProfile(named: profileName, yaml: yaml, in: app)
+        let profileRow = app.createProfile(named: profileName, yaml: yaml)
 
         addTeardownBlock { @MainActor in
             app.terminate()
@@ -44,27 +39,14 @@ final class MitmProfileConfigUITests: XCTestCase {
             if modulesLink.waitForExistence(timeout: 5) {
                 modulesLink.tap()
                 for moduleName in [firstModule, secondModule] {
-                    let target = app.buttons.matching(
-                        NSPredicate(format: "identifier BEGINSWITH 'modules.row.' AND label CONTAINS %@", moduleName)
-                    ).firstMatch
+                    let target = app.moduleRow(named: moduleName)
                     if target.waitForExistence(timeout: 3) {
                         app.deleteTestModule(target, named: moduleName)
                     }
                 }
                 app.navigationBars.buttons.firstMatch.tap()
             }
-            let targetProfile = app.descendants(matching: .any).matching(
-                NSPredicate(format: "identifier BEGINSWITH 'profile.row.' AND label CONTAINS %@", profileName)
-            ).firstMatch
-            app.scrollModuleView(to: targetProfile)
-            if targetProfile.waitForExistence(timeout: 5) {
-                targetProfile.swipeLeft()
-                let delete = app.buttons["Delete"]
-                if delete.waitForExistence(timeout: 3) {
-                    delete.tap()
-                    _ = targetProfile.waitForNonExistence(timeout: 5)
-                }
-            }
+            app.deleteProfile(named: profileName)
         }
 
         // Open profile-scoped Surge Modules via the profile menu.
@@ -115,7 +97,7 @@ final class MitmProfileConfigUITests: XCTestCase {
 
         // Module Permissions & Impact must display the updated execution order.
         let impact = app.buttons["modules.impact"]
-        app.scrollModuleView(to: impact)
+        app.scrollTo(impact)
         impact.tap()
         XCTAssertTrue(app.navigationBars["Module Permissions & Impact"].waitForExistence(timeout: 5))
         let secondImpactLabel = app.waitForHittableMatch(
@@ -137,11 +119,11 @@ final class MitmProfileConfigUITests: XCTestCase {
         rowSecond.tap()
         XCTAssertTrue(app.navigationBars["Surge Module"].waitForExistence(timeout: 5))
         let allowPolicy = app.switches["module.allowPolicy"]
-        app.scrollModuleView(to: allowPolicy)
+        app.scrollTo(allowPolicy)
         XCTAssertTrue(allowPolicy.waitForExistence(timeout: 10))
         XCTAssertEqual(allowPolicy.value as? String, "1")
         let nameField = app.textFields["module.name"]
-        app.scrollModuleView(to: nameField, towardTop: true)
+        app.scrollTo(nameField, towardTop: true)
         let profilePicker = app.waitForHittableMatch(
             in: app.buttons.matching(
                 NSPredicate(
@@ -157,7 +139,7 @@ final class MitmProfileConfigUITests: XCTestCase {
         let allProfiles = app.buttons["All Profiles"]
         XCTAssertTrue(allProfiles.waitForExistence(timeout: 5))
         allProfiles.tap()
-        app.scrollModuleView(to: allowPolicy)
+        app.scrollTo(allowPolicy)
         let revoked = expectation(for: NSPredicate(format: "value == %@", "0"), evaluatedWith: allowPolicy)
         wait(for: [revoked], timeout: 5)
         app.navigationBars["Surge Module"].dismissUsingButton("Cancel")
@@ -167,14 +149,14 @@ final class MitmProfileConfigUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Surge Module"].waitForExistence(timeout: 5))
         app.textViews["module.source"].enterFixtureText("[Rule]\nDOMAIN,unknown-\(suffix).example.test,MissingGroup")
         let validate = app.buttons["module.validate"]
-        app.scrollModuleView(to: validate)
+        app.scrollTo(validate)
         validate.tap()
-        app.scrollModuleView(to: allowPolicy)
+        app.scrollTo(allowPolicy)
         XCTAssertTrue(allowPolicy.waitForExistence(timeout: 10))
-        app.setModuleSwitch(allowPolicy, to: "1")
+        app.setSwitch(allowPolicy, to: "1")
         let editorEnabled = app.switches["module.enabled"]
-        app.scrollModuleView(to: editorEnabled, towardTop: true)
-        app.setModuleSwitch(editorEnabled, to: "1")
+        app.scrollTo(editorEnabled, towardTop: true)
+        app.setSwitch(editorEnabled, to: "1")
         app.buttons["module.save"].tap()
         XCTAssertTrue(app.navigationBars["Review Effective Rules"].waitForExistence(timeout: 10))
         let missingPolicy = app.staticTexts.matching(
@@ -190,8 +172,7 @@ final class MitmProfileConfigUITests: XCTestCase {
         // Relaunch and confirm profile-scoped order and enabled states persisted.
         app.terminate()
         app.launch()
-        XCTAssertTrue(profiles.waitForExistence(timeout: 15))
-        profiles.tap()
+        app.selectTab(profiles)
         openProfileModules(for: profileRow, named: profileName, in: app)
         XCTAssertTrue(rowFirst.waitForExistence(timeout: 8))
         XCTAssertTrue(rowSecond.waitForExistence(timeout: 8))
@@ -202,7 +183,7 @@ final class MitmProfileConfigUITests: XCTestCase {
         XCTAssertEqual(secondToggle.value as? String, "1")
 
         // Disabling one enabled module while another stays enabled must require review.
-        app.tapModuleSwitch(secondToggle)
+        app.tapSwitch(secondToggle)
         app.approveModuleReviewSheet(expecting: [profileName, firstRule], dismissesEditor: false)
         let secondDisabled = expectation(
             for: NSPredicate(format: "value == %@", "0"),
@@ -214,14 +195,8 @@ final class MitmProfileConfigUITests: XCTestCase {
     }
 
     func testProfileEditorRejectsLegacyReservedYAMLKeys() {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        app.launch()
-
-        let profiles = app.tabBars.buttons["Profiles"]
-        XCTAssertTrue(profiles.waitForExistence(timeout: 15))
-        profiles.tap()
+        let app = launchEnglish()
+        app.selectTab(named: "Profiles")
 
         let name = "Legacy YAML " + UUID().uuidString.prefix(8)
         app.navigationBars.buttons["Add"].tap()
@@ -287,24 +262,11 @@ final class MitmProfileConfigUITests: XCTestCase {
         }
 
         app.navigationBars["New Profile"].dismissUsingButton("Cancel")
-        let created = app.descendants(matching: .any).matching(
-            NSPredicate(format: "identifier BEGINSWITH 'profile.row.' AND label CONTAINS %@", name)
-        ).firstMatch
-        XCTAssertFalse(created.exists)
-    }
-
-    private func createProfile(named name: String, yaml: String, in app: XCUIApplication) -> XCUIElement {
-        app.saveNewProfile(named: name, yaml: yaml)
-        let row = app.descendants(matching: .any).matching(
-            NSPredicate(format: "identifier BEGINSWITH 'profile.row.' AND label CONTAINS %@", name)
-        ).firstMatch
-        app.scrollModuleView(to: row)
-        XCTAssertTrue(row.waitForExistence(timeout: 15))
-        return row
+        XCTAssertFalse(app.profileRow(named: name).exists)
     }
 
     private func openProfileModules(for row: XCUIElement, named profileName: String, in app: XCUIApplication) {
-        app.scrollModuleView(to: row)
+        app.scrollTo(row)
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.press(forDuration: 1)
         let action = app.buttons["Surge Modules"]
@@ -331,24 +293,22 @@ final class MitmProfileConfigUITests: XCTestCase {
         app.textViews["module.source"].enterFixtureText(source)
 
         let validate = app.buttons["module.validate"]
-        app.scrollModuleView(to: validate)
+        app.scrollTo(validate)
         validate.tap()
 
         let allowPolicy = app.switches["module.allowPolicy"]
-        app.scrollModuleView(to: allowPolicy)
+        app.scrollTo(allowPolicy)
         XCTAssertTrue(allowPolicy.waitForExistence(timeout: 10))
-        app.setModuleSwitch(allowPolicy, to: "1")
+        app.setSwitch(allowPolicy, to: "1")
 
         let enabled = app.switches["module.enabled"]
-        app.scrollModuleView(to: enabled, towardTop: true)
-        app.setModuleSwitch(enabled, to: "1")
+        app.scrollTo(enabled, towardTop: true)
+        app.setSwitch(enabled, to: "1")
 
         app.buttons["module.save"].tap()
         app.approveModuleReviewSheet(expecting: expectingInReview)
 
-        let row = app.buttons.matching(
-            NSPredicate(format: "identifier BEGINSWITH 'modules.row.' AND label CONTAINS %@", name)
-        ).firstMatch
+        let row = app.moduleRow(named: name)
         XCTAssertTrue(row.waitForExistence(timeout: 8))
         return row
     }

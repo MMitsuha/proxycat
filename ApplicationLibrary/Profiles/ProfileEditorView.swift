@@ -6,8 +6,8 @@ import UIKit
 
 /// In-app YAML editor for creating and editing local profiles. The single
 /// Save action validates with meow-rs and writes only after parsing succeeds.
-public struct ProfileEditorView: View {
-    public enum Mode: Equatable {
+struct ProfileEditorView: View {
+    enum Mode: Equatable {
         case create
         case edit(Profile)
     }
@@ -29,7 +29,7 @@ public struct ProfileEditorView: View {
     @State private var loadError: String?
     @State private var isLoading: Bool
 
-    public init(mode: Mode) {
+    init(mode: Mode) {
         self.init(mode: mode, draft: nil)
     }
 
@@ -58,7 +58,7 @@ public struct ProfileEditorView: View {
         }
     }
 
-    public var body: some View {
+    var body: some View {
         VStack(spacing: ProxyCatUI.pageSpacing) {
             if let loadError {
                 ProxyCatInlineErrorBanner(message: loadError)
@@ -276,12 +276,6 @@ public struct ProfileEditorView: View {
     @MainActor
     private func validateCurrentYAML() async -> ValidatedProfileYAML? {
         let submittedYAML = yaml
-        guard !submittedYAML.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            validatedYAML = nil
-            validation = .failed(String(localized: "YAML is empty.", bundle: .main))
-            return nil
-        }
-
         do {
             let validated = try await ProfileStore.validateYAML(submittedYAML)
             guard yaml == submittedYAML else { return nil }

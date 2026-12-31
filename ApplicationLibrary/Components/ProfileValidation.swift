@@ -2,23 +2,18 @@ import SwiftUI
 
 /// Result of running meow-rs's YAML parser on a profile candidate.
 /// `pristine` is the UI's "not yet validated" state, not a parser outcome.
-public enum ProfileValidation: Equatable {
+enum ProfileValidation: Equatable {
     case pristine
     case ok
     case failed(String)
 }
 
 /// Form footer that surfaces a `ProfileValidation`.
-public struct ProfileValidationFooter: View {
-    public let validation: ProfileValidation
-    public let pristineHint: LocalizedStringKey
+struct ProfileValidationFooter: View {
+    let validation: ProfileValidation
+    let pristineHint: LocalizedStringKey
 
-    public init(validation: ProfileValidation, pristineHint: LocalizedStringKey) {
-        self.validation = validation
-        self.pristineHint = pristineHint
-    }
-
-    public var body: some View {
+    var body: some View {
         switch validation {
         case .pristine:
             Text(pristineHint)

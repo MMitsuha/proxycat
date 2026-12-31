@@ -4,18 +4,14 @@ import XCTest
 @MainActor
 final class RemoteProfileEditingUITests: XCTestCase {
     func testOnlyEditingSubscriptionContentRequiresOverwriteWarning() throws {
-        continueAfterFailure = false
         let server = try startProfileServer()
         defer { server.cancel() }
         let port = try XCTUnwrap(server.port)
         let name = "Remote-" + UUID().uuidString.prefix(8)
-        let app = XCUIApplication()
-        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        app.launch()
+        let app = launchEnglish()
 
         let profiles = app.tabBars.buttons["Profiles"]
-        XCTAssertTrue(profiles.waitForExistence(timeout: 15))
-        profiles.tap()
+        app.selectTab(profiles)
         app.navigationBars.buttons["Add"].tap()
         app.buttons["Download from URL"].tap()
         let url = app.textFields["https://example.com/sub"]
@@ -23,22 +19,17 @@ final class RemoteProfileEditingUITests: XCTestCase {
         url.tap()
         url.typeText("http://127.0.0.1:\(port.rawValue)/\(name).yaml")
         let automaticUpdates = app.switches["profile.download.automaticUpdates"]
-        automaticUpdates.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
-        XCTAssertEqual(automaticUpdates.value as? String, "0")
+        app.setSwitch(automaticUpdates, to: "0", scroll: false)
         app.navigationBars.buttons["Save"].tap()
 
-        let row = app.descendants(matching: .any).matching(
-            NSPredicate(format: "identifier BEGINSWITH 'profile.row.' AND label CONTAINS %@", name)
-        ).firstMatch
+        let row = app.profileRow(named: name)
         XCTAssertTrue(row.waitForExistence(timeout: 15))
         addTeardownBlock { @MainActor in
             app.terminate()
             app.launch()
+            guard profiles.waitForExistence(timeout: 15) else { return }
             profiles.tap()
-            XCTAssertTrue(row.waitForExistence(timeout: 5))
-            row.swipeLeft()
-            app.buttons["Delete"].tap()
-            XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+            app.deleteProfile(named: name)
         }
 
         let warning = app.alerts["Edit Remote Profile?"]

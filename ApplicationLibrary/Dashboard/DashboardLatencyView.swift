@@ -126,7 +126,7 @@ struct DashboardLatencyView: View {
         let shouldDelay = pendingPostConnectDelay && !isManualRefresh
         pendingPostConnectDelay = false
         if shouldDelay {
-            // Give the newly activated utun interface a moment to settle
+            // Give the newly activated VPN tunnel a moment to settle
             // before launching four concurrent HTTPS latency probes.
             do {
                 try await Task.sleep(for: Self.postConnectProbeDelay)

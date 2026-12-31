@@ -4,7 +4,7 @@ import SwiftUI
 /// Downloads, validates, and saves a profile from a user-supplied URL.
 /// The view owns only input and progress state; `ProfileStore.importRemote`
 /// owns the fetch/validate/write pipeline so the URL path has one save path.
-public struct ProfileDownloadView: View {
+struct ProfileDownloadView: View {
     @Environment(ProfileStore.self) private var store
 
     @State private var urlText = ""
@@ -13,9 +13,7 @@ public struct ProfileDownloadView: View {
     @State private var automaticallyUpdates = true
     @State private var subscription = SubscriptionDraft()
 
-    public init() {}
-
-    public var body: some View {
+    var body: some View {
         ProfileImportForm(
             name: name, saveSystemImage: "tray.and.arrow.down",
             canImport: parsedURL != nil && subscription.values != nil, save: download

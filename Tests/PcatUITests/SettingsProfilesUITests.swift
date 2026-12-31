@@ -3,13 +3,8 @@ import XCTest
 @MainActor
 final class SettingsProfilesUITests: XCTestCase {
     private func open(_ tab: String) -> XCUIApplication {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        app.launch()
-        let button = app.tabBars.buttons[tab]
-        XCTAssertTrue(button.waitForExistence(timeout: 15))
-        button.tap()
+        let app = launchEnglish()
+        app.selectTab(named: tab)
         return app
     }
 

@@ -1,7 +1,7 @@
 import Library
 import SwiftUI
 
-public struct ProxiesView: View {
+struct ProxiesView: View {
     @Environment(ExtensionProfile.self) private var profile
     @Environment(ExtensionEnvironment.self) private var environment
     @Environment(\.scenePhase) private var scenePhase
@@ -14,11 +14,11 @@ public struct ProxiesView: View {
     @AppStorage("io.proxycat.proxies.showCards") private var showCards = true
     @AppStorage(ProxiesStore.autoCloseKey) private var autoCloseConnections = true
 
-    public init(transport: any ControllerTransport) {
+    init(transport: any ControllerTransport) {
         _store = State(initialValue: ProxiesStore(transport: transport))
     }
 
-    public var body: some View {
+    var body: some View {
         let revision = profile.isConnected ? environment.configurationRevision : nil
         Group {
             if !profile.isConnected {

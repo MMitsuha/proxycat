@@ -4,7 +4,7 @@ import SwiftUI
 /// and clears it back to nil when dismissed. Replaces the
 /// `alert(isPresented: .constant(message != nil))` pattern that several
 /// views were duplicating verbatim.
-public extension View {
+extension View {
     func errorAlert(
         _ message: Binding<String?>,
         title: LocalizedStringKey = "Error",

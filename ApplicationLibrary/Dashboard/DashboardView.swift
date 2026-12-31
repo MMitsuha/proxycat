@@ -2,7 +2,7 @@ import Library
 import NetworkExtension
 import SwiftUI
 
-public struct DashboardView: View {
+struct DashboardView: View {
     @Environment(\.openURL) private var openURL
     @Environment(ExtensionProfile.self) private var profile
     @Environment(CommandClient.self) private var commandClient
@@ -13,9 +13,7 @@ public struct DashboardView: View {
     @State private var connectError: String?
     @State private var isStarting: Bool = false
 
-    public init() {}
-
-    public var body: some View {
+    var body: some View {
         ScrollView {
             VStack(spacing: ProxyCatUI.pageSpacing) {
                 statusCard

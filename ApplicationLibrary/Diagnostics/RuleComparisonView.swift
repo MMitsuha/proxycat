@@ -1,14 +1,12 @@
 import Library
 import SwiftUI
 
-public struct RuleComparisonView: View {
+struct RuleComparisonView: View {
     @Environment(ProfileStore.self) private var profiles
     @State private var comparisons = RuleComparisonStore.shared
     @State private var saved = RuleTestCaseStore.shared
 
-    public init() {}
-
-    public var body: some View {
+    var body: some View {
         Form {
             Section {
                 Text("Saving a profile or updating a subscription runs all saved tests offline. Only the latest comparison for each of 16 recent profiles is kept on this device.")

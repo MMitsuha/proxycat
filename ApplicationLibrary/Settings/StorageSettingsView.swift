@@ -76,10 +76,10 @@ struct StorageSettingsView: View {
     }
 
     private func clearCache() {
-        // Enumeration + unlink can take real time on a large
-        // working directory (downloaded UI bundles, fat geo databases).
-        // Run it off the main actor so this screen stays responsive; the
-        // button shows a spinner via `isClearing` while the work runs.
+        // Enumeration + unlink can take real time on a large cache
+        // directory. Run it off the main actor so this screen stays
+        // responsive; the button shows a spinner via `isClearing` while
+        // the work runs.
         isClearing = true
         Task {
             defer { isClearing = false }

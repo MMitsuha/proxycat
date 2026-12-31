@@ -5,7 +5,7 @@ import SwiftUI
 /// drives `AutoConnectConfig.enabled`; the rest of the sections (SSID
 /// rules, cellular, default) only render when enabled is true so the
 /// user has a clear visual signal that nothing is in effect.
-public struct AutoConnectSettingsView: View {
+struct AutoConnectSettingsView: View {
     @Environment(HostSettingsStore.self) private var store
     @Environment(ProfileStore.self) private var profileStore
     @Environment(ExtensionEnvironment.self) private var environment
@@ -15,9 +15,7 @@ public struct AutoConnectSettingsView: View {
     @State private var addSSIDError: String?
     @State private var saveErrorMessage: String?
 
-    public init() {}
-
-    public var body: some View {
+    var body: some View {
         Form {
             masterSection
             if store.autoConnect.enabled {

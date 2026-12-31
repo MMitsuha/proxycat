@@ -50,12 +50,7 @@ struct AdvancedSettingsView: View {
                 ForEach(assets) { asset in
                     LabeledContent(LocalizedStringKey(asset.displayName)) {
                         HStack(spacing: 6) {
-                            Text(label(for: asset.kind))
-                                .font(.caption2)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(.secondary.opacity(0.15), in: Capsule())
-                                .foregroundStyle(.secondary)
+                            ProxyCatBadge(text: label(for: asset.kind))
                             Text(ByteFormatter.fileSize(asset.bundledSize))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)

@@ -55,7 +55,7 @@ struct MitmLogsView: View {
                 }
                 .listStyle(.proxyCatGrouped)
             } else {
-                ContentUnavailableView("Connect the VPN to view HTTPS activity.", systemImage: "network.slash")
+                ProxyCatEmptyState(title: "Connect the VPN to view HTTPS activity.", systemImage: "network.slash")
                     .accessibilityIdentifier("mitmLogs.disconnected")
             }
         }
@@ -107,6 +107,7 @@ struct MitmLogsView: View {
                 Button("Stop Capture") { run { try await store.stop(current.id) } }
             } else {
                 TextField("Host (optional)", text: $host)
+                    .proxyCatUncapitalizedInput()
                     .autocorrectionDisabled()
                 Button("Start Capture") { confirmStart = true }
             }

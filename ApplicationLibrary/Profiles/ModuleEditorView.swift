@@ -179,7 +179,7 @@ struct ModuleEditorView: View {
         let snapshot = draft
         let result = try await store.previewAsync(snapshot)
         guard snapshot.source.utf8.elementsEqual(draft.source.utf8),
-            snapshot.values == draft.values
+            SurgeModule.sameValues(snapshot.values, draft.values)
         else { throw CancellationError() }
         parameterError = nil
         validatedSource = draft.source

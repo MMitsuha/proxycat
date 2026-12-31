@@ -3,10 +3,7 @@ import XCTest
 @MainActor
 final class ProfileTipsUITests: XCTestCase {
     func testProfileTipsCanBeHiddenAndStayHiddenAfterRelaunch() {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
-        app.launch()
+        let app = launchSimplifiedChinese()
 
         let profiles = app.tabBars.buttons.element(boundBy: 1)
         let settings = app.tabBars.buttons.element(boundBy: 3)
@@ -22,13 +19,13 @@ final class ProfileTipsUITests: XCTestCase {
         openPreferences()
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         let startedEnabled = toggle.value as? String == "1"
-        if !startedEnabled { tapSwitchControl(toggle) }
+        if !startedEnabled { app.tapSwitch(toggle, scroll: false) }
         profiles.tap()
         assertTipIsVisible(in: app)
 
         // Each tab keeps its navigation stack while the app is running.
         settings.tap()
-        tapSwitchControl(toggle)
+        app.tapSwitch(toggle, scroll: false)
         XCTAssertEqual(toggle.value as? String, "0")
         profiles.tap()
         XCTAssertFalse(tip.exists)
@@ -41,12 +38,12 @@ final class ProfileTipsUITests: XCTestCase {
 
         openPreferences()
         XCTAssertEqual(toggle.value as? String, "0")
-        tapSwitchControl(toggle)
+        app.tapSwitch(toggle, scroll: false)
         profiles.tap()
         assertTipIsVisible(in: app)
         if !startedEnabled {
             settings.tap()
-            tapSwitchControl(toggle)
+            app.tapSwitch(toggle, scroll: false)
         }
     }
 
@@ -74,15 +71,6 @@ final class ProfileTipsUITests: XCTestCase {
             XCTAssertTrue(yaml.exists)
         default:
             return
-        }
-    }
-
-    private func tapSwitchControl(_ toggle: XCUIElement) {
-        let control = toggle.switches.firstMatch
-        if control.exists {
-            control.tap()
-        } else {
-            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         }
     }
 }

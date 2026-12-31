@@ -2,7 +2,7 @@ import Library
 import SwiftUI
 import UniformTypeIdentifiers
 
-public struct ProfileListView: View {
+struct ProfileListView: View {
     @Environment(ProfileStore.self) private var profileStore
     @AppStorage(ProfileTip.visibilityKey) private var showProfileTips = true
     @State private var currentTip: ProfileTip?
@@ -16,15 +16,13 @@ public struct ProfileListView: View {
     @State private var searchText = ""
     @State private var refreshing: Set<UUID> = []
 
-    public init() {}
-
     /// Selected profiles in catalog order — the order the merge uses to
     /// decide which occurrence of a duplicated name wins.
     private var selectedProfiles: [Profile] {
         profileStore.profiles.filter { selection.contains($0.id) }
     }
 
-    public var body: some View {
+    var body: some View {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         let showOverview = !isSelecting && query.isEmpty
         let active = showOverview ? profileStore.active : nil
@@ -35,7 +33,11 @@ public struct ProfileListView: View {
                 if let active {
                     Section {
                         profileItem(active, featured: true)
-                        profileShortcuts(active)
+                        ProfileActiveShortcuts(
+                            onEdit: { openEditor(for: active, using: EditorSheet.editing) },
+                            onNodes: { openEditor(for: active, using: EditorSheet.nodes) },
+                            onModules: { presentedSheet = .modules(active) }
+                        )
                     } header: {
                         HStack(spacing: 6) {
                             Image(systemName: "checkmark.circle.fill")
@@ -75,7 +77,14 @@ public struct ProfileListView: View {
                 Section {
                     ForEach(profiles) { profile in
                         if isSelecting {
-                            selectionRow(profile)
+                            ProfileSelectionRow(
+                                profile: profile,
+                                isActive: profileStore.activeProfileID == profile.id,
+                                isSelected: selection.contains(profile.id),
+                                isRefreshing: refreshing.contains(profile.id)
+                            ) {
+                                toggle(profile)
+                            }
                         } else {
                             profileItem(profile)
                         }
@@ -289,31 +298,6 @@ public struct ProfileListView: View {
         }
     }
 
-    /// Multi-select mode replaces tap-to-activate with tap-to-toggle so
-    /// two or more profiles can be combined into a new one.
-    @ViewBuilder
-    private func selectionRow(_ profile: Profile) -> some View {
-        Button {
-            toggle(profile)
-        } label: {
-            HStack(spacing: 12) {
-                selectionIcon(selected: selection.contains(profile.id))
-                profileRow(profile)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("profile.row.\(profile.id.uuidString)")
-        .accessibilityAddTraits(selection.contains(profile.id) ? .isSelected : [])
-    }
-
-    private func selectionIcon(selected: Bool) -> some View {
-        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-            .font(.system(size: 20, weight: .light))
-            .foregroundStyle(selected ? Color.accentColor : Color.secondary)
-            .accessibilityHidden(true)
-    }
-
     private func toggle(_ profile: Profile) {
         if selection.contains(profile.id) {
             selection.remove(profile.id)
@@ -339,7 +323,9 @@ public struct ProfileListView: View {
     private func refresh(_ profile: Profile) {
         Task {
             do {
-                try await refreshRemote(profile)
+                guard refreshing.insert(profile.id).inserted else { return }
+                defer { refreshing.remove(profile.id) }
+                try await profileStore.refreshRemote(profile)
             } catch where Self.isCancellation(error) {
                 return
             } catch {
@@ -347,12 +333,6 @@ public struct ProfileListView: View {
                 actionError = error.localizedDescription
             }
         }
-    }
-
-    private func refreshRemote(_ profile: Profile) async throws {
-        guard refreshing.insert(profile.id).inserted else { return }
-        defer { refreshing.remove(profile.id) }
-        try await profileStore.refreshRemote(profile)
     }
 
     private func importFile(_ result: Result<[URL], Error>) async {
@@ -374,20 +354,15 @@ public struct ProfileListView: View {
     /// abort the rest — the user sees the first failure in the alert
     /// and can swipe-refresh again to retry.
     private func refreshAllRemote() async {
-        var firstError: String?
-        for profile in profileStore.profiles where profile.remoteURL != nil {
-            guard !Task.isCancelled else { return }
-            do {
-                try await refreshRemote(profile)
-            } catch where Self.isCancellation(error) {
-                break
-            } catch {
-                guard !Task.isCancelled else { return }
-                if firstError == nil { firstError = error.localizedDescription }
-            }
-        }
+        let targets = Set(profileStore.profiles.compactMap { profile in
+            profile.remoteURL != nil && !refreshing.contains(profile.id) ? profile.id : nil
+        })
+        guard !targets.isEmpty else { return }
+        refreshing.formUnion(targets)
+        defer { refreshing.subtract(targets) }
+        let result = await profileStore.refreshRemoteProfiles { targets.contains($0.id) }
         guard !Task.isCancelled else { return }
-        if let firstError {
+        if let firstError = result.firstError {
             actionError = firstError
         }
     }
@@ -423,16 +398,23 @@ public struct ProfileListView: View {
     }
 
     private func profileItem(_ profile: Profile, featured: Bool = false) -> some View {
-        HStack(spacing: 8) {
+        let isActive = profileStore.activeProfileID == profile.id
+        return HStack(spacing: 8) {
             Button {
                 activate(profile)
             } label: {
-                profileRow(profile, featured: featured)
-                    .contentShape(Rectangle())
+                ProfileRowView(
+                    profile: profile,
+                    isActive: isActive,
+                    isSelecting: isSelecting,
+                    isRefreshing: refreshing.contains(profile.id),
+                    featured: featured
+                )
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("profile.row.\(profile.id.uuidString)")
-            .accessibilityAddTraits(profileStore.activeProfileID == profile.id ? .isSelected : [])
+            .accessibilityAddTraits(isActive ? .isSelected : [])
             Menu {
                 menuActions(profile)
             } label: {
@@ -472,95 +454,6 @@ public struct ProfileListView: View {
         automaticUpdateToggle(profile)
         Divider()
         deleteAction(profile)
-    }
-
-    private func profileRow(_ profile: Profile, featured: Bool = false) -> some View {
-        let isActive = profileStore.activeProfileID == profile.id
-        let remote = profile.remoteURL != nil
-        return HStack(spacing: 12) {
-            ProxyCatIconTile(
-                systemImage: remote ? "icloud.fill" : "doc.text.fill",
-                tint: isActive ? .accentColor : remote ? .teal : .secondary,
-                size: featured ? 42 : 32
-            )
-            VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: profile.name)
-                    .font(featured ? .headline : .body)
-                    .foregroundStyle(.primary)
-                    .lineLimit(2)
-                HStack(spacing: 6) {
-                    if let host = profile.remoteURL?.host() {
-                        Text(verbatim: host).lineLimit(1).truncationMode(.middle)
-                    } else if remote {
-                        Text("Subscription")
-                    } else {
-                        Text("Local Profile")
-                    }
-                    if let date = profile.subscriptionUsage?.checkedAt ?? profile.lastUpdated {
-                        Text(verbatim: "·").accessibilityHidden(true)
-                        Text(date.formatted(.relative(presentation: .named)))
-                    }
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                if remote && !isSelecting {
-                    SubscriptionStatus(profile: profile, compact: true)
-                }
-            }
-            Spacer(minLength: 0)
-            if refreshing.contains(profile.id) {
-                ProgressView().controlSize(.small)
-            } else if isActive && !isSelecting && !featured {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint)
-            }
-        }
-        .padding(.vertical, featured ? 5 : 2)
-        .accessibilityElement(children: .combine)
-    }
-
-    private func profileShortcuts(_ profile: Profile) -> some View {
-        HStack(spacing: 0) {
-            shortcut("Edit", "square.and.pencil", id: "edit") {
-                openEditor(for: profile, using: EditorSheet.editing)
-            }
-            Divider().frame(height: 22)
-            shortcut("Nodes", "point.3.connected.trianglepath.dotted", id: "nodes") {
-                openEditor(for: profile, using: EditorSheet.nodes)
-            }
-            Divider().frame(height: 22)
-            shortcut("Modules", "shield.lefthalf.filled", id: "modules") {
-                presentedSheet = .modules(profile)
-            }
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(.tint)
-        #if os(iOS)
-        .listRowInsets(EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8))
-        #endif
-    }
-
-    private func shortcut(_ title: LocalizedStringResource, _ image: String, id: String,
-                          action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 6) {
-                    Image(systemName: image)
-                    Text(title)
-                }
-                .fixedSize()
-                VStack(spacing: 4) {
-                    Image(systemName: image)
-                    Text(title).multilineTextAlignment(.center)
-                }
-                .padding(.vertical, 6)
-            }
-            .font(.subheadline.weight(.medium))
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .accessibilityLabel(Text(verbatim: "\(String(localized: "Active Profile")): \(String(localized: title))"))
-        .accessibilityIdentifier("profile.quick.\(id)")
-        .help(Text(title))
     }
 
     private enum EditorSheet: Identifiable {

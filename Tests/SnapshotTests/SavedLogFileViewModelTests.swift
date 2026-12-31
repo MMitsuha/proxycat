@@ -35,10 +35,10 @@ import Library
         try Data("inactive\n".utf8).write(to: inactiveURL)
 
         let activeEntry = try #require(
-            SavedLogFileInfo.parse(url: activeURL, size: 7, modifiedAt: .now, isActive: true)
+            SavedLogFileInfo.parse(url: activeURL, size: 7, isActive: true)
         )
         let inactiveEntry = try #require(
-            SavedLogFileInfo.parse(url: inactiveURL, size: 9, modifiedAt: .now, isActive: false)
+            SavedLogFileInfo.parse(url: inactiveURL, size: 9, isActive: false)
         )
 
         let model = SavedLogsViewModel()

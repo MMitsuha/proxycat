@@ -9,14 +9,9 @@ import XCTest
 @MainActor
 final class ProfileMergeUITests: XCTestCase {
     func testMultiSelectMergesSelectedProfilesIntoANewProfile() throws {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        app.launch()
-
+        let app = launchEnglish()
         let profilesTab = app.tabBars.buttons["Profiles"]
-        XCTAssertTrue(profilesTab.waitForExistence(timeout: 15))
-        profilesTab.tap()
+        app.selectTab(profilesTab)
 
         let prefix = "MergeUI " + UUID().uuidString.prefix(8)
         let nameA = "\(prefix)A"
@@ -25,20 +20,13 @@ final class ProfileMergeUITests: XCTestCase {
 
         // Registered before anything is created so a failing run still
         // cleans up; profiles that never came into existence are skipped.
-        // The block stays self-contained — no instance-method calls — so
-        // it captures only local values.
         addTeardownBlock { @MainActor in
             app.terminate()
             app.launch()
+            guard profilesTab.waitForExistence(timeout: 15) else { return }
             profilesTab.tap()
             for name in [nameA, nameB, nameMerged] {
-                let target = app.descendants(matching: .any).matching(
-                    NSPredicate(format: "identifier BEGINSWITH 'profile.row.' AND label CONTAINS %@", name)
-                ).firstMatch
-                guard target.waitForExistence(timeout: 5) else { continue }
-                target.swipeLeft()
-                app.buttons["Delete"].tap()
-                XCTAssertTrue(target.waitForNonExistence(timeout: 5))
+                app.deleteProfile(named: name)
             }
         }
 
@@ -72,8 +60,8 @@ final class ProfileMergeUITests: XCTestCase {
         rules:
         - MATCH,Select
         """
-        createProfile(named: nameA, yaml: yamlA, in: app)
-        createProfile(named: nameB, yaml: yamlB, in: app)
+        app.createProfile(named: nameA, yaml: yamlA)
+        app.createProfile(named: nameB, yaml: yamlB)
 
         // Selection mode replaces tap-to-activate; Merge stays disabled
         // until two profiles are checked.
@@ -85,10 +73,10 @@ final class ProfileMergeUITests: XCTestCase {
         XCTAssertTrue(merge.waitForExistence(timeout: 5))
         XCTAssertFalse(merge.isEnabled, "Merge must stay disabled without two selections")
 
-        let rowA = row(named: nameA, in: app)
+        let rowA = app.profileRow(named: nameA)
         XCTAssertTrue(rowA.waitForExistence(timeout: 5))
         rowA.tap()
-        let rowB = row(named: nameB, in: app)
+        let rowB = app.profileRow(named: nameB)
         XCTAssertTrue(rowB.waitForExistence(timeout: 5))
         rowB.tap()
         XCTAssertTrue(merge.isEnabled, "Merge must enable once two profiles are selected")
@@ -97,14 +85,10 @@ final class ProfileMergeUITests: XCTestCase {
         app.textFields["profile.merge.name"].enterFixtureText(nameMerged)
         app.navigationBars["Merge Profiles"].dismissUsingButton("Save")
 
-        let mergedRow = row(named: nameMerged, in: app)
+        let mergedRow = app.profileRow(named: nameMerged)
         XCTAssertTrue(merge.waitForNonExistence(timeout: 5), "Saving a merge should leave selection mode")
         // Existing profiles can push the newly appended row below the visible list.
-        for _ in 0..<5 {
-            if mergedRow.waitForExistence(timeout: 3) && mergedRow.isHittable { break }
-            app.swipeUp()
-        }
-        XCTAssertTrue(mergedRow.isHittable)
+        app.scrollTo(mergedRow, requireHittable: true)
 
         // The merged profile carries both nodes and the union of the
         // identically named groups' members.
@@ -118,16 +102,5 @@ final class ProfileMergeUITests: XCTestCase {
         )
         wait(for: [combined], timeout: 10)
         app.navigationBars.buttons["Cancel"].tap()
-    }
-
-    private func row(named name: String, in app: XCUIApplication) -> XCUIElement {
-        app.descendants(matching: .any).matching(
-            NSPredicate(format: "identifier BEGINSWITH 'profile.row.' AND label CONTAINS %@", name)
-        ).firstMatch
-    }
-
-    private func createProfile(named name: String, yaml: String, in app: XCUIApplication) {
-        app.saveNewProfile(named: name, yaml: yaml)
-        XCTAssertTrue(row(named: name, in: app).waitForExistence(timeout: 15))
     }
 }

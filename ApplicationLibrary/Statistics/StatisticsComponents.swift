@@ -18,6 +18,31 @@ extension View {
     }
 }
 
+struct TrafficHourlyChart: View {
+    let hours: [TrafficAmount]
+
+    var body: some View {
+        Chart {
+            ForEach(hours.indices, id: \.self) { hour in
+                BarMark(x: .value("Hour", hour), y: .value("Upload", hours[hour].up))
+                    .foregroundStyle(.blue)
+                BarMark(x: .value("Hour", hour), y: .value("Download", hours[hour].down))
+                    .foregroundStyle(.green)
+            }
+        }
+        .chartXAxis {
+            AxisMarks(values: [0, 4, 8, 12, 16, 20, 23]) { value in
+                AxisValueLabel {
+                    if let hour = value.as(Int.self) {
+                        Text(verbatim: String(format: "%02d", hour)).font(.caption2.monospacedDigit())
+                    }
+                }
+            }
+        }
+        .proxyCatByteYAxis()
+    }
+}
+
 struct DailyUsageRow: View {
     let entry: DailyUsageEntry
 

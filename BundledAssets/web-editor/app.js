@@ -1,4 +1,6 @@
 (() => {
+  // MARK: - Localization
+
   // Match the native app when opened from a Chinese-language browser.
   const chinese = /^zh(?:-Hans|-CN|-SG|$)/i.test(navigator.language);
   const labels = {
@@ -49,7 +51,13 @@
     "Profile deleted.": "配置已删除。",
   };
   const localize = (text) => chinese && Object.hasOwn(labels, text) ? labels[text] : text;
-  if (chinese) {
+
+  function confirmDeleteMessage(name) {
+    return chinese ? "删除配置“" + name + "”？" : 'Delete profile "' + name + '"?';
+  }
+
+  function applyStaticLocalization() {
+    if (!chinese) return;
     document.documentElement.lang = "zh-Hans";
     document.title = "ProxyCat 网页编辑器";
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -64,6 +72,8 @@
       }
     }
   }
+
+  // MARK: - DOM & state
 
   const $ = (id) => document.getElementById(id);
   const connection = $("connection");
@@ -91,6 +101,8 @@
   let dirty = false;
   let busy = false;
   let lineCount = 1;
+
+  // MARK: - UI state & feedback
 
   function setConnection(state, text) {
     connection.dataset.state = state;
@@ -143,6 +155,8 @@
     updateEditorActions();
   }
 
+  // MARK: - API transport
+
   async function run(action) {
     if (busy) return;
     setBusy(true);
@@ -193,17 +207,23 @@
     return response.status === 204 ? null : response.json();
   }
 
-  function selectProfile(event) {
-    const id = event.currentTarget.dataset.profileId;
-    if (busy || id === current?.id || !canDiscard()) return;
-    run(() => openProfile(id));
+  function profilePath(id) {
+    return "/api/profiles/" + encodeURIComponent(id);
   }
+
+  // MARK: - Profile list & editor rendering
 
   function span(className, text = "") {
     const element = document.createElement("span");
     element.className = className;
     element.textContent = text;
     return element;
+  }
+
+  function selectProfile(event) {
+    const id = event.currentTarget.dataset.profileId;
+    if (busy || id === current?.id || !canDiscard()) return;
+    run(() => openProfile(id));
   }
 
   function renderProfiles() {
@@ -301,9 +321,16 @@
     return !dirty || window.confirm(localize("Discard unsaved changes?"));
   }
 
-  function profilePath(id) {
-    return "/api/profiles/" + encodeURIComponent(id);
+  function updateProfileSummary(summary) {
+    const previous = profiles.findIndex((profile) => profile.id === summary.id);
+    if (summary.isActive) {
+      profiles = profiles.map((profile) => profile.isActive ? { ...profile, isActive: false } : profile);
+    }
+    if (previous === -1) profiles.push(summary);
+    else profiles[previous] = summary;
   }
+
+  // MARK: - Profile workflows
 
   async function openProfile(id) {
     setDocument(await api(profilePath(id)));
@@ -337,6 +364,8 @@
       if (!dirty) await openPreferredProfile();
     });
   }
+
+  // MARK: - Event wiring
 
   newBtn.addEventListener("click", () => {
     if (!canDiscard()) return;
@@ -392,7 +421,7 @@
   });
 
   deleteBtn.addEventListener("click", () => {
-    if (!current || busy || !window.confirm(chinese ? "删除配置“" + current.name + "”？" : 'Delete profile "' + current.name + '"?')) return;
+    if (!current || busy || !window.confirm(confirmDeleteMessage(current.name))) return;
     run(async () => {
       const id = current.id;
       await api(profilePath(id), {
@@ -405,15 +434,6 @@
       showFeedback("Profile deleted.");
     });
   });
-
-  function updateProfileSummary(summary) {
-    const previous = profiles.findIndex((profile) => profile.id === summary.id);
-    if (summary.isActive) {
-      profiles = profiles.map((profile) => profile.isActive ? { ...profile, isActive: false } : profile);
-    }
-    if (previous === -1) profiles.push(summary);
-    else profiles[previous] = summary;
-  }
 
   function onEdit() {
     setFeedback($("feedback"));
@@ -446,6 +466,9 @@
     event.returnValue = "";
   });
 
+  // MARK: - Boot
+
+  applyStaticLocalization();
   $("saveShortcut").textContent = navigator.userAgent.includes("Macintosh") ? "⌘ S" : "Ctrl S";
 
   const url = new URL(window.location.href);

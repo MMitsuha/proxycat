@@ -1,14 +1,12 @@
 import Library
 import SwiftUI
 
-public struct ProfileDoctorView: View {
+struct ProfileDoctorView: View {
     @Environment(ProfileStore.self) private var store
     @Environment(RuntimeSettings.self) private var settings
     @State private var selectedID: UUID?
     @State private var refreshID = UUID()
     @State private var state: LoadState = .checking
-
-    public init() {}
 
     private enum LoadState {
         case checking
@@ -31,7 +29,7 @@ public struct ProfileDoctorView: View {
         return false
     }
 
-    public var body: some View {
+    var body: some View {
         Group {
             if let profile = selection {
                 let request = Request(profile: profile, settings: settings.snapshot, refreshID: refreshID)
@@ -182,7 +180,6 @@ private struct DoctorFindingRow: View {
         case .override, .controller, .managedTunnel: "Managed by ProxyCat"
         case .invalidRoutes: "Invalid iOS routes"
         case .scopedRoutes: "iOS-only routing"
-        case .ignoredRoute: "Route setting ignored"
         }
     }
 
@@ -218,8 +215,6 @@ private struct DoctorFindingRow: View {
             "Use full or profile. The profile mode requires explicit CIDRs in tun.route-address and does not support route sets or exclusions."
         case .scopedRoutes:
             "Only iOS supports profile routes. Use full mode to connect on macOS."
-        case .ignoredRoute:
-            "This field does not change the system routes. On iOS, use profile mode with tun.route-address for specific routes."
         }
     }
 }

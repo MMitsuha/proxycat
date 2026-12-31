@@ -1,4 +1,3 @@
-import CoreTransferable
 import Library
 import SwiftUI
 
@@ -266,9 +265,8 @@ struct ProxyNodeEditorView: View {
             if value.isEmpty && ["server", "port"].contains(key) { fields.removeValue(forKey: key) }
             else { fields[key] = value }
         })
-        let multiline = ["certificate", "private-key", "config", "ca", "cert", "key"].contains(key)
-            || fields[key]?.contains("\n") == true
-        let sensitive = key.contains("password") || key.contains("token") || key.hasSuffix("-secret")
+        let multiline = ProxyNodeFieldPolicy.isMultiline(key, value: fields[key])
+        let sensitive = ProxyNodeFieldPolicy.isSensitive(key)
         let input = Group {
             if key == "uuid" || (sensitive && !multiline) {
                 SecureField(key, text: value)
@@ -355,46 +353,5 @@ struct ProxyNodeEditorView: View {
         } catch {
             self.error = error.localizedDescription
         }
-    }
-}
-
-private struct NodeShareLink: Transferable {
-    let rawValue: String
-
-    static var transferRepresentation: some TransferRepresentation {
-        ProxyRepresentation(importing: { (text: String) in Self(rawValue: text) })
-        ProxyRepresentation(importing: { (url: URL) in Self(rawValue: url.absoluteString) })
-    }
-}
-
-private struct ProxyOptionPicker: View {
-    let options: [ProxyNodeOption]
-    let onSelect: (ProxyNodeOption) -> Void
-    @State private var search = ""
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        List(options.filter { matches($0) }) { option in
-            Button {
-                onSelect(option)
-                dismiss()
-            } label: {
-                Text(verbatim: option.key)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("node.add.\(option.key)")
-        }
-        .navigationTitle("Add Option")
-        .proxyCatInlineTitle()
-        .proxyCatSearchable(text: $search, prompt: "Search options")
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-        }
-    }
-
-    private func matches(_ option: ProxyNodeOption) -> Bool {
-        search.isEmpty || option.key.localizedCaseInsensitiveContains(search) || option.children.contains { matches($0) }
     }
 }

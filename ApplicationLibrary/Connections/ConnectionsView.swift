@@ -1,7 +1,7 @@
 import Library
 import SwiftUI
 
-public struct ConnectionsView: View {
+struct ConnectionsView: View {
     @Environment(ExtensionProfile.self) private var profile
     @Environment(\.scenePhase) private var scenePhase
 
@@ -9,11 +9,11 @@ public struct ConnectionsView: View {
     @State private var confirmCloseAll = false
     @State private var selectedConnection: Connection?
 
-    public init(transport: any ControllerTransport) {
+    init(transport: any ControllerTransport) {
         _store = State(initialValue: ConnectionsStore(transport: transport))
     }
 
-    public var body: some View {
+    var body: some View {
         Group {
             if profile.isConnected {
                 monitor

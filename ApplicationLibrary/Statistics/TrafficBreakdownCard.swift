@@ -1,31 +1,5 @@
-import Charts
 import Library
 import SwiftUI
-
-struct TrafficHourlyChart: View {
-    let hours: [TrafficAmount]
-
-    var body: some View {
-        Chart {
-            ForEach(hours.indices, id: \.self) { hour in
-                BarMark(x: .value("Hour", hour), y: .value("Upload", hours[hour].up))
-                    .foregroundStyle(.blue)
-                BarMark(x: .value("Hour", hour), y: .value("Download", hours[hour].down))
-                    .foregroundStyle(.green)
-            }
-        }
-        .chartXAxis {
-            AxisMarks(values: [0, 4, 8, 12, 16, 20, 23]) { value in
-                AxisValueLabel {
-                    if let hour = value.as(Int.self) {
-                        Text(verbatim: String(format: "%02d", hour)).font(.caption2.monospacedDigit())
-                    }
-                }
-            }
-        }
-        .proxyCatByteYAxis()
-    }
-}
 
 private extension TrafficDimension {
     var title: LocalizedStringKey {
@@ -43,13 +17,14 @@ private extension TrafficDimension {
 
 struct TrafficBreakdownCard: View {
     let store: TrafficAnalysisStore
+    let analysis: TrafficAnalysis
     let keys: ClosedRange<String>
     @Environment(ProfileStore.self) private var profiles
     @State private var dimension: TrafficDimension = .node
     @State private var limit = 10
 
     var body: some View {
-        let rows = store.analysis.filtered(to: keys).entries(for: dimension)
+        let rows = analysis.entries(for: dimension)
         let total = rows.reduce(Int64(0)) { TrafficSnapshot.addBytes($0, $1.bytes.total) }
         return VStack(alignment: .leading, spacing: 12) {
             HStack {

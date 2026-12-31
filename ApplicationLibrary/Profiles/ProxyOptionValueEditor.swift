@@ -94,12 +94,13 @@ struct ProxyOptionValueEditor: View {
     @ViewBuilder
     private var scalarField: some View {
         if !option.choices.isEmpty {
+            let values = (option.choices.contains(text) ? option.choices : [text] + option.choices).uniquedValues()
             Picker(selection: $text) {
-                ForEach(option.choices.contains(text) ? option.choices : [text] + option.choices, id: \.self) {
+                ForEach(values, id: \.self) {
                     Text(verbatim: $0).tag($0)
                 }
             } label: { Text(verbatim: option.key) }
-        } else if Self.isSensitive(option.key) {
+        } else if ProxyNodeFieldPolicy.isSensitive(option.key) {
             HStack {
                 if reveal {
                     TextField(text: $text, axis: .vertical) { Text(verbatim: option.key) }
@@ -216,7 +217,7 @@ struct ProxyOptionValueEditor: View {
         title: String, option: ProxyNodeOption, value: Any?, edit: @escaping () -> Void, remove: @escaping () -> Void
     ) -> some View {
         let summary: String
-        if !Self.isSensitive(title), let value, !(value is [String: Any]) && !(value is [Any]) {
+        if !ProxyNodeFieldPolicy.isSensitive(title), let value, !(value is [String: Any]) && !(value is [Any]) {
             summary = (value as? String) ?? Self.encode(value) ?? ""
         } else {
             summary = ""
@@ -295,11 +296,6 @@ struct ProxyOptionValueEditor: View {
         return data.flatMap { String(data: $0, encoding: .utf8) }
     }
 
-    private static func isSensitive(_ key: String) -> Bool {
-        let key = key.lowercased()
-        return ["password", "secret", "private-key", "pre-shared-key", "preshared-key", "token", "uuid", "authorization", "psk", "cookie"].contains { key.contains($0) }
-    }
-
     private struct ArrayEntry: Identifiable {
         let id = UUID()
         var value: Any
@@ -315,44 +311,5 @@ struct ProxyOptionValueEditor: View {
         let option: ProxyNodeOption
         let location: Location
         let value: String?
-    }
-}
-
-struct ProxyOptionRow<Content: View>: View {
-    let key: String
-    let remove: () -> Void
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        HStack(spacing: 12) {
-            content.frame(maxWidth: .infinity, alignment: .leading)
-            Button(role: .destructive, action: remove) {
-                Image(systemName: "minus.circle")
-                    .proxyNodeIconTarget()
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel(Text("Remove \(key)"))
-            .accessibilityIdentifier("node.remove.\(key)")
-        }
-    }
-}
-
-extension View {
-    @ViewBuilder
-    func proxyNodeRowInsets() -> some View {
-        #if os(iOS)
-        listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 2, trailing: 16))
-        #else
-        self
-        #endif
-    }
-
-    func proxyNodeIconTarget() -> some View {
-        #if os(iOS)
-        frame(minWidth: 44, minHeight: 44)
-            .contentShape(.interaction, Rectangle())
-        #else
-        contentShape(.interaction, Rectangle())
-        #endif
     }
 }

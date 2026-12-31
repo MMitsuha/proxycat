@@ -3,10 +3,7 @@ import XCTest
 @MainActor
 final class NetworkDiagnosticsUITests: XCTestCase {
     private func openDiagnostics() -> XCUIApplication {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        app.launch()
+        let app = launchEnglish()
         let entry = app.buttons["dashboard.diagnostics"]
         XCTAssertTrue(entry.waitForExistence(timeout: 15))
         entry.tap()

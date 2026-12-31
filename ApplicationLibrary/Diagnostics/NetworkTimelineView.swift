@@ -1,7 +1,7 @@
 import Library
 import SwiftUI
 
-public struct NetworkTimelineView: View {
+struct NetworkTimelineView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var events: [NetworkEvent]?
     @State private var filter = NetworkEventFilter()
@@ -12,9 +12,7 @@ public struct NetworkTimelineView: View {
     @State private var clearFailed = false
     @State private var revision = 0
 
-    public init() {}
-
-    public var body: some View {
+    var body: some View {
         Group {
             if loadFailed {
                 ProxyCatLoadFailureView(message: String(localized: "Could not read the network timeline.")) {

@@ -2,7 +2,7 @@ import Library
 import SwiftUI
 
 struct DNSToolboxView: View {
-    private enum Action { case query, dns, fakeIP }
+    private enum Action { case query, dns }
     private struct Query: Equatable {
         let name: String
         let type: DNSRecordType
@@ -24,7 +24,6 @@ struct DNSToolboxView: View {
     @State private var answer: Answer?
     @State private var history = [Query]()
     @State private var action: Action?
-    @State private var confirmReset = false
     @State private var message: LocalizedStringKey?
     @FocusState private var editing: Bool
 
@@ -86,7 +85,6 @@ struct DNSToolboxView: View {
                 Section("Cache") {
                     Button("Flush DNS cache") { begin(.dns) }
                         .accessibilityIdentifier("dns.flush")
-                    Button("Clear Fake-IP Mappings", role: .destructive) { confirmReset = true }
                 }
                 .disabled(action != nil)
             }
@@ -95,12 +93,6 @@ struct DNSToolboxView: View {
         .proxyCatForm()
         .navigationTitle("DNS Toolbox")
         .proxyCatInlineTitle()
-        .alert("Clear Fake-IP Mappings?", isPresented: $confirmReset) {
-            Button("Clear", role: .destructive) { begin(.fakeIP) }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Existing connections may need to resolve their domains again.")
-        }
         .onChange(of: name) { reset() }
         .onChange(of: type) { reset() }
         .onChange(of: environment.configurationRevision) { reset() }
@@ -119,16 +111,11 @@ struct DNSToolboxView: View {
     private func results(_ result: Answer) -> some View {
         if let mapping = result.mapping {
             Section("IP Mapping") {
-                if mapping.enabled {
-                    LabeledContent("Fake-IP") { Text(mapping.fake ? "Yes" : "No") }
-                    if mapping.host.isEmpty {
-                        Text("No cached mapping for this address.").foregroundStyle(.secondary)
-                    } else {
-                        Text(verbatim: mapping.host).textSelection(.enabled)
-                        Button("Resolve Domain") { name = mapping.host }
-                    }
+                if mapping.host.isEmpty {
+                    Text("No cached mapping for this address.").foregroundStyle(.secondary)
                 } else {
-                    Text("IP mapping is disabled in this profile.")
+                    Text(verbatim: mapping.host).textSelection(.enabled)
+                    Button("Resolve Domain") { name = mapping.host }
                 }
             }
         }
@@ -273,10 +260,6 @@ struct DNSToolboxView: View {
                 try await controller.flushDNSCache()
                 try Task.checkCancellation()
                 message = "DNS cache cleared."
-            case .fakeIP:
-                try await controller.flushFakeIP()
-                try Task.checkCancellation()
-                message = "Fake-IP mappings cleared."
             }
         } catch {
             guard !Task.isCancelled else { return }

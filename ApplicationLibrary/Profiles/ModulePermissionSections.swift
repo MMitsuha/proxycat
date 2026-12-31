@@ -50,20 +50,12 @@ struct ModuleChange: Identifiable {
         modules.filter { $0.enabled && $0.profileID == scope }
     }
 
-    private static func sameValues(_ lhs: [String: String], _ rhs: [String: String]) -> Bool {
-        lhs.count == rhs.count && lhs.allSatisfy { key, word in
-            guard let index = rhs.index(forKey: key) else { return false }
-            return rhs[index].key.utf8.elementsEqual(key.utf8)
-                && rhs[index].value.utf8.elementsEqual(word.utf8)
-        }
-    }
-
     func affects(_ scope: UUID?) -> Bool {
         let previous = active(before, for: scope)
         let next = active(after, for: scope)
         return !previous.elementsEqual(next) { old, new in
             old == new && old.source.utf8.elementsEqual(new.source.utf8)
-                && Self.sameValues(old.values, new.values)
+                && SurgeModule.sameValues(old.values, new.values)
         }
     }
 
@@ -74,7 +66,7 @@ struct ModuleChange: Identifiable {
             item.allowPolicy
                 && !previous.contains { old in
                     old.id == item.id && old.allowPolicy && item.source.utf8.elementsEqual(old.source.utf8)
-                        && Self.sameValues(item.values, old.values)
+                        && SurgeModule.sameValues(item.values, old.values)
                 }
         }
     }

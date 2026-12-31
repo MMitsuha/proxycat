@@ -1,14 +1,12 @@
 import XCTest
 
+@MainActor
 final class ThemeColorUITests: XCTestCase {
     func testCustomThemeColorSurvivesRelaunchAndCanBeReset() throws {
-        let app = XCUIApplication()
-        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        app.launch()
+        let app = launchEnglish()
 
         let settingsTab = app.tabBars.buttons["Settings"]
-        XCTAssertTrue(settingsTab.waitForExistence(timeout: 15))
-        settingsTab.tap()
+        app.selectTab(settingsTab)
         app.buttons["settings.appearance"].tap()
 
         let picker = app.buttons["settings.themeColor"]
@@ -40,8 +38,7 @@ final class ThemeColorUITests: XCTestCase {
 
         app.terminate()
         app.launch()
-        XCTAssertTrue(settingsTab.waitForExistence(timeout: 15))
-        settingsTab.tap()
+        app.selectTab(settingsTab)
         app.buttons["settings.appearance"].tap()
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         XCTAssertEqual(picker.value as? String, selectedColor)
