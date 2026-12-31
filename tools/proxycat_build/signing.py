@@ -13,8 +13,9 @@ from pathlib import Path
 
 from . import distribution
 from .config import (
-    APPLE_PLATFORMS, BUNDLE_ID, BuildError, absolute_path, add_platform, add_team,
-    is_macos_app, parse_plist, resolve_team,
+    APPLE_PLATFORMS, BUNDLE_ID, PLATFORM_TARGETS, TUNNEL_EXTENSION, BuildError,
+    absolute_path, add_platform, add_team, is_macos_app, parse_plist, resolve_team,
+    target_bundle_id,
 )
 from .process import require, run
 
@@ -24,8 +25,6 @@ _CLOUD = "com.apple.developer.icloud-container-identifiers"
 _CLOUD_SERVICE = "com.apple.developer.icloud-services"
 _UBIQUITY = "com.apple.developer.ubiquity-container-identifiers"
 _TEAM = "com.apple.developer.team-identifier"
-_TUNNEL = "PcatExtension"
-_TARGETS = {"ios": ("", _TUNNEL, "PcatControl", "PcatWidget"), "macos": ("", _TUNNEL)}
 _DEVELOPMENT = ("Apple Development:", "iPhone Developer:", "Mac Developer:")
 _DISTRIBUTION = ("Apple Distribution:", "iPhone Distribution:",
                  "3rd Party Mac Developer Application:", "Mac App Distribution:")
@@ -178,13 +177,9 @@ def profiles(*, team: str | None = None, platform: str | None = None) -> list[di
     return items
 
 
-def _bundle(target: str) -> str:
-    return f"{BUNDLE_ID}.{target}" if target else BUNDLE_ID
-
-
 def _missing(rights: dict, target: str, platform: str, *, profile: bool) -> list[str]:
     expected = {_GROUPS: "group.io.proxycat"}
-    if target in ("", _TUNNEL):
+    if target in ("", TUNNEL_EXTENSION):
         expected[_NETWORK] = "packet-tunnel-provider"
     if not target:
         expected.update({_CLOUD: f"iCloud.{BUNDLE_ID}", _UBIQUITY: f"iCloud.{BUNDLE_ID}",
@@ -207,7 +202,7 @@ def _missing(rights: dict, target: str, platform: str, *, profile: bool) -> list
 def _covers(item: dict, platform: str, target: str, team: str) -> bool:
     return (not item["expired"] and team in item["teams"] and platform in item["platforms"]
             and item["entitlements"].get(_TEAM, team) == team
-            and item["bundle_id"] == _bundle(target)
+            and item["bundle_id"] == target_bundle_id(target)
             and not _missing(item["entitlements"], target, platform, profile=True))
 
 
@@ -223,8 +218,8 @@ def doctor(*, team: str | None = None, platform: str | None = None, strict: bool
     missing = []
     print(f"Team {team} signing identities: {', '.join(available) or 'none'}")
     for system in ([platform] if platform else APPLE_PLATFORMS):
-        for target in _TARGETS[system]:
-            label = f"{system} {_bundle(target)}"
+        for target in PLATFORM_TARGETS[system]:
+            label = f"{system} {target_bundle_id(target)}"
             valid = any(_covers(p, system, target, team) for p in profiles)
             if not valid:
                 missing.append(label)
@@ -249,12 +244,13 @@ def _verify_bundle(
     actual = fields.get("TeamIdentifier")
     if not actual or actual == "not set" or (team and actual != team):
         raise BuildError(f"missing or mismatched signing team: {bundle.name}")
-    if fields.get("Identifier") != _bundle(target):
-        raise BuildError(f"unexpected signing identifier for {bundle.name}, expected {_bundle(target)}")
+    expected_bundle = target_bundle_id(target)
+    if fields.get("Identifier") != expected_bundle:
+        raise BuildError(f"unexpected signing identifier for {bundle.name}, expected {expected_bundle}")
     rights = _plist(result.stdout, bundle)
     if rights.get(_TEAM) != actual:
         raise BuildError(f"team entitlement does not match signature: {bundle.name}")
-    if _entitlement_bundle_id(rights) != _bundle(target):
+    if _entitlement_bundle_id(rights) != expected_bundle:
         raise BuildError(f"incorrect application identifier: {bundle.name}")
     missing = _missing(rights, target, platform, profile=False)
     if missing:
@@ -269,7 +265,7 @@ def _verify_bundle(
                         else "embedded.mobileprovision")
     if profile.exists() and not _covers(_profile(profile), platform, target, actual):
         raise BuildError(f"expired or incompatible embedded provisioning profile: {bundle.name}")
-    print(f"Verified {_bundle(target)} ({actual})")
+    print(f"Verified {expected_bundle} ({actual})")
     return actual
 
 
@@ -299,11 +295,11 @@ def verify(
         raise BuildError(f"expected {platform}, got {system}: {source}")
     plugins = app / ("Contents/PlugIns" if system == "macos" else "PlugIns")
     run([require("codesign"), "--verify", "--deep", "--strict", "--verbose=2", app])
-    for target in _TARGETS[system]:
+    for target in PLATFORM_TARGETS[system]:
         bundle = plugins / f"{target}.appex" if target else app
         team = _verify_bundle(bundle, target, system, team, developer_id)
     return {"app": str(app), "platform": system, "team": team,
-            "verified": [_bundle(target) for target in _TARGETS[system]]}
+            "verified": [target_bundle_id(target) for target in PLATFORM_TARGETS[system]]}
 
 
 def _notary_path(path: Path, *, allow_zip: bool = False) -> Path:

@@ -7,7 +7,6 @@ import sys
 from collections.abc import Callable
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
-from pathlib import Path
 
 from . import (
     __version__,
@@ -26,8 +25,6 @@ from . import (
     workflows,
     xcode,
 )
-from .app_icon import OUT as ICON_OUTPUT
-from .app_icon import write as write_app_icon
 from .config import absolute_path, add_configuration, add_derived_data, add_team
 from .output import Display, execute, publish
 
@@ -44,18 +41,6 @@ Quick start
 
 Run 'python3 build.py COMMAND --help' for options. See docs/build.md for the full guide.
 """
-
-# Translate only the command prefix. Values, refs and arguments after -- are opaque.
-_LEGACY = {
-    "all": ("setup",),
-    "sim": ("build", "sim"),
-    "macos": ("build", "macos"),
-    "geo-assets": ("assets", "fetch", "geo"),
-    "ui-assets": ("assets", "fetch", "ui"),
-    "clean-assets": ("assets", "clean"),
-    "app-icon": ("assets", "icon"),
-}
-
 
 _OUTPUT_FLAGS = {
     "--dry-run": "preview steps without running commands or contacting services",
@@ -82,23 +67,12 @@ def _split_passthrough(argv: list[str]) -> tuple[list[str], list[str]]:
 
 
 def _parse_args(parser: argparse.ArgumentParser, argv: list[str]) -> argparse.Namespace:
-    # Extract output flags before legacy-prefix translation. Everything after --
+    # Extract output flags before parsing so they work at any level. Everything after --
     # belongs to XcodeGen or to a positional argument, even a literal --dry-run.
     head, tail = _split_passthrough(argv)
     prefix = [arg for arg in head if arg in _OUTPUT_FLAGS]
-    argv = [arg for arg in head if arg not in _OUTPUT_FLAGS] + tail
-    if not argv:
-        return parser.parse_args(prefix)
-    name, *rest = argv
-    if name in _LEGACY:
-        argv = [*_LEGACY[name], *rest]
-    elif name == "assets" and (not rest or rest[0] in assets.KINDS):
-        argv = ["assets", "fetch", *rest]
-    elif name == "build" and (
-        not rest or (rest[0].startswith("-") and rest[0] not in ("-h", "--help"))
-    ):
-        argv = ["build", "device", *rest]
-    return parser.parse_args(prefix + argv)
+    rest = [arg for arg in head if arg not in _OUTPUT_FLAGS] + tail
+    return parser.parse_args(prefix + rest)
 
 
 def _commands(
@@ -124,7 +98,6 @@ def _commands(
 def _core_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--target", default="all", choices=tuple(meow.BUILD_TARGETS),
-        type=lambda value: "macos" if value == "mac" else value,
         help="Apple targets (default: all)",
     )
 
@@ -185,10 +158,6 @@ def _asset_commands(parser: argparse.ArgumentParser) -> None:
     remove = add("clean", "Clear downloaded assets and keep placeholders", assets.clean)
     for action in (fetch, remove):
         action.add_argument("kind", nargs="?", choices=assets.KINDS, default="all")
-    icon = add("icon", "Export a standalone app icon PNG (requires Pillow)", write_app_icon)
-    icon.add_argument(
-        "--output", type=Path, default=ICON_OUTPUT, help="default: build/AppIcon-1024.png"
-    )
 
 
 def _generate_project(*, xcodegen_args: list[str], team: str | None) -> None:
@@ -217,7 +186,7 @@ def _parser() -> argparse.ArgumentParser:
     generate.add_argument(
         "xcodegen_args", nargs=argparse.REMAINDER, help="forward arguments after --"
     )
-    _asset_commands(add("assets", "Fetch or clear assets and export the app icon"))
+    _asset_commands(add("assets", "Fetch or clear bundled assets"))
     development.register(add, _commands)
     _test_commands(add("test", "Run Python, Rust, Library or UI tests"))
     quality.register(add, _commands)

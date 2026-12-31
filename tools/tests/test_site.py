@@ -42,15 +42,30 @@ class SiteBuildTests(unittest.TestCase):
         site_build = _load_site_builder()
         declared = [slug for group in site_build.SHOTS.values() for slug, _, _ in group]
         self.assertEqual(len(declared), len(set(declared)), "duplicate screenshot slugs in SHOTS")
-        actual = sorted(
-            path.stem
-            for path in (ROOT / "assets").glob("*.png")
-            if path.name != "app-icon.png"
-        )
+        actual = sorted(path.stem for path in (ROOT / "assets").glob("*.png"))
         self.assertEqual(sorted(declared), actual)
+
+    def test_meow_version_reads_submodule_manifest_or_lockfile_fallback(self) -> None:
+        site_build = _load_site_builder()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "libmeow").mkdir()
+            (root / "libmeow" / "Cargo.lock").write_text(
+                '[[package]]\nname = "meow-common"\nversion = "0.34.1"\n',
+                encoding="utf-8",
+            )
+            self.assertEqual(site_build.meow_version(root), "0.34.1")
+            (root / "meow-rs").mkdir()
+            (root / "meow-rs" / "Cargo.toml").write_text(
+                '[workspace]\n[workspace.package]\nversion = "0.35.0"\n',
+                encoding="utf-8",
+            )
+            self.assertEqual(site_build.meow_version(root), "0.35.0")
 
     def test_site_build_resolves_every_local_reference_and_anchor(self) -> None:
         site_build = _load_site_builder()
+        expected_commit = site_build.meow_commit()
+        expected_version = site_build.meow_version()
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "pages"
             site_build.build(out)
@@ -59,6 +74,12 @@ class SiteBuildTests(unittest.TestCase):
             actual_pages = {path.name for path in out.glob("*.html")}
             self.assertEqual(actual_pages, expected_pages)
             self.assertEqual(expected_pages, {f"{slug}.html" for slug in site_build.NAV})
+
+            meow_html = (out / "meow.html").read_text(encoding="utf-8")
+            self.assertIn(f"meow-rs/tree/{expected_commit}", meow_html)
+            self.assertIn(f"（v{expected_version}）", meow_html)
+            self.assertNotIn("$meow_commit", meow_html)
+            self.assertNotIn("$meow_version", meow_html)
 
             parsed: dict[str, _PageInspector] = {}
             for page in sorted(out.glob("*.html")):

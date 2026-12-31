@@ -7,7 +7,8 @@ from pathlib import Path
 
 from . import distribution, versions
 from .config import (
-    BUILD_DIR, BuildError, add_configuration, add_platform, add_team, validate_version_number,
+    BUILD_DIR, BUNDLE_ID, BuildError, add_configuration, add_platform, add_team,
+    validate_version_number,
 )
 from .connect import Client
 
@@ -38,14 +39,13 @@ class Store:
 
     def __init__(self):
         self.client = Client()
-        bundle = distribution.BUNDLE_ID
         app_id = os.environ.get("ASC_APP_ID", "").strip()
-        params = {"filter[bundleId]": bundle}
+        params = {"filter[bundleId]": BUNDLE_ID}
         if app_id:
             params["filter[id]"] = app_id
-        self.app = _one(self.client.list("apps", params, limit=2), f"application for {bundle}")
+        self.app = _one(self.client.list("apps", params, limit=2), f"application for {BUNDLE_ID}")
         self.id = self.app["id"]
-        if self.app["attributes"]["bundleId"] != bundle or (app_id and self.id != app_id):
+        if self.app["attributes"]["bundleId"] != BUNDLE_ID or (app_id and self.id != app_id):
             raise BuildError("App Store Connect returned a different application")
 
     def builds(self, platform=None, version=None, build=None, limit=20) -> list[dict]:
@@ -124,7 +124,7 @@ def doctor() -> dict:
     store.client.list(f"apps/{store.id}/betaGroups", limit=1)
     name = store.app["attributes"]["name"]
     print(f"Authenticated for {name} ({store.id}). Builds, versions and beta groups are readable.")
-    return {"name": name, "app_id": store.id, "bundle_id": distribution.BUNDLE_ID,
+    return {"name": name, "app_id": store.id, "bundle_id": BUNDLE_ID,
             "readable": ["builds", "appStoreVersions", "betaGroups"]}
 
 
@@ -165,8 +165,8 @@ def _deliver(platform, *, send, archive=None, output=None, team=None, configurat
     else:
         store = None
     info = distribution.archive_info(archive)
-    if info["platform"] != platform or info["bundle_id"] != distribution.BUNDLE_ID:
-        raise BuildError(f"expected a production {platform} archive for {distribution.BUNDLE_ID}")
+    if info["platform"] != platform or info["bundle_id"] != BUNDLE_ID:
+        raise BuildError(f"expected a production {platform} archive for {BUNDLE_ID}")
     version = validate_version_number(info["version"])
     build = validate_version_number(info["build_number"])
     if send:

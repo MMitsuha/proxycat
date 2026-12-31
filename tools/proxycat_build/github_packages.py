@@ -10,8 +10,8 @@ from zipfile import BadZipFile, ZipFile
 
 from . import distribution, meow, versions, xcode
 from .config import (
-    BUILD_DIR, BUNDLE_ID, GEO_DIR, GEO_FILES, PREVIEW_BUNDLE_ID, UI_DIR,
-    BuildError, absolute_path, nonempty_file, read_plist, sha256_file,
+    BUILD_DIR, GEO_DIR, GEO_FILES, PLATFORM_TARGETS, PREVIEW_BUNDLE_ID, UI_DIR,
+    BuildError, absolute_path, nonempty_file, read_plist, sha256_file, target_bundle_id,
 )
 from .process import require, run
 
@@ -41,10 +41,10 @@ def verify_ipa(path: Path, version: str, build: str) -> None:
             if archive.testzip() is not None:
                 raise BuildError(f"damaged IPA: {path}")
             names = set(archive.namelist())
-            for target in ("", "PcatExtension", "PcatControl", "PcatWidget"):
+            for target in PLATFORM_TARGETS["ios"]:
                 base = root + (f"PlugIns/{target}.appex/" if target else "")
                 info = plistlib.loads(archive.read(base + "Info.plist"))
-                bundle = f"{BUNDLE_ID}.{target}" if target else BUNDLE_ID
+                bundle = target_bundle_id(target)
                 if (info["CFBundleIdentifier"] != bundle or info["DTPlatformName"] != "iphoneos"
                         or info["CFBundleShortVersionString"] != version
                         or str(info["CFBundleVersion"]) != build

@@ -84,6 +84,17 @@ class DevelopmentTests(unittest.TestCase):
         self.assertEqual(len(self._invoke("devices", "sim")), 2)
         self.run.assert_called_once()
 
+    def test_devices_sort_ios_simulators_by_numeric_runtime_version(self) -> None:
+        self.run.side_effect = None
+        self.run.return_value = subprocess.CompletedProcess(
+            [], 0, json.dumps({"devices": {
+                "com.apple.CoreSimulator.SimRuntime.iOS-18-5": [_simulator("OLD")],
+                "com.apple.CoreSimulator.SimRuntime.iOS-26-5": [_simulator("MID")],
+                "com.apple.CoreSimulator.SimRuntime.iOS-26-10": [_simulator("NEW")],
+            }}), "",
+        )
+        self.assertEqual([d["udid"] for d in self._invoke("devices", "sim")], ["NEW", "MID", "OLD"])
+
     def test_ambiguous_names_duplicate_booted_and_unknown_devices_stop_before_build(self) -> None:
         self.simulators[0]["state"] = "Booted"
         self.phones.append(_phone("IOS-B"))

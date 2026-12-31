@@ -91,7 +91,6 @@ python3 build.py screenshots --device 'iPhone 17 Pro' --output build/screenshots
 | --- | --- |
 | `python3 build.py assets fetch` | 下载全部 Geo 数据（`geosite.dat`、`Country.mmdb`、`ASN.mmdb`）和控制面板，追加 `geo` 或 `ui` 可单独更新 |
 | `python3 build.py assets clean ui` | 清空面板文件，保留目录占位文件。可改用 `geo` 或 `all` |
-| `python3 build.py assets icon --output preview.png` | 通过 Pillow 导出独立 PNG，默认输出到 `build/AppIcon-1024.png` |
 | `python3 build.py clean build` | 移除仓库的 `build/` 目录 |
 | `python3 build.py clean project` | 移除 `ProxyCat.xcodeproj`，包括其中的本机用户设置 |
 | `python3 build.py clean core` | 移除 `Frameworks/MeowCore.xcframework` |
@@ -134,18 +133,3 @@ python3 build.py test snapshots --device 'iPhone 17 Pro'
 | `python3 build.py size --top 5` | 统计内核、资源、应用、归档和安装包大小，并列出每个目录最大的五个文件。可传入具体路径 |
 
 `lint` 和 `format` 都支持 `swift`、`python`、`rust` 或默认的 `all`，跳过子模块、`vendor`、`target`、符号链接和已知的生成文件。Swift 使用 Xcode 自带的 swift-format 或独立安装的工具，Python 需要 Ruff（例如 `brew install ruff`），Rust 需要 `rustfmt`（例如 `rustup component add rustfmt`）。这些工具只在对应命令中使用。
-
-## 原命令对照
-
-部分原有快捷写法仍可使用。下表省略共同前缀 `python3 build.py`。
-
-| 原写法 | 推荐写法 |
-| --- | --- |
-| `all` | `setup` |
-| `core build --target mac` | `core build --target macos` |
-| `sim`、`build --team ID`、`macos` | `build sim`、`build device --team ID`、`build macos` |
-| `assets`、`assets geo`、`assets ui` | `assets fetch`、`assets fetch geo`、`assets fetch ui` |
-| `geo-assets`、`ui-assets` | `assets fetch geo`、`assets fetch ui` |
-| `clean-assets`、`app-icon` | `assets clean`、`assets icon` |
-| `clean` | `clean`，需要同时移除 `libmeow/target/` 编译缓存时使用 `clean --rust-cache` |
-| `project`、`doctor`、`version` | 保持原写法 |

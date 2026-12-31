@@ -8,7 +8,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tools import ci_simulator
-from tools.proxycat_build.config import ROOT
+from tools.proxycat_build import simulators
+from tools.proxycat_build.config import ROOT, BuildError
 
 
 class SimulatorTests(unittest.TestCase):
@@ -61,6 +62,28 @@ class SimulatorTests(unittest.TestCase):
         ci_simulator.main()
         download.assert_called_once()
         output.assert_called_once_with("SIMULATOR_UDID=B")
+
+    def test_shared_simulator_discovery_sorts_runtimes_numerically(self):
+        listing = {
+            "devices": {
+                "com.apple.CoreSimulator.SimRuntime.iOS-26-2": [
+                    {"name": "iPhone 17 Pro", "udid": "IOS-26-2", "isAvailable": True},
+                ],
+                "com.apple.CoreSimulator.SimRuntime.iOS-26-10": [
+                    {"name": "iPhone 17 Pro", "udid": "IOS-26-10", "isAvailable": True},
+                ],
+                "com.apple.CoreSimulator.SimRuntime.iOS-18-5": [
+                    {"name": "iPhone 17 Pro", "udid": "IOS-18-5", "isAvailable": True},
+                ],
+            }
+        }
+        devices = simulators.ios_devices(listing)
+        self.assertEqual([d.udid for d in devices], ["IOS-26-10", "IOS-26-2", "IOS-18-5"])
+        self.assertEqual([d.os for d in devices], ["iOS 26.10", "iOS 26.2", "iOS 18.5"])
+        self.assertEqual(simulators.find_udid("iPhone 17 Pro", listing), "IOS-26-10")
+        self.assertEqual(simulators.find_udid("IOS-18-5", listing), "IOS-18-5")
+        with self.assertRaisesRegex(BuildError, "no available simulator"):
+            simulators.find_udid("missing", listing)
 
 
 class SnapshotScriptTests(unittest.TestCase):

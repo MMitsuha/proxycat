@@ -18,7 +18,7 @@ from urllib.parse import unquote, urlsplit
 
 from .config import (
     DEFAULT_GEO_BASE, DEFAULT_UI_TARBALL, GEO_DIR, GEO_FILES, UI_DIR,
-    BuildError, nonempty_file, remove_path, sha256_file,
+    BuildError, nonempty_file, remove_path, replace_bundle, sha256_file,
 )
 
 _USER_AGENT = "proxycat-build/1.0"
@@ -180,15 +180,7 @@ def _sync_directory(destination: Path, source: Path) -> None:
             if (destination / ".gitkeep").exists():
                 (staged / ".gitkeep").touch()
             (staged / _BUNDLE_SHA256_MARKER).write_bytes(_fingerprint_directory(staged))
-            previous = Path(tmp) / "previous"
-            if destination.exists():
-                destination.rename(previous)
-            try:
-                staged.rename(destination)
-            except BaseException:
-                if previous.exists():
-                    previous.rename(destination)
-                raise
+            replace_bundle(staged, destination)
     except (OSError, ValueError) as error:
         raise BuildError(f"could not install external UI: {error}") from error
 

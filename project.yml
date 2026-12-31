@@ -120,13 +120,6 @@ targets:
         destinationFilters: [macOS]
       - path: Localizable.xcstrings
       - path: AppIcon.icon
-    preBuildScripts:
-      - name: Remove obsolete macOS tunnel extension
-        basedOnDependencyAnalysis: false
-        script: |
-          if [ "$PLATFORM_NAME" = macosx ]; then
-            rm -rf "$TARGET_BUILD_DIR/$PLUGINS_FOLDER_PATH/PcatExtensionMac.appex"
-          fi
     dependencies:
       - target: Library
         embed: true

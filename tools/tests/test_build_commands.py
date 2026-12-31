@@ -16,29 +16,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 import build as entrypoint
-from tools.proxycat_build import assets, clean, cli, meow, project, workflows, xcode
+from tools.proxycat_build import assets, clean, meow, project, workflows, xcode
 from tools.proxycat_build.cli import main
 from tools.proxycat_build.config import BUILD_DIR, BuildError
-
-
-class CompatibilityTests(unittest.TestCase):
-    def test_old_spellings_select_the_same_action_and_options(self) -> None:
-        parser = cli._parser()
-        for old, new in (
-            (["all"], ["setup"]),
-            (["assets"], ["assets", "fetch"]),
-            (["assets", "ui"], ["assets", "fetch", "ui"]),
-            (["geo-assets"], ["assets", "fetch", "geo"]),
-            (["ui-assets"], ["assets", "fetch", "ui"]),
-            (["clean-assets"], ["assets", "clean"]),
-            (["app-icon", "--output", "a b.png"], ["assets", "icon", "--output", "a b.png"]),
-            (["sim", "--scheme", "macos"], ["build", "sim", "--scheme", "macos"]),
-            (["build"], ["build", "device"]),
-            (["build", "--team", "ABC"], ["build", "device", "--team", "ABC"]),
-            (["macos", "--adhoc", "--run"], ["build", "macos", "--adhoc", "--run"]),
-        ):
-            with self.subTest(old=old):
-                self.assertEqual(cli._parse_args(parser, old), parser.parse_args(new))
 
 
 class DiagnosticTests(unittest.TestCase):
@@ -140,8 +120,8 @@ class XcodeCommandTests(unittest.TestCase):
     def test_invalid_signing_or_install_options_stop_before_building(self) -> None:
         del os.environ["XCODE_DEVELOPMENT_TEAM"]
         with redirect_stderr(io.StringIO()):
-            self.assertEqual(main(["build"]), 2)
-            self.assertEqual(main(["macos", "--install", "--configuration", "Debug"]), 2)
+            self.assertEqual(main(["build", "device"]), 2)
+            self.assertEqual(main(["build", "macos", "--install", "--configuration", "Debug"]), 2)
         self.run_tool.assert_not_called()
 
     def test_cli_rejects_mixed_platform_and_signing_options(self) -> None:
@@ -151,6 +131,10 @@ class XcodeCommandTests(unittest.TestCase):
             ["build", "macos", "--unsigned", "--adhoc"],
             ["build", "macos", "--team", "TEAM", "--unsigned"],
             ["setup", "--target", "unknown"],
+            ["core", "build", "--target", "mac"],
+            ["all"],
+            ["sim"],
+            ["assets", "icon"],
         ):
             with self.subTest(args=args), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as err:
                 main(args)
@@ -160,7 +144,7 @@ class XcodeCommandTests(unittest.TestCase):
     def test_macos_isolates_preview_from_signed_build(self) -> None:
         with patch.object(meow, "has_macos_slice", return_value=True):
             self.assertEqual(main(["build", "macos", "--adhoc"]), 0)
-            self.assertEqual(main(["macos"]), 0)
+            self.assertEqual(main(["build", "macos"]), 0)
         preview_gen, preview, signed_gen, signed = self.run_tool.call_args_list
         self.assertEqual(preview_gen.kwargs["env"]["XCODE_DEVELOPMENT_TEAM"], "")
         self.assertEqual(signed_gen.kwargs["env"]["XCODE_DEVELOPMENT_TEAM"], "ENVTEAM")
@@ -301,15 +285,15 @@ class WorkflowTests(unittest.TestCase):
             patch.object(meow, "build", side_effect=lambda **kw: steps.append(kw["target"])),
             patch.object(xcode, "build_macos", side_effect=lambda **kw: steps.append("app")),
         ):
-            self.assertEqual(main(["macos", "--adhoc"]), 0)
+            self.assertEqual(main(["build", "macos", "--adhoc"]), 0)
         self.assertEqual(steps, ["init", "macos", "app"])
 
-    def test_asset_aliases_fetch_only_the_requested_subset(self) -> None:
+    def test_assets_fetch_only_the_requested_subset(self) -> None:
         with patch.object(assets, "fetch_geo") as geo, patch.object(assets, "fetch_ui") as ui:
-            self.assertEqual(main(["geo-assets"]), 0)
+            self.assertEqual(main(["assets", "fetch", "geo"]), 0)
             geo.assert_called_once_with()
             ui.assert_not_called()
-            self.assertEqual(main(["ui-assets"]), 0)
+            self.assertEqual(main(["assets", "fetch", "ui"]), 0)
             geo.assert_called_once_with()
             ui.assert_called_once_with()
 

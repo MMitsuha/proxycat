@@ -1,23 +1,24 @@
 """Select an iPhone for GitHub Actions, provisioning one on empty runners."""
 
+from __future__ import annotations
+
 import argparse
-import json
 import subprocess
 import sys
+from pathlib import Path
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from tools.proxycat_build import simulators
 
 
 def inventory():
-    return json.loads(subprocess.check_output(["xcrun", "simctl", "list", "-j"]))
+    return simulators.load_inventory()
 
 
 def select_iphone(listing, version=None):
-    runtimes = sorted(
-        (r for r in listing["runtimes"]
-         if r["isAvailable"] and ".iOS-" in r["identifier"]
-         and (not version or r["version"] == version)),
-        key=lambda r: tuple(map(int, r["version"].split("."))),
-        reverse=True,
-    )
+    runtimes = simulators.ios_runtimes(listing, version=version)
     # Prefer the snapshot baseline model, then other iPhones on the newest runtime.
     phones = [
         (runtime["identifier"], model)
@@ -26,17 +27,18 @@ def select_iphone(listing, version=None):
         if model["productFamily"] == "iPhone"
     ]
     phones.sort(key=lambda pair: pair[1]["name"] != "iPhone 17 Pro")
+    if not phones:
+        return None
+    available = simulators.ios_devices(listing)
     for runtime, model in phones:
-        for device in listing["devices"].get(runtime, []):
-            if device["isAvailable"] and device["deviceTypeIdentifier"] == model["identifier"]:
-                return device["udid"]
-    if phones:
-        runtime, model = phones[0]
-        return subprocess.check_output(
-            ["xcrun", "simctl", "create", "ProxyCat CI", model["identifier"], runtime],
-            text=True,
-        ).strip()
-    return None
+        for device in available:
+            if device.runtime == runtime and device.device_type == model["identifier"]:
+                return device.udid
+    runtime, model = phones[0]
+    return subprocess.check_output(
+        ["xcrun", "simctl", "create", "ProxyCat CI", model["identifier"], runtime],
+        text=True,
+    ).strip()
 
 
 def main(version=None):

@@ -10,40 +10,12 @@
 # reuse an existing build, e.g. build/ci-ui from the UI-tests job).
 set -eu
 
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+REPO_ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
 DEVICE_NAME="${1:-iPhone 17 Pro}"
 DERIVED_DATA="${PROXYCAT_SNAPSHOT_DERIVED_DATA:-build/ci-snapshots}"
 LANGUAGES="en zh-Hans ja ru ar"
-UDID=$(
-    python3 - "$DEVICE_NAME" <<'EOF'
-import json
-import subprocess
-import sys
-
-name = sys.argv[1]
-listing = subprocess.run(
-    ["xcrun", "simctl", "list", "devices", "available", "-j"],
-    capture_output=True, text=True, check=True,
-)
-devices_by_runtime = json.loads(listing.stdout)["devices"]
-
-
-def runtime_version(runtime):
-    return tuple(int(part) for part in runtime.split(".iOS-", 1)[-1].split("-") if part.isdigit())
-
-
-ios_runtimes = sorted(
-    (runtime for runtime in devices_by_runtime if ".iOS-" in runtime),
-    key=runtime_version,
-    reverse=True,
-)
-for runtime in ios_runtimes:
-    for device in devices_by_runtime[runtime]:
-        if device.get("isAvailable", True) and name in (device["name"], device["udid"]):
-            print(device["udid"])
-            raise SystemExit(0)
-sys.exit(f"no available simulator named {name!r}")
-EOF
-)
+UDID=$(PYTHONPATH="$REPO_ROOT${PYTHONPATH:+:$PYTHONPATH}" python3 -m tools.proxycat_build.simulators resolve "$DEVICE_NAME")
 
 for language in $LANGUAGES; do
     echo "==> ProxyCat snapshots: $language ($DEVICE_NAME)"

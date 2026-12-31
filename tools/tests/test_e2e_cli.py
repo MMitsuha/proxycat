@@ -98,7 +98,6 @@ class MainRepoDryRunAndErrorE2ETests(unittest.TestCase):
             (["build", "sim", "--dry-run", "--json"], "build sim", "Compile for sim"),
             (["build", "device", "--team", "ABCDE12345", "--dry-run", "--json"], "build device", "Compile for device"),
             (["build", "macos", "--adhoc", "--run", "--dry-run", "--json"], "build macos", "Launch app"),
-            (["sim", "--dry-run", "--json"], "build sim", "Compile for sim"),
             (["test", "python", "--dry-run", "--json"], "test python", None),
             (["test", "rust", "--dry-run", "--json"], "test rust", "Run cargo test --locked in libmeow"),
             (["setup", "--target", "release", "--assets", "--dry-run", "--json"], "setup",

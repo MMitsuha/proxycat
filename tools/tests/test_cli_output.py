@@ -29,9 +29,9 @@ class CommandOutputTests(unittest.TestCase):
                 (["--json", "setup", "--assets", "--dry-run"], "setup"),
                 (["assets", "--dry-run", "fetch", "geo", "--json"], "assets fetch"),
                 (["--dry-run", "clean", "--rust-cache", "--json"], "clean"),
-                (["--json", "sim", "--dry-run"], "build sim"),
+                (["--json", "build", "sim", "--dry-run"], "build sim"),
                 (["build", "--dry-run", "sim", "--json"], "build sim"),
-                (["assets", "--json", "geo", "--dry-run"], "assets fetch"),
+                (["assets", "--json", "fetch", "geo", "--dry-run"], "assets fetch"),
             ):
                 with self.subTest(args=args):
                     code, output, errors = self.invoke(*args)

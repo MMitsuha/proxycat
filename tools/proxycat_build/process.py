@@ -102,13 +102,3 @@ def capture(
 
 def git_capture(directory: Path, *args: str) -> str | None:
     return capture(["git", "-C", str(directory), *args])
-
-
-def git_succeeds(directory: Path, *args: str) -> bool:
-    result = run(
-        ["git", "-C", str(directory), *args],
-        capture=True,
-        check=False,
-        quiet=True,
-    )
-    return result.returncode == 0

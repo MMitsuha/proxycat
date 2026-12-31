@@ -1132,36 +1132,6 @@
         }
       }
     },
-    "[truncated — showing last %lld of %lld bytes]\n\n" : {
-      "comment" : "Banner prepended to a saved log file's body when only the tail is shown. %1$lld is the number of bytes shown; %2$lld is the file's full size.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "[مقتطع — تُعرض آخر %1$lld من أصل %2$lld بايت]\n\n"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "［省略済み - 最後の %lld / %lld バイトを表示］\n\n"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "[Сокращено: показаны последние %1$lld из %2$lld байт]\n\n"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "[已截断：仅显示末尾 %1$lld / %2$lld 字节]\n\n"
-          }
-        }
-      }
-    },
     "%@" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -1777,64 +1747,6 @@
         }
       }
     },
-    "302 Redirect" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "إعادة توجيه 302"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "302 リダイレクト"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Переадресация 302"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "302 重定向"
-          }
-        }
-      }
-    },
-    "307 Redirect" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "إعادة توجيه 307"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "307 リダイレクト"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Переадресация 307"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "307 重定向"
-          }
-        }
-      }
-    },
     "A and AAAA queries compare system results with meow-rs. The system resolver may use the VPN." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1889,35 +1801,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "每次隧道连接时都会创建一个新文件。"
-          }
-        }
-      }
-    },
-    "A required file is not cached. Offline tests cannot download it." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "الملف المطلوب غير مخزّن مؤقتًا. لا يمكن تنزيله أثناء الاختبار دون اتصال."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "必要なファイルがキャッシュにありません。オフラインテストではダウンロードできません。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Нужного файла нет в кэше. В автономном тесте загрузка недоступна."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "所需文件未缓存。离线测试无法下载文件。"
           }
         }
       }
@@ -2121,35 +2004,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "访问地址"
-          }
-        }
-      }
-    },
-    "Action" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "إجراء"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "アクション"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Действие"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "操作"
           }
         }
       }
@@ -2386,35 +2240,6 @@
         }
       }
     },
-    "Add Domain" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "إضافة نطاق"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ドメインを追加"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Добавить домен"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "添加域名"
-          }
-        }
-      }
-    },
     "Add Item" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2531,64 +2356,6 @@
         }
       }
     },
-    "Add Port" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "إضافة منفذ"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ポートを追加"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Добавить порт"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "添加端口"
-          }
-        }
-      }
-    },
-    "Add Rule" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "إضافة قاعدة"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ルールを追加"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Добавить правило"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "添加规则"
-          }
-        }
-      }
-    },
     "Add SSID" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2647,35 +2414,6 @@
         }
       }
     },
-    "Added" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تمت الإضافة"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "追加"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Добавлено"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "新增"
-          }
-        }
-      }
-    },
     "Address" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2701,64 +2439,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "地址"
-          }
-        }
-      }
-    },
-    "Advanced" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "متقدم"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "詳細"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Дополнительно"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "高级"
-          }
-        }
-      }
-    },
-    "After" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "بعد"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "変更後"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "После"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "改写后"
           }
         }
       }
@@ -2845,35 +2525,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打开证书后，请在 iOS 设置 > 通用 > VPN 与设备管理中安装下载的描述文件，再到设置 > 通用 > 关于本机 > 证书信任设置中开启完全信任。"
-          }
-        }
-      }
-    },
-    "All domains" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "جميع النطاقات"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "すべてのドメイン"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Все домены"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "所有域名"
           }
         }
       }
@@ -3052,35 +2703,6 @@
         }
       }
     },
-    "Allow Network Status and Mode Changes" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "السماح بقراءة حالة الشبكة وتغيير وضع التشغيل"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ネットワーク状態の取得と動作モードの変更を許可"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Разрешить просмотр состояния сети и смену режима"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "允许读取网络状态和切换运行模式"
-          }
-        }
-      }
-    },
     "Allow notifications for ProxyCat in system settings, or save with alerts off." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3110,35 +2732,6 @@
         }
       }
     },
-    "Allow Routing, Host Changes and Proxy Selection" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "السماح بتغيير التوجيه والمضيفين واختيار الوكيل"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ルーティングとホストの変更、プロキシの選択を許可"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Разрешить изменение маршрутов и хостов и выбор прокси"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "允许更改分流、主机映射和代理选择"
-          }
-        }
-      }
-    },
     "Allow this profile to update automatically when enabled in Settings. Updates replace the saved YAML." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3164,35 +2757,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在设置中开启自动更新后，此配置也会自动更新。更新会替换已保存的 YAML。"
-          }
-        }
-      }
-    },
-    "Allowed Network Hosts" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "المضيفات المسموح بالاتصال بها"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "許可するネットワークホスト"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Разрешённые сетевые узлы"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "允许联网的主机"
           }
         }
       }
@@ -3283,35 +2847,6 @@
         }
       }
     },
-    "Another offline test is running." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "هناك اختبار آخر قيد التشغيل دون اتصال."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "別のオフラインテストを実行中です。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Другой автономный тест уже выполняется."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "另一个离线测试正在运行。"
-          }
-        }
-      }
-    },
     "App Group" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3337,35 +2872,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "App Group"
-          }
-        }
-      }
-    },
-    "App Notifications" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "إشعارات التطبيق"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "アプリの通知"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Уведомления приложения"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "应用通知"
           }
         }
       }
@@ -3457,35 +2963,6 @@
         }
       }
     },
-    "Applied" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تم التطبيق"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "適用済み"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Применено"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已应用"
-          }
-        }
-      }
-    },
     "Apply" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3515,35 +2992,6 @@
         }
       }
     },
-    "Author" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "المؤلف"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "作者"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Автор"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "作者"
-          }
-        }
-      }
-    },
     "Authority" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3569,35 +3017,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "权威记录"
-          }
-        }
-      }
-    },
-    "Authorization Changes" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تغييرات الأذونات"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "権限の変更"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Изменения разрешений"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "授权变化"
           }
         }
       }
@@ -3685,35 +3104,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "自动"
-          }
-        }
-      }
-    },
-    "Automatic QUIC Fallback" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "الرجوع تلقائيًا من QUIC إلى TCP"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "QUIC から TCP へ自動切り替え"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Автопереход с QUIC на TCP"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自动回退 QUIC 至 TCP"
           }
         }
       }
@@ -3979,35 +3369,6 @@
         }
       }
     },
-    "Before" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "قبل"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "変更前"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "До"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "改写前"
-          }
-        }
-      }
-    },
     "Before change" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4037,93 +3398,6 @@
         }
       }
     },
-    "Binary actions are unavailable in text previews." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "الإجراءات الثنائية غير متاحة في معاينة النص."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "テキストプレビューではバイナリ操作を使用できません。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "В текстовом просмотре недоступны двоичные операции."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "文本预览不支持二进制操作。"
-          }
-        }
-      }
-    },
-    "Body" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "المتن"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本文"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Тело сообщения"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正文"
-          }
-        }
-      }
-    },
-    "Built" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "وقت البناء"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ビルド日時"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Собрано"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "构建时间"
-          }
-        }
-      }
-    },
     "Bundled Assets" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4149,35 +3423,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "内置资源"
-          }
-        }
-      }
-    },
-    "By %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "بقلم %@"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "作者：%@"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Автор: %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "作者：%@"
           }
         }
       }
@@ -4328,35 +3573,6 @@
         }
       }
     },
-    "Caps how many per-session log files are kept under Saved Logs. The current session is always preserved. Older files are removed when this setting changes, when the app foregrounds, and when the Saved Logs list is opened." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يحدّد عدد ملفات السجل لكل جلسة تُحفظ ضمن «السجلات المحفوظة». تبقى الجلسة الحالية دائمًا. تُحذف الملفات الأقدم عند تغيير هذا الإعداد، وعند انتقال التطبيق إلى المقدمة، وعند فتح قائمة «السجلات المحفوظة»."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "保存済みログに保持するセッション別ログファイル数の上限です。現在のセッションは常に保持されます。古いファイルは、この設定の変更時、アプリが前面に戻った時、保存済みログの一覧を開いた時に削除されます。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ограничивает число посеансовых файлов журнала в разделе «Сохранённые журналы». Текущий сеанс всегда сохраняется. Более старые файлы удаляются при изменении этой настройки, возврате приложения на передний план и открытии списка «Сохранённые журналы»."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "限制「已保存日志」中保留的单次会话日志数量。当前会话始终保留。修改此设置、App 进入前台或打开「已保存日志」列表时，会清理较旧的文件。"
-          }
-        }
-      }
-    },
     "Caps how many tunnel sessions are kept under Saved Logs. The current session is always preserved. Older files are removed when this setting changes, when the app foregrounds, and when the Saved Logs list is opened." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4387,7 +3603,6 @@
       }
     },
     "Cards" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -4531,35 +3746,6 @@
         }
       }
     },
-    "Changed" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تم التغيير"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "変更あり"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Изменено"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已更改"
-          }
-        }
-      }
-    },
     "Changed groups" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4614,35 +3800,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "结果变化数"
-          }
-        }
-      }
-    },
-    "Changes" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "التغييرات"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "差分"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Изменения"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "差异"
           }
         }
       }
@@ -4730,35 +3887,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请检查正在运行的配置是否已启用 DNS。"
-          }
-        }
-      }
-    },
-    "Check the HTTP method and response status." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تحقق من طريقة HTTP وحالة الاستجابة."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "HTTP メソッドと応答ステータスを確認してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Проверьте метод HTTP и код ответа."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请检查 HTTP 请求方法和响应状态码。"
           }
         }
       }
@@ -5490,65 +4618,6 @@
         }
       }
     },
-    "Clear Fake-IP Mappings" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "مسح تعيينات Fake-IP"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fake-IP マッピングを消去"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Очистить соответствия Fake-IP"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "清空 Fake-IP 映射"
-          }
-        }
-      }
-    },
-    "Clear Fake-IP Mappings?" : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false,
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "هل تريد مسح تعيينات Fake-IP؟"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fake-IP マッピングを消去しますか？"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Очистить соответствия Fake-IP?"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "清空 Fake-IP 映射？"
-          }
-        }
-      }
-    },
     "Clear quality history" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5811,7 +4880,6 @@
       }
     },
     "Close connection" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -5840,7 +4908,6 @@
       }
     },
     "Close connections on switch" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -5898,7 +4965,6 @@
       }
     },
     "Collapse all" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -6101,7 +5167,6 @@
       }
     },
     "Configuration order" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -6450,7 +5515,6 @@
       }
     },
     "Connection ended" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -6648,36 +5712,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已复制"
-          }
-        }
-      }
-    },
-    "Copied %lld lines to clipboard." : {
-      "comment" : "Confirmation alert after Copy All in the log viewer. Chinese has no plural form so the same string covers count==1.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تم نسخ %lld سطر إلى الحافظة."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 行をクリップボードにコピーしました。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Скопировано %lld строк в буфер обмена."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已将 %lld 行复制到剪贴板。"
           }
         }
       }
@@ -7029,66 +6063,6 @@
         }
       }
     },
-    "Could not close (HTTP %lld)" : {
-      "comment" : "Banner shown when DELETE /connections/<id> returns a non-2xx status.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تعذّر الإغلاق (HTTP %lld)"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "閉じられませんでした（HTTP %lld）"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Не удалось закрыть (HTTP %lld)"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法关闭（HTTP %lld）"
-          }
-        }
-      }
-    },
-    "Could not close all (HTTP %lld)" : {
-      "comment" : "Banner shown when DELETE /connections returns a non-2xx status.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تعذّر إغلاق الكل (HTTP %lld)"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "すべて閉じられませんでした（HTTP %lld）"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Не удалось закрыть все (HTTP %lld)"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法全部关闭（HTTP %lld）"
-          }
-        }
-      }
-    },
     "Could not connect" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7173,35 +6147,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法加载代理。"
-          }
-        }
-      }
-    },
-    "Could not open log" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تعذّر فتح السجل"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ログを開けませんでした"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Не удалось открыть журнал"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法打开日志"
           }
         }
       }
@@ -7380,35 +6325,6 @@
         }
       }
     },
-    "Cross-origin transparent rewrites are unavailable offline." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "إعادة الكتابة الشفافة بين المصادر غير متاحة دون اتصال."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "オフラインではオリジンをまたぐ透過的な書き換えに対応していません。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "В автономном тесте недоступна прозрачная перезапись с изменением источника."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "离线测试不支持跨源透明改写。"
-          }
-        }
-      }
-    },
     "Custom" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7463,37 +6379,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "自定义键"
-          }
-        }
-      }
-    },
-    "Daily traffic" : {
-      "comment" : "Statistics chart card title.",
-      "extractionState" : "manual",
-      "generatesSymbol" : false,
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "البيانات اليومية"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "日別通信量"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ежедневный трафик"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每日流量"
           }
         }
       }
@@ -7760,35 +6645,6 @@
         }
       }
     },
-    "Declared Capabilities" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "الإمكانات المعلنة"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "宣言された機能"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Заявленные возможности"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "声明的功能"
-          }
-        }
-      }
-    },
     "Default" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7959,35 +6815,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "删除本机所有每日总量、每小时流量和分类明细。实时计数器和域名记录设置保持不变。"
-          }
-        }
-      }
-    },
-    "Description" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "الوصف"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "説明"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Описание"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "说明"
           }
         }
       }
@@ -8254,35 +7081,6 @@
         }
       }
     },
-    "Disabled" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "معطّل"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無効"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Отключено"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已停用"
-          }
-        }
-      }
-    },
     "Disconnect" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8544,35 +7342,6 @@
         }
       }
     },
-    "Domain cannot be empty." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "النطاق لا يمكن أن يكون فارغًا."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ドメインは空にできません。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Домен не может быть пустым."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "域名不能为空。"
-          }
-        }
-      }
-    },
     "Domain did not match" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8598,35 +7367,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "域名不匹配"
-          }
-        }
-      }
-    },
-    "Domain Filter" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تصفية النطاقات"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ドメインフィルター"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Фильтр доменов"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "域名过滤"
           }
         }
       }
@@ -8805,64 +7545,6 @@
         }
       }
     },
-    "Download Hosts" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "مضيفات التنزيل"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ダウンロード元のホスト"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Источники загрузки"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "下载来源主机"
-          }
-        }
-      }
-    },
-    "Download missing resources to see the full scope." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "نزّل الموارد الناقصة لعرض النطاق الكامل."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "不足しているリソースをダウンロードすると、すべての対象範囲を確認できます。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Загрузите недостающие ресурсы, чтобы увидеть всю область действия."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "下载缺失的资源后可查看完整范围。"
-          }
-        }
-      }
-    },
     "Download Profile" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8892,37 +7574,7 @@
         }
       }
     },
-    "Download Resources" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تنزيل الموارد"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "リソースをダウンロード"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Загрузить ресурсы"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "下载资源"
-          }
-        }
-      }
-    },
     "Download speed" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -8975,36 +7627,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "将 GeoIP / GeoSite / MMDB 文件放入 BundledAssets/geo/，将 external-ui 目录放入 BundledAssets/ui/，然后重新运行 xcodegen 并重建，即可在编译时嵌入。"
-          }
-        }
-      }
-    },
-    "Drops the locally stored daily totals. Live traffic counters on the dashboard are unaffected." : {
-      "comment" : "Confirmation message before resetting the Statistics page.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يمسح إجماليات البيانات اليومية المخزنة محليًا. لا تتأثر عدادات البيانات المباشرة في لوحة التحكم."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ローカルに保存された日別合計を削除します。ダッシュボードのライブ通信量カウンターには影響しません。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Удаляет локально сохранённые ежедневные итоги. Счётчики трафика в реальном времени на Панели не затрагиваются."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "清除本地保存的每日流量统计。仪表盘上的实时流量计数不受影响。"
           }
         }
       }
@@ -9092,35 +7714,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "规则重复"
-          }
-        }
-      }
-    },
-    "Duration" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "المدة"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "所要時間"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Длительность"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "耗时"
           }
         }
       }
@@ -9270,35 +7863,6 @@
         }
       }
     },
-    "Edit this profile’s rules in the YAML editor." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "حرّر قواعد هذا البروفايل في محرر YAML."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このプロファイルのルールは YAML エディタで編集してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Измените правила этого профиля в редакторе YAML."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请在 YAML 编辑器中编辑此配置的规则。"
-          }
-        }
-      }
-    },
     "Edited" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9324,36 +7888,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已编辑"
-          }
-        }
-      }
-    },
-    "Edited %@" : {
-      "comment" : "Profile list secondary text. %@ is a relative date like '2 hours ago'.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "عُدّل في %@"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ を編集しました"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Изменено %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "编辑于 %@"
           }
         }
       }
@@ -9416,35 +7950,6 @@
         }
       }
     },
-    "Enable Rule" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تمكين القاعدة"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ルールを有効にする"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Включить правило"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "启用规则"
-          }
-        }
-      }
-    },
     "Enable Web Editor" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9470,64 +7975,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "启用网页编辑器"
-          }
-        }
-      }
-    },
-    "Encrypted SNI" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SNI مشفّر"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "暗号化 SNI"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Зашифрованный SNI"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "加密 SNI"
-          }
-        }
-      }
-    },
-    "Encrypted SNI controls connections where the TLS ClientHello hides the hostname." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يتحكم في كيفية معالجة الاتصالات التي يخفي فيها TLS ClientHello اسم المضيف."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TLS ClientHello がホスト名を隠す接続での動作を制御します。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Управляет подключениями, в которых TLS ClientHello скрывает имя хоста."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "控制 TLS ClientHello 隐藏主机名时的连接处理方式。"
           }
         }
       }
@@ -9619,35 +8066,6 @@
         }
       }
     },
-    "Enter a TCP port from 1 to 65535." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "أدخل منفذ TCP من 1 إلى 65535."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1 から 65535 までの TCP ポートを入力してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Введите TCP-порт от 1 до 65535."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请输入 1 到 65535 之间的 TCP 端口。"
-          }
-        }
-      }
-    },
     "Enter a valid URL, domain or IP address without credentials." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9702,93 +8120,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请输入不含用户名和密码的 HTTPS 地址。"
-          }
-        }
-      }
-    },
-    "Enter one domain expression per line. Use +.example.com to include subdomains. Leave empty to match all domains." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "أدخل تعبير نطاق واحدًا في كل سطر. استخدم +.example.com لتضمين النطاقات الفرعية. اتركه فارغًا لمطابقة جميع النطاقات."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ドメイン式を 1 行に 1 つ入力してください。サブドメインも含めるには +.example.com を使用します。空欄にするとすべてのドメインが対象になります。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Введите по одному выражению для домена в строке. Чтобы включить поддомены, используйте +.example.com. Оставьте поле пустым для всех доменов."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每行输入一个域名表达式。使用 +.example.com 可同时匹配子域名。留空则匹配所有域名。"
-          }
-        }
-      }
-    },
-    "Enter one port." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "أدخل منفذًا واحدًا."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ポートを 1 つ入力してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Введите один порт."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请输入一个端口。"
-          }
-        }
-      }
-    },
-    "Enter TCP ports from 1 to 65535, separated by commas, spaces or new lines." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "أدخل منافذ TCP من 1 إلى 65535، مفصولة بفواصل أو مسافات أو أسطر جديدة."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1 から 65535 までの TCP ポートをカンマ、スペース、または改行で区切って入力してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Введите TCP-порты от 1 до 65535, разделяя их запятыми, пробелами или переводами строк."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "输入 1 到 65535 之间的 TCP 端口，用逗号、空格或换行分隔。"
           }
         }
       }
@@ -10083,35 +8414,6 @@
         }
       }
     },
-    "Excluded Hosts" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "المضيفات المستبعدة"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "除外ホスト"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Исключённые узлы"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "排除的主机"
-          }
-        }
-      }
-    },
     "Execution Order" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10137,35 +8439,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "执行顺序"
-          }
-        }
-      }
-    },
-    "Existing connections may need to resolve their domains again." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "قد تحتاج الاتصالات الحالية إلى إعادة حلّ أسماء النطاقات."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "既存の接続でドメインの再解決が必要になる場合があります。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Активным соединениям может потребоваться повторное разрешение доменов."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已有连接可能需要重新解析域名。"
           }
         }
       }
@@ -10200,7 +8473,6 @@
       }
     },
     "Expand all" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -10431,35 +8703,6 @@
         }
       }
     },
-    "extended-matching uses the current host only" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يتحقق extended-matching من المضيف الحالي فقط."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "extended-matching では現在のホストのみを確認します。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "При extended-matching проверяется только текущий хост."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "extended-matching 只检查当前主机。"
-          }
-        }
-      }
-    },
     "Extension Bundle" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10485,35 +8728,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "扩展 Bundle"
-          }
-        }
-      }
-    },
-    "External domain lists are unavailable offline." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "قوائم النطاقات الخارجية غير متاحة دون اتصال."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "オフラインでは外部ドメインリストを使用できません。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Внешние списки доменов недоступны без сети."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "离线测试不支持外部域名列表。"
           }
         }
       }
@@ -10576,95 +8790,7 @@
         }
       }
     },
-    "Fake-IP" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fake-IP"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fake-IP"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fake-IP"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fake-IP"
-          }
-        }
-      }
-    },
-    "Fake-IP mappings cleared." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تم مسح تعيينات Fake-IP."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fake-IP マッピングを消去しました。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Соответствия Fake-IP очищены."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已清空 Fake-IP 映射。"
-          }
-        }
-      }
-    },
-    "Files" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "الملفات"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ファイル"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Файлы"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "文件"
-          }
-        }
-      }
-    },
     "Filter nodes by name" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -10693,7 +8819,6 @@
       }
     },
     "Filter this group" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -10838,64 +8963,6 @@
         }
       }
     },
-    "Format" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "التنسيق"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "形式"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Формат"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "格式"
-          }
-        }
-      }
-    },
-    "Format JSON" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تنسيق JSON"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "JSON を整形"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Форматировать JSON"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "格式化 JSON"
-          }
-        }
-      }
-    },
     "From" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10954,36 +9021,6 @@
         }
       }
     },
-    "Go" : {
-      "comment" : "Row label in Advanced Settings → Runtime, paired with the Go toolchain version used to build meow-rs.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Go"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Go"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Go"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Go"
-          }
-        }
-      }
-    },
     "Groups (%@)" : {
       "localizations" : {
         "ar" : {
@@ -11013,7 +9050,6 @@
       }
     },
     "Groups (%lld)" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -11037,93 +9073,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "代理组（%lld）"
-          }
-        }
-      }
-    },
-    "Headers" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "الرؤوس"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ヘッダー"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Заголовки"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "HTTP 头部"
-          }
-        }
-      }
-    },
-    "Hex preview" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "معاينة Hex"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "16進数プレビュー"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Шестнадцатеричный просмотр"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "十六进制预览"
-          }
-        }
-      }
-    },
-    "Hex preview truncated." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تم اقتطاع معاينة Hex."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "16進数プレビューには先頭部分のみ表示されています。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Показано только начало данных в шестнадцатеричном виде."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "十六进制预览仅显示开头部分。"
           }
         }
       }
@@ -11159,7 +9108,6 @@
       }
     },
     "Hide unavailable nodes" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -11304,7 +9252,6 @@
       }
     },
     "Highest latency first" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -11333,7 +9280,6 @@
       }
     },
     "Highest quality first" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -11362,7 +9308,6 @@
       }
     },
     "Highest speed" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -11415,35 +9360,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "主机"
-          }
-        }
-      }
-    },
-    "Host Overrides" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تجاوزات المضيفات"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ホストの上書き"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Переопределения узлов"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "主机映射"
           }
         }
       }
@@ -12141,35 +10057,6 @@
         }
       }
     },
-    "Inbound IP" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "عنوان IP الوارد"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "インバウンド IP"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Входящий IP"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "入站 IP"
-          }
-        }
-      }
-    },
     "Inbound name" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -12547,35 +10434,6 @@
         }
       }
     },
-    "Invalid regular expression." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "التعبير النمطي غير صالح."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正規表現が無効です。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Недопустимое регулярное выражение."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正则表达式无效。"
-          }
-        }
-      }
-    },
     "Invalid routing rule" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -12717,35 +10575,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "IP 映射"
-          }
-        }
-      }
-    },
-    "IP mapping is disabled in this profile." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تعيين IP معطل في ملف التعريف هذا."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このプロファイルでは IP マッピングが無効です。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "В этом профиле сопоставление IP отключено."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此配置未启用 IP 映射。"
           }
         }
       }
@@ -12895,64 +10724,6 @@
         }
       }
     },
-    "Jobs and panels are skipped in offline tests." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يتخطى الاختبار دون اتصال المهام واللوحات."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "オフラインテストではジョブとパネルをスキップします。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "В автономных тестах задания и панели пропускаются."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "离线测试会跳过任务和面板。"
-          }
-        }
-      }
-    },
-    "Jobs in Connected VPN" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "مهام اتصال VPN الحالي"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "接続中の VPN のジョブ"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Задания в подключённой VPN"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "当前 VPN 中的任务"
-          }
-        }
-      }
-    },
     "JSON value" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -12983,7 +10754,6 @@
       }
     },
     "Jump to selected node" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -13420,35 +11190,6 @@
         }
       }
     },
-    "Leave empty to match every configured port." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "اتركه فارغًا لمطابقة كل منفذ مُكوَّن."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "空のままにすると、設定済みのすべてのポートに一致します。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Оставьте пустым, чтобы совпадали все настроенные порты."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "留空则匹配所有已配置端口。"
-          }
-        }
-      }
-    },
     "Levels hidden" : {
       "comment" : "Empty-state title when every log-level chip is toggled off.",
       "extractionState" : "manual",
@@ -13567,7 +11308,6 @@
       }
     },
     "List" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -13771,35 +11511,6 @@
         }
       }
     },
-    "Local Response" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "استجابة محلية"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ローカル応答"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Локальный ответ"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本地应答"
-          }
-        }
-      }
-    },
     "Logs" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13946,7 +11657,6 @@
       }
     },
     "Lowest latency first" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -13975,7 +11685,6 @@
       }
     },
     "Lowest quality first" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -14206,35 +11915,6 @@
         }
       }
     },
-    "Matched Rules" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "القواعد المطابقة"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "一致したルール"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Сработавшие правила"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "命中规则"
-          }
-        }
-      }
-    },
     "Matching rule changed" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14438,94 +12118,6 @@
         }
       }
     },
-    "Meta" : {
-      "comment" : "Row label in Advanced Settings → meow-rs Core, paired with a checkmark when this build is the Meta variant.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Meta"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Meta"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Meta"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Meta"
-          }
-        }
-      }
-    },
-    "Method" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "الطريقة"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "メソッド"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Метод"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请求方法"
-          }
-        }
-      }
-    },
-    "meow-rs Core" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "نواة meow-rs"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "meow-rs Core"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ядро meow-rs"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "meow-rs 内核"
-          }
-        }
-      }
-    },
     "meow-rs DNS" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14613,64 +12205,6 @@
         }
       }
     },
-    "MITM" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "MITM"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "MITM"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "MITM"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "MITM"
-          }
-        }
-      }
-    },
-    "MITM action %@ needs a replacement value." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تحتاج عملية MITM %@ إلى قيمة بديلة."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "MITM アクション %@ には置換値が必要です。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Для действия MITM %@ нужно значение замены."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "MITM 操作 %@ 需要替换值。"
-          }
-        }
-      }
-    },
     "MITM Certificate" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14725,93 +12259,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "MITM 日志"
-          }
-        }
-      }
-    },
-    "MITM port %@ is not valid." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "المنفذ %@ لـ MITM غير صالح."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "MITM ポート %@ は無効です。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Порт MITM %@ недопустим."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "MITM 端口 %@ 无效。"
-          }
-        }
-      }
-    },
-    "Modified" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "المعدَّل"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "書き換え後"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "После изменения"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "改写后"
-          }
-        }
-      }
-    },
-    "Module" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "الوحدة"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "モジュール"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Модуль"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "模块"
           }
         }
       }
@@ -14933,7 +12380,6 @@
       }
     },
     "Most traffic" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -15078,7 +12524,6 @@
       }
     },
     "Name A–Z" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -15107,7 +12552,6 @@
       }
     },
     "Name Z–A" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -15454,35 +12898,6 @@
         }
       }
     },
-    "New" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "جديد"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "新規"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Новый"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "新建"
-          }
-        }
-      }
-    },
     "New / Paste Module" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -15571,7 +12986,6 @@
       }
     },
     "Newest first" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -15595,35 +13009,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "最新连接"
-          }
-        }
-      }
-    },
-    "No" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لا"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "いいえ"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Нет"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "否"
           }
         }
       }
@@ -16093,35 +13478,6 @@
         }
       }
     },
-    "No match" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "غير مطابق"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "不一致"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Нет совпадения"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未匹配"
-          }
-        }
-      }
-    },
     "No matching connections" : {
       "comment" : "Search empty-state title in the live connections list.",
       "extractionState" : "manual",
@@ -16267,35 +13623,6 @@
         }
       }
     },
-    "No matching rules" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لا توجد قواعد مطابقة"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "一致するルールなし"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Нет совпавших правил"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "没有命中规则"
-          }
-        }
-      }
-    },
     "No MITM logs yet" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16350,35 +13677,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "暂无网络事件"
-          }
-        }
-      }
-    },
-    "No ports" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لا توجد منافذ"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ポートなし"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Нет портов"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未设置端口"
           }
         }
       }
@@ -16499,7 +13797,6 @@
       }
     },
     "No proxy providers" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -16674,7 +13971,6 @@
       }
     },
     "Node layout" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -16992,64 +14288,6 @@
         }
       }
     },
-    "Offline tests stop after 64 matches." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يتوقف الاختبار دون اتصال بعد 64 تطابقًا."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "オフラインテストは 64 件一致すると停止します。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Автономный тест останавливается после 64 совпадений."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "离线测试命中 64 条规则后停止。"
-          }
-        }
-      }
-    },
-    "Offline tests support up to 1024 HTTP rules." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يدعم الاختبار دون اتصال ما يصل إلى 1024 قاعدة HTTP."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "オフラインテストで扱える HTTP ルールは最大 1024 件です。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Автономный тест поддерживает до 1024 правил HTTP."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "离线测试最多支持 1024 条 HTTP 规则。"
-          }
-        }
-      }
-    },
     "OK" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -17075,35 +14313,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "好"
-          }
-        }
-      }
-    },
-    "Old Pattern" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "النمط القديم"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "古いパターン"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Старый шаблон"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "旧模式"
           }
         }
       }
@@ -17162,35 +14371,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在此设备上，用量达到 80%、90%、100%，到期前 7 天、3 天、1 天，以及更新失败时提醒。刷新订阅时检查用量。"
-          }
-        }
-      }
-    },
-    "One host per line" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "مضيف واحد في كل سطر"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1 行に 1 つのホスト"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Один узел на строку"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每行一个主机名"
           }
         }
       }
@@ -17571,35 +14751,6 @@
         }
       }
     },
-    "Original" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "الأصلي"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "書き換え前"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "До изменения"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "改写前"
-          }
-        }
-      }
-    },
     "Other" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -17741,35 +14892,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "P95 延迟"
-          }
-        }
-      }
-    },
-    "Panels" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "اللوحات"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "パネル"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Панели"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "面板"
           }
         }
       }
@@ -17944,35 +15066,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "暂停"
-          }
-        }
-      }
-    },
-    "Paused" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "متوقفة مؤقتًا"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "一時停止中"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Приостановлено"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已暂停"
           }
         }
       }
@@ -18238,64 +15331,6 @@
         }
       }
     },
-    "Ports" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "المنافذ"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ポート"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Порты"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "端口"
-          }
-        }
-      }
-    },
-    "Possible Host Overlap" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تداخل محتمل في المضيفات"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ホストの範囲が重複している可能性"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Возможное пересечение узлов"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "主机范围可能重叠"
-          }
-        }
-      }
-    },
     "Possible match" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -18379,35 +15414,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法读取原配置，仅显示当前结果。"
-          }
-        }
-      }
-    },
-    "Privacy" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "الخصوصية"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "プライバシー"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Конфиденциальность"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "隐私"
           }
         }
       }
@@ -18789,35 +15795,6 @@
         }
       }
     },
-    "Profile selected for the next VPN connection." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تم تحديد ملف التعريف لاتصال VPN التالي."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "次回の VPN 接続に使うプロファイルを選択しました。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Профиль выбран для следующего подключения VPN."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已选择下次连接 VPN 时使用的配置。"
-          }
-        }
-      }
-    },
     "Profile selected, but the tunnel could not reload. Reapply or reconnect the VPN." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -19051,7 +16028,6 @@
       }
     },
     "Providers (%lld)" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -19459,35 +16435,6 @@
         }
       }
     },
-    "Reapply" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "إعادة التطبيق"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "再適用"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Применить снова"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重新应用"
-          }
-        }
-      }
-    },
     "Reasserting" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -19513,37 +16460,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重新连接中"
-          }
-        }
-      }
-    },
-    "Recent days" : {
-      "comment" : "Statistics list section title.",
-      "extractionState" : "manual",
-      "generatesSymbol" : false,
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "الأيام الأخيرة"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最近の日付"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Последние дни"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最近日期"
           }
         }
       }
@@ -19751,35 +16667,6 @@
         }
       }
     },
-    "Redirect URL" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "رابط إعادة التوجيه"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "リダイレクト URL"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "URL переадресации"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重定向 URL"
-          }
-        }
-      }
-    },
     "Refresh" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -19954,151 +16841,6 @@
         }
       }
     },
-    "Reject 200" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "رفض 200"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "拒否 200"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Отклонить 200"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "拒绝 200"
-          }
-        }
-      }
-    },
-    "Reject 404" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "رفض 404"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "拒否 404"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Отклонить 404"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "拒绝 404"
-          }
-        }
-      }
-    },
-    "Reject Array" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "رفض مصفوفة"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "配列を拒否"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Отклонить массив"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "拒绝数组"
-          }
-        }
-      }
-    },
-    "Reject Dict" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "رفض قاموس"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "辞書を拒否"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Отклонить словарь"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "拒绝字典"
-          }
-        }
-      }
-    },
-    "Reject Image" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "رفض صورة"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "画像を拒否"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Отклонить изображение"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "拒绝图片"
-          }
-        }
-      }
-    },
     "Reload" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -20245,35 +16987,6 @@
         }
       }
     },
-    "Remove" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "إزالة"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "削除"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Удалить"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "移除"
-          }
-        }
-      }
-    },
     "Remove %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -20303,93 +17016,6 @@
         }
       }
     },
-    "Remove credentials, cookies and tokens from the sample." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "أزل بيانات الاعتماد وملفات تعريف الارتباط والرموز المميزة من العينة."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "サンプルから認証情報、Cookie、トークンを削除してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Удалите из образца учётные данные, файлы cookie и токены."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请移除样本中的凭据、Cookie 和令牌。"
-          }
-        }
-      }
-    },
-    "Removed" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تمت الإزالة"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "削除"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Удалено"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "移除"
-          }
-        }
-      }
-    },
-    "Reorder" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "إعادة الترتيب"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "並べ替え"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Изменить порядок"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "调整顺序"
-          }
-        }
-      }
-    },
     "Replace the iCloud backup from %@ with the profiles and settings on this device?" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -20415,64 +17041,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要用本机的配置和设置替换 %@ 的 iCloud 备份吗？"
-          }
-        }
-      }
-    },
-    "Replacement" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "البديل"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "置換"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Замена"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "替换内容"
-          }
-        }
-      }
-    },
-    "Replacement value cannot be empty." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "قيمة البديل لا يمكن أن تكون فارغة."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "置換値は空にできません。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Значение замены не может быть пустым."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "替换值不能为空。"
           }
         }
       }
@@ -20561,65 +17129,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重置"
-          }
-        }
-      }
-    },
-    "Reset Sample" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "إعادة ضبط العينة"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "サンプルをリセット"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Сбросить образец"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重置样本"
-          }
-        }
-      }
-    },
-    "Reset statistics" : {
-      "comment" : "Statistics: button that clears the on-device daily totals.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "إعادة تعيين الإحصاءات"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "統計をリセット"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Сбросить статистику"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重置统计"
           }
         }
       }
@@ -20800,7 +17309,6 @@
       }
     },
     "Restore automatic selection" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -20882,35 +17390,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "恢复默认颜色"
-          }
-        }
-      }
-    },
-    "Restore Example" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "استعادة المثال"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "サンプルに戻す"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Восстановить пример"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "恢复示例"
           }
         }
       }
@@ -21092,7 +17571,6 @@
       }
     },
     "Retrying updates" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -21116,64 +17594,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在重试刷新"
-          }
-        }
-      }
-    },
-    "Rewrites run in this order before profile rules. Shared hosts can have different URL patterns or phases." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تُنفَّذ عمليات إعادة الكتابة بهذا الترتيب قبل قواعد الملف الشخصي. قد تختلف أنماط عناوين URL أو مراحل المعالجة للمضيف نفسه."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "書き換えはプロファイルのルールより先に、この順に実行されます。ホストが同じでも URL パターンや処理段階が異なる場合があります。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Перезапись выполняется в этом порядке перед правилами профиля. Для одного узла могут отличаться шаблоны URL и этапы обработки."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重写按此顺序执行，先于配置中的规则。即使主机相同，匹配的 URL 或处理阶段也可能不同。"
-          }
-        }
-      }
-    },
-    "Route setting ignored" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "إعداد المسار غير مطبّق"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ルート設定は適用されません"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Параметр маршрута игнорируется"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "路由设置未生效"
           }
         }
       }
@@ -21203,64 +17623,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "路由"
-          }
-        }
-      }
-    },
-    "routing policy REJECT-NO-DROP mapped to REJECT" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تم تحويل سياسة التوجيه REJECT-NO-DROP إلى REJECT."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ルーティングポリシー REJECT-NO-DROP を REJECT に変換しました。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Политика маршрутизации REJECT-NO-DROP заменена на REJECT."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已将分流策略 REJECT-NO-DROP 转为 REJECT。"
-          }
-        }
-      }
-    },
-    "Routing Rules" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "قواعد التوجيه"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ルーティングルール"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Правила маршрутизации"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "分流规则"
           }
         }
       }
@@ -21352,35 +17714,6 @@
         }
       }
     },
-    "Rule is incomplete" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "القاعدة غير مكتملة"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ルールが未完成です"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Правило не заполнено"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "规则不完整"
-          }
-        }
-      }
-    },
     "Rule Test" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -21439,35 +17772,6 @@
         }
       }
     },
-    "Rules are evaluated in order. Save validates the whole profile with meow-rs before writing." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تُقيَّم القواعد بالترتيب. يتحقق الحفظ من البروفايل كاملًا عبر meow-rs قبل الكتابة."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ルールは順番に評価されます。保存時は書き込み前にプロファイル全体を meow-rs で検証します。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Правила оцениваются по порядку. При сохранении весь профиль проверяется через meow-rs перед записью."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "规则会按顺序评估。保存时会先用 meow-rs 验证整个配置，再写入文件。"
-          }
-        }
-      }
-    },
     "Rules are grouped by type and named rule set. Domain conditions and addresses are omitted." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -21493,64 +17797,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "规则按类型和规则集名称分组，不记录域名条件和地址。"
-          }
-        }
-      }
-    },
-    "Rules checked" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "القواعد التي فُحصت"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "確認したルール数"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Проверено правил"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已检查规则数"
-          }
-        }
-      }
-    },
-    "Rules run in the listed order within each request or response phase." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تعمل القواعد بالترتيب المذكور في كل طور من أطوار الطلب أو الاستجابة."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "リクエストとレスポンスの各段階で、ルールは表示順に実行されます。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "На каждом этапе обработки запроса или ответа правила выполняются в указанном порядке."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请求阶段和响应阶段分别按列表顺序执行各自的规则。"
           }
         }
       }
@@ -22076,37 +18322,7 @@
         }
       }
     },
-    "Scripts" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "البرامج النصية"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "スクリプト"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Скрипты"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "脚本"
-          }
-        }
-      }
-    },
     "Search connections" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -23325,7 +19541,6 @@
       }
     },
     "Sort connections" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -23354,7 +19569,6 @@
       }
     },
     "Sort nodes" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -23407,35 +19621,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "来源"
-          }
-        }
-      }
-    },
-    "Source & Cached Resources" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "المصدر والموارد المخزّنة مؤقتًا"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ソースとキャッシュ済みリソース"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Исходный текст и кэш ресурсов"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "源码与缓存资源"
           }
         }
       }
@@ -24050,93 +20235,6 @@
         }
       }
     },
-    "Tags" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "الوسوم"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "タグ"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Теги"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "标签"
-          }
-        }
-      }
-    },
-    "Tap **Validate** before saving." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "انقر على **تحقق** قبل الحفظ."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "保存前に **検証** をタップしてください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Перед сохранением нажмите **Проверить**."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "保存前请点击「校验」。"
-          }
-        }
-      }
-    },
-    "Tap **Validate** to download and parse with meow-rs before saving." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "انقر على **تحقق** للتنزيل والتحليل عبر meow-rs قبل الحفظ."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "保存前に **検証** をタップして、meow-rs でダウンロードと解析を行ってください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Нажмите **Проверить**, чтобы загрузить и разобрать конфигурацию через meow-rs перед сохранением."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "保存前请点击「校验」，用 meow-rs 下载并解析。"
-          }
-        }
-      }
-    },
     "Target" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -24167,7 +20265,6 @@
       }
     },
     "Test all groups" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -24196,7 +20293,6 @@
       }
     },
     "Test all providers" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -24220,35 +20316,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "测试所有提供者的延迟"
-          }
-        }
-      }
-    },
-    "Test completed" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "اكتمل الاختبار"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "テスト完了"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Тест завершён"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "测试已完成"
           }
         }
       }
@@ -24340,7 +20407,6 @@
       }
     },
     "Test provider latency" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -24387,35 +20453,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Результат проверки"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "测试结果"
-          }
-        }
-      }
-    },
-    "Test Results" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "نتائج الاختبار"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "テスト結果"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Результаты теста"
           }
         },
         "zh-Hans" : {
@@ -24509,35 +20546,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "测速时间"
-          }
-        }
-      }
-    },
-    "Test URL regex (optional)" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "اختبار تعبير URL النمطي (اختياري)"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "テストする URL 正規表現（任意）"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Проверить регулярное выражение URL (необязательно)"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "测试 URL 正则表达式（可选）"
           }
         }
       }
@@ -24919,35 +20927,6 @@
         }
       }
     },
-    "The offline test timed out." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "انتهت مهلة الاختبار دون اتصال."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "オフラインテストがタイムアウトしました。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Превышено время автономного теста."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "离线测试超时。"
-          }
-        }
-      }
-    },
     "The originating app or process is unknown." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -25123,35 +21102,6 @@
         }
       }
     },
-    "The test pattern exceeds 8 KiB." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يتجاوز حجم نمط الاختبار 8 KiB."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "テストパターンが 8 KiB を超えています。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Размер шаблона превышает 8 КиБ."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "测试正则表达式超过 8 KiB。"
-          }
-        }
-      }
-    },
     "The token is hidden. Copy Link opens the editor with the token included, or copy the token and paste it into the page." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -25235,35 +21185,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "隧道约每 30 秒更新一次按小时、配置和网络统计的流量。应用单独记录每日总量。"
-          }
-        }
-      }
-    },
-    "The URL template could not be expanded." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تعذر توسيع قالب URL."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "URL テンプレートを展開できませんでした。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Не удалось развернуть шаблон URL."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法展开 URL 模板。"
           }
         }
       }
@@ -25413,35 +21334,6 @@
         }
       }
     },
-    "This action is unavailable offline." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "هذا الإجراء غير متاح دون اتصال."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "オフラインではこの操作を使用できません。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Действие недоступно в автономном тесте."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "离线测试不支持此操作。"
-          }
-        }
-      }
-    },
     "This core does not use the Snell v6 userkey." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -25525,35 +21417,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "将删除 %lld 个已保存日志文件。当前会话会保留。"
-          }
-        }
-      }
-    },
-    "This field does not change the system routes. On iOS, use profile mode with tun.route-address for specific routes." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "هذا الحقل لا يغيّر مسارات النظام. لتحديد مسارات بعينها على iOS، استخدم وضع profile مع tun.route-address."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このフィールドはシステムルートを変更しません。iOS でルートを指定するには profile モードと tun.route-address を使用してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Это поле не меняет системные маршруты. Для отдельных маршрутов в iOS используйте режим profile и tun.route-address."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此字段不会更改系统路由。如需在 iOS 上指定路由，请使用 profile 模式并设置 tun.route-address。"
           }
         }
       }
@@ -25790,35 +21653,6 @@
         }
       }
     },
-    "This rule drops the request. There is no response to preview." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تسقط هذه القاعدة الطلب. لا توجد استجابة لمعاينتها."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このルールはリクエストを破棄するため、プレビューできる応答はありません。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Правило отбрасывает запрос. Ответа для просмотра нет."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此规则会丢弃请求，没有可预览的响应。"
-          }
-        }
-      }
-    },
     "This rule needs a destination address. Enter one or enable DNS." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -25993,35 +21827,6 @@
         }
       }
     },
-    "Timestamp" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "وقت التسجيل"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "記録時刻"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Время записи"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "记录时间"
-          }
-        }
-      }
-    },
     "Tip" : {
       "localizations" : {
         "ar" : {
@@ -26104,35 +21909,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "TLS 错误"
-          }
-        }
-      }
-    },
-    "TLS server name" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "اسم خادم TLS"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TLS サーバー名"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Имя сервера TLS"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TLS 服务器名称"
           }
         }
       }
@@ -26392,35 +22168,6 @@
         }
       }
     },
-    "Token" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "الرمز"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "トークン"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Токен"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "令牌"
-          }
-        }
-      }
-    },
     "Total" : {
       "comment" : "Statistics summary column for combined upload + download bytes.",
       "extractionState" : "manual",
@@ -26452,7 +22199,6 @@
       }
     },
     "Total downloaded" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -26481,7 +22227,6 @@
       }
     },
     "Total uploaded" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -26592,35 +22337,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "流量明细"
-          }
-        }
-      }
-    },
-    "Traffic Scope" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "نطاق البيانات"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "対象トラフィック"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Область перехвата"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "流量范围"
           }
         }
       }
@@ -26830,35 +22546,6 @@
         }
       }
     },
-    "Unchanged" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "بلا تغييرات"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "変更なし"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Без изменений"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未变更"
-          }
-        }
-      }
-    },
     "Unknown" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -27033,151 +22720,6 @@
         }
       }
     },
-    "unsupported extended-matching selector" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لا تدعم هذه القاعدة extended-matching."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このルールは extended-matching に対応していません。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Эта проверка не поддерживает extended-matching."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此规则不支持 extended-matching。"
-          }
-        }
-      }
-    },
-    "Unsupported offline rule condition." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "شرط القاعدة هذا غير مدعوم دون اتصال."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このルール条件はオフラインテストに対応していません。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Это условие правила не поддерживается в автономном тесте."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "离线测试不支持此规则条件。"
-          }
-        }
-      }
-    },
-    "unsupported profile version requirement" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تم تخطي شرط غير مدعوم لإصدار ملف التعريف."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未対応のプロファイルバージョン条件をスキップしました。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Пропущено неподдерживаемое условие версии профиля."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已跳过不支持的配置版本条件。"
-          }
-        }
-      }
-    },
-    "unsupported QX redirect pattern or replacement" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "نمط إعادة التوجيه أو نص الاستبدال هذا في Quantumult X غير مدعوم."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "この Quantumult X のリダイレクトパターンまたは置換内容には対応していません。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Этот шаблон или текст замены для перенаправления Quantumult X не поддерживается."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "不支持此 Quantumult X 重定向模式或替换内容。"
-          }
-        }
-      }
-    },
-    "unsupported transparent URL prefix" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "بادئة العنوان هذه غير مدعومة في إعادة الكتابة الشفافة."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "透過的な URL 書き換えでこの接頭辞は使用できません。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Этот префикс URL не поддерживается при прозрачной перезаписи."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "不支持透明改址中的这个网址前缀。"
-          }
-        }
-      }
-    },
     "Update all" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -27208,7 +22750,6 @@
       }
     },
     "Update all providers" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -27295,7 +22836,6 @@
       }
     },
     "Update proxy provider" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -27410,7 +22950,6 @@
       }
     },
     "Upload speed" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -27492,122 +23031,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "URL 无效"
-          }
-        }
-      }
-    },
-    "URL matched but conditions failed" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تطابق عنوان URL ولم تتحقق الشروط"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "URL は一致し条件を満たさなかったルール数"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "URL совпал, но условия не выполнены"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "URL 匹配但条件不符的规则数"
-          }
-        }
-      }
-    },
-    "URL pattern cannot be empty." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "نمط URL لا يمكن أن يكون فارغًا."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "URL パターンは空にできません。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Шаблон URL не может быть пустым."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "URL 模式不能为空。"
-          }
-        }
-      }
-    },
-    "URL pattern matching timed out." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "انتهت مهلة مطابقة نمط URL."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "URL パターンの照合がタイムアウトしました。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Истекло время сопоставления шаблона URL."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "URL 正则匹配超时。"
-          }
-        }
-      }
-    },
-    "URL Regex" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Regex لعنوان URL"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "URL 正規表現"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Регулярное выражение URL"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "URL 正则表达式"
           }
         }
       }
@@ -27757,35 +23180,6 @@
         }
       }
     },
-    "Use an HTTP or HTTPS sample URL without credentials." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "استخدم عنوان URL تجريبيًا عبر HTTP أو HTTPS بلا بيانات اعتماد."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "認証情報を含まない HTTP または HTTPS のサンプル URL を使用してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Используйте тестовый HTTP- или HTTPS-адрес без учётных данных."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请使用不含凭据的 HTTP 或 HTTPS 示例地址。"
-          }
-        }
-      }
-    },
     "Use full or profile. The profile mode requires explicit CIDRs in tun.route-address and does not support route sets or exclusions." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -27811,64 +23205,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请使用 full 或 profile。profile 模式要求在 tun.route-address 中明确列出 CIDR，不支持路由集或排除项。"
-          }
-        }
-      }
-    },
-    "Use meow-rs domain-list syntax, such as +.example.com or domain.com." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "استخدم صيغة domain-list الخاصة بـ meow-rs، مثل +.example.com أو domain.com."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "+.example.com や domain.com などの meow-rs domain-list 構文を使用してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Используйте синтаксис domain-list meow-rs, например +.example.com или domain.com."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用 meow-rs domain-list 语法，例如 +.example.com 或 domain.com。"
-          }
-        }
-      }
-    },
-    "Use synthetic samples without secrets. Network access, storage, notifications and proxy controls are disabled. Nothing is saved." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "استخدم بيانات تجريبية خالية من الأسرار. الوصول إلى الشبكة والتخزين والإشعارات والتحكم بالوكيل معطّلة. لا تُحفظ أي بيانات."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "機密情報を含まないテスト用データを使用してください。ネットワーク、ストレージ、通知、プロキシ操作は無効です。データは保存されません。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Используйте вымышленные данные без секретов. Сеть, хранилище, уведомления и управление прокси отключены. Данные не сохраняются."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请使用不含敏感信息的模拟样本。测试禁用网络、存储、通知和代理控制，不保存任何数据。"
           }
         }
       }
@@ -28337,7 +23673,6 @@
       }
     },
     "Waiting for updates" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -28771,64 +24106,6 @@
         }
       }
     },
-    "Wrapper built" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "بناء الغلاف"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ラッパーのビルド日時"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Сборка обёртки"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "封装层构建时间"
-          }
-        }
-      }
-    },
-    "Wrapper commit" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "كوميت الغلاف"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ラッパーコミット"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Коммит обёртки"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "封装层提交"
-          }
-        }
-      }
-    },
     "YAML" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -28858,35 +24135,6 @@
         }
       }
     },
-    "YAML is empty." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "محتوى YAML فارغ."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "YAML が空です。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "YAML пуст."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "YAML 内容为空。"
-          }
-        }
-      }
-    },
     "YAML · Line %lld" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -28912,35 +24160,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "YAML · 第 %lld 行"
-          }
-        }
-      }
-    },
-    "Yes" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "نعم"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "はい"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Да"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "是"
           }
         }
       }

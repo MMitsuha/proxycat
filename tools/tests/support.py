@@ -3,7 +3,8 @@
 import argparse
 import plistlib
 
-from tools.proxycat_build import cli, distribution
+from tools.proxycat_build import cli
+from tools.proxycat_build.config import BUNDLE_ID
 
 
 def command_runner(register):
@@ -19,7 +20,7 @@ def command_runner(register):
     return invoke
 
 
-def make_archive(path, platform="ios", *, version="1.2.3", build="42", bundle=distribution.BUNDLE_ID):
+def make_archive(path, platform="ios", *, version="1.2.3", build="42", bundle=BUNDLE_ID):
     app = path / "Products/Applications/ProxyCat.app"
     info = {"CFBundleIdentifier": bundle, "CFBundleShortVersionString": version,
             "CFBundleVersion": build}

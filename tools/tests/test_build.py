@@ -15,7 +15,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from tools.proxycat_build import app_icon, assets, meow, process, project, versions, xcode
+from tools.proxycat_build import assets, meow, process, project, versions, xcode
 from tools.proxycat_build.cli import _parser, main
 from tools.proxycat_build.config import BuildError
 
@@ -311,7 +311,7 @@ class XCFrameworkSliceTests(unittest.TestCase):
 
 
 class ProjectGenerationTests(unittest.TestCase):
-    def test_all_recreates_project_and_preserves_user_settings(self) -> None:
+    def test_setup_recreates_project_and_preserves_user_settings(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             bundle = root / "ProxyCat.xcodeproj"
@@ -340,7 +340,7 @@ class ProjectGenerationTests(unittest.TestCase):
                 }),
                 patch.object(project, "run", side_effect=generate),
             ):
-                self.assertEqual(main(["all"]), 0)
+                self.assertEqual(main(["setup"]), 0)
             self.assertEqual((bundle / "project.pbxproj").read_text(), "new")
             self.assertEqual(personal.read_text(), "breakpoints")
 
@@ -389,7 +389,7 @@ class MacOSInstallTests(unittest.TestCase):
             patch.object(xcode, "install_macos_app", return_value=installed) as install,
             patch.object(xcode, "open_macos_app") as launch,
         ):
-            self.assertEqual(main(["macos", "--install", "--run", "--team", "ABCDE12345"]), 0)
+            self.assertEqual(main(["build", "macos", "--install", "--run", "--team", "ABCDE12345"]), 0)
         build.assert_called_once_with(
             configuration="Release", team="ABCDE12345", adhoc=False, unsigned=False, derived_data=None
         )
@@ -445,14 +445,6 @@ class CliParserTests(unittest.TestCase):
             resolved = process.resolve_tool(relative)
             self.assertTrue(os.path.isabs(resolved))
             self.assertEqual(process.capture([resolved, "-c", "print(42)"], cwd=tmp), "42")
-
-    def test_app_icon_exports_without_touching_xcode_assets(self) -> None:
-        self.assertEqual(app_icon.OUT.parent, xcode.BUILD_DIR)
-        with patch(
-            "tools.proxycat_build.cli.write_app_icon", autospec=True, return_value=Path("preview.png")
-        ) as render:
-            self.assertEqual(main(["app-icon", "--output", "preview.png"]), 0)
-            render.assert_called_once_with(Path("preview.png"))
 
     def test_core_build_and_tools_target_the_same_platform_sets(self) -> None:
         parser = _parser()

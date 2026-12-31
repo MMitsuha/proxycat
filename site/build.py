@@ -1,4 +1,6 @@
 """Assemble the static documentation and its local assets using only Python."""
+import re
+import subprocess
 from html import escape
 from html.parser import HTMLParser
 from pathlib import Path
@@ -127,12 +129,47 @@ class Headings(HTMLParser):
             self.active = None
 
 
+def meow_version(root: Path = ROOT) -> str:
+    """Read the pinned meow-rs version from the submodule manifest or libmeow/Cargo.lock."""
+    manifest = root / "meow-rs" / "Cargo.toml"
+    if manifest.is_file():
+        section = manifest.read_text(encoding="utf-8").partition("[workspace.package]")[2].split("[", 1)[0]
+        match = re.search(r'^version\s*=\s*"([^"]+)"', section, re.MULTILINE)
+        if match:
+            return match[1]
+    lockfile = root / "libmeow" / "Cargo.lock"
+    if lockfile.is_file():
+        match = re.search(
+            r'\[\[package\]\]\s*\nname = "meow-common"\s*\nversion = "([^"]+)"',
+            lockfile.read_text(encoding="utf-8"),
+        )
+        if match:
+            return match[1]
+    raise RuntimeError("could not determine meow-rs version from meow-rs/Cargo.toml or libmeow/Cargo.lock")
+
+
+def meow_commit(root: Path = ROOT) -> str:
+    """Read the pinned meow-rs submodule commit from the repository gitlink."""
+    for command, pattern in (
+        (["git", "ls-files", "--stage", "--", "meow-rs"], r"160000 ([0-9a-f]{40}) 0\tmeow-rs"),
+        (["git", "ls-tree", "HEAD", "--", "meow-rs"], r"160000 commit ([0-9a-f]{40})\tmeow-rs"),
+    ):
+        result = subprocess.run(command, cwd=root, capture_output=True, text=True, check=False)
+        if result.returncode == 0:
+            match = re.fullmatch(pattern, result.stdout.strip())
+            if match:
+                return match[1]
+    raise RuntimeError("could not determine pinned meow-rs submodule commit")
+
+
 def crumb(title):
     return f'<div class="crumb"><a href="index.html">文档首页</a><span>/</span>{title}</div>'
 
 
-def article(slug):
-    body = (HERE / f"partials/{slug}.html").read_text()
+def article(slug, context=None):
+    body = (HERE / f"partials/{slug}.html").read_text(encoding="utf-8")
+    if context:
+        body = Template(body).substitute(context)
     headings = Headings()
     headings.feed(body)
     toc = "".join(f'<a href="#{escape(key)}">{escape(label)}</a>' for key, label in headings.items)
@@ -155,8 +192,12 @@ def build(out: Path = OUT) -> Path:
             copy2(ROOT / "assets" / f"{slug}.png", out / "assets")
     copy2(ROOT / "sample-profile.yaml", out)
     copytree(ROOT / "docs" / "examples", out / "examples")
-    layout = Template((HERE / "layout.html").read_text())
-    version = escape((ROOT / "VERSION").read_text().strip())
+    layout = Template((HERE / "layout.html").read_text(encoding="utf-8"))
+    version = escape((ROOT / "VERSION").read_text(encoding="utf-8").strip())
+    meow_context = {
+        "meow_commit": escape(meow_commit()),
+        "meow_version": escape(meow_version()),
+    }
     for slug, title in NAV.items():
         nav = []
         for key, label in NAV.items():
@@ -170,7 +211,7 @@ def build(out: Path = OUT) -> Path:
         elif slug == "gallery":
             content = gallery()
         else:
-            content = article(slug)
+            content = article(slug, meow_context if slug == "meow" else None)
         page = layout.substitute(title=title, version=version, description=f"ProxyCat {title} · iOS 与 macOS 原生 meow-rs 客户端",
                                  content=content, navigation="".join(nav), github=icon("github"), external=icon("external"))
         (out / f"{slug}.html").write_text(page)

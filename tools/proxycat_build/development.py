@@ -8,7 +8,7 @@ import re
 import tempfile
 from pathlib import Path
 
-from . import workflows, xcode
+from . import simulators, workflows, xcode
 from .config import (
     BUILD_DIR, DEFAULT_SCHEME, BuildError, absolute_path, add_configuration,
     add_derived_data, add_team, app_bundle_id, resolve_configuration, resolve_team,
@@ -25,16 +25,7 @@ _PROCESSES = {"app": "ProxyCat", "extension": "PcatExtension"}
 
 def _simulators() -> list[dict]:
     listing = run(["xcrun", "simctl", "list", "--json", "devices", "available"], capture=True)
-    try:
-        return [
-            {"platform": "sim", "udid": item["udid"], "name": item["name"],
-             "os": "iOS " + runtime.split(".iOS-")[-1].replace("-", "."), "state": item["state"]}
-            for runtime, items in json.loads(listing.stdout)["devices"].items()
-            if ".iOS-" in runtime
-            for item in items if item.get("isAvailable", True)
-        ]
-    except (ValueError, KeyError, TypeError, AttributeError) as error:
-        raise BuildError(f"invalid simctl device list: {error}") from error
+    return [item.as_device() for item in simulators.parse_devices(listing.stdout)]
 
 
 def _phones() -> list[dict]:

@@ -12,7 +12,7 @@ from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
-from tools.proxycat_build import cli, project, release, versions, workflows, xcode
+from tools.proxycat_build import changelog, cli, project, release, versions, workflows, xcode
 from tools.proxycat_build.config import BuildError
 
 _HISTORY = "## [1.2.3] - 2026-01-01\n\n### 变更\n\n- old  \n"
@@ -37,6 +37,7 @@ class ReleaseFixture(unittest.TestCase):
         }, clear=True))
         self.generate = self.stack.enter_context(patch.object(project, "generate"))
         self.stack.enter_context(patch.object(release, "ROOT", self.root))
+        self.stack.enter_context(patch.object(changelog, "ROOT", self.root))
 
     def command(self, *args: str):
         parser = cli._BuildParser(prog="build.py")
@@ -89,13 +90,13 @@ class VersionTests(ReleaseFixture):
             online.assert_called_with(platform="macos")
 
     def test_notes_select_one_section_and_reject_missing_or_ambiguous_versions(self) -> None:
-        self.assertEqual(release.notes(), _DRAFT)
-        self.assertEqual(release.notes("1.2.3"), "### 变更\n\n- old")
+        self.assertEqual(changelog.notes(), _DRAFT)
+        self.assertEqual(changelog.notes("1.2.3"), "### 变更\n\n- old")
         with self.assertRaises(BuildError):
-            release.notes("2.0.0")
+            changelog.notes("2.0.0")
         self.log.write_text(_LOG + _HISTORY, encoding="utf-8")
         with self.assertRaises(BuildError):
-            release.notes("1.2.3")
+            changelog.notes("1.2.3")
 
 
 class GitFixture(ReleaseFixture):
@@ -117,8 +118,8 @@ class LocalReleaseTests(GitFixture):
         head = self.git("rev-parse", "HEAD")
         self.command("release", "prepare", "1.3.0")
         self.assertEqual(self.version.read_bytes(), b"1.3.0\n")
-        self.assertEqual(release.notes("1.3.0"), _DRAFT)
-        self.assertEqual(release.notes(), "")
+        self.assertEqual(changelog.notes("1.3.0"), _DRAFT)
+        self.assertEqual(changelog.notes(), "")
         self.assertIn(f"## [1.3.0] - {date.today()}", self.log.read_text(encoding="utf-8"))
         self.assertTrue(self.log.read_bytes().endswith(_HISTORY.encode()))
         self.assertEqual(self.git("rev-parse", "HEAD"), head)
@@ -129,13 +130,13 @@ class LocalReleaseTests(GitFixture):
     def test_prepare_can_follow_matching_version_bump_without_an_intermediate_commit(self):
         self.command("version", "bump", "minor")
         self.command("release", "prepare", "1.3.0")
-        self.assertEqual(release.notes("1.3.0"), _DRAFT)
+        self.assertEqual(changelog.notes("1.3.0"), _DRAFT)
         self.assertEqual(self.version.read_text(), "1.3.0\n")
 
     def test_generate_error_restores_both_files(self) -> None:
         def fail(**kwargs):
             self.assertEqual(self.version.read_bytes(), b"1.2.4\n")
-            self.assertEqual(release.notes("1.2.4"), _DRAFT)
+            self.assertEqual(changelog.notes("1.2.4"), _DRAFT)
             raise BuildError("XcodeGen failed")
 
         self.generate.side_effect = fail
@@ -202,7 +203,7 @@ class LocalReleaseTests(GitFixture):
         curated = self.root / ".git" / "notes.md"
         curated.write_text("### 变更\n\n- Summary\n", encoding="utf-8")
         self.command("release", "prepare", "1.2.4", "--notes-file", str(curated))
-        self.assertEqual(release.notes("1.2.4"), "### 变更\n\n- Summary")
+        self.assertEqual(changelog.notes("1.2.4"), "### 变更\n\n- Summary")
         self.assertTrue(self.log.read_bytes().endswith(_HISTORY.encode()))
 
     def test_tag_refuses_uncommitted_preparation_and_creates_only_an_annotated_tag(self):

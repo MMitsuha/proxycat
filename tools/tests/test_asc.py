@@ -167,7 +167,7 @@ class TestFlightTests(StoreFixture):
     def test_preview_of_older_version_uses_its_archived_notes_without_signing(self):
         with (
             patch.object(testflight.versions, "marketing_version", return_value="2.0.0"),
-            patch.object(testflight.release, "notes", side_effect=lambda v=None: v or "unreleased"),
+            patch.object(testflight.changelog, "notes", side_effect=lambda v=None: v or "unreleased"),
         ):
             preview = testflight.notes("ios", version="1.1.0", preview=True)
         self.assertEqual(preview["text"], "1.1.0")
@@ -207,7 +207,7 @@ class TestFlightTests(StoreFixture):
         self.assertGreater(len(long_notes), 4000)
         with (
             patch.object(testflight.versions, "marketing_version", return_value="1.1.0"),
-            patch.object(testflight.release, "notes", return_value=long_notes),
+            patch.object(testflight.changelog, "notes", return_value=long_notes),
         ):
             preview = testflight.notes("ios", version="1.1.0", preview=True)
         self.assertEqual(preview["text"], f"### 新增\n\n{entry}")
@@ -216,7 +216,7 @@ class TestFlightTests(StoreFixture):
         multi_heading = f"### 新增\r\n\r\n{entry}\r\n\r\n### 变更\r\n\r\n### 修复\r\n\r\n- " + ("细节" * 1800)
         with (
             patch.object(testflight.versions, "marketing_version", return_value="1.1.0"),
-            patch.object(testflight.release, "notes", return_value=multi_heading),
+            patch.object(testflight.changelog, "notes", return_value=multi_heading),
         ):
             preview = testflight.notes("ios", version="1.1.0", preview=True)
         self.assertEqual(preview["text"], f"### 新增\r\n\r\n{entry}")
@@ -224,7 +224,7 @@ class TestFlightTests(StoreFixture):
         heading_only_prefix = "### 新增\n\n- " + ("长" * 4050)
         with (
             patch.object(testflight.versions, "marketing_version", return_value="1.1.0"),
-            patch.object(testflight.release, "notes", return_value=heading_only_prefix),
+            patch.object(testflight.changelog, "notes", return_value=heading_only_prefix),
             self.assertRaises(BuildError) as raised,
         ):
             testflight.notes("ios", version="1.1.0", preview=True)

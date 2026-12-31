@@ -1,5 +1,5 @@
 <h2 id="structure">读懂一份配置</h2>
-<p>ProxyCat 在 iOS 与 macOS 上运行固定版本的 <a href="https://github.com/MMitsuha/meow-rs/tree/5ace53975cb654b8d26b7359bbe7390cb2c7ef61">meow-rs</a>（v0.34.1）。选中一份配置，就是为 VPN 选定一份代理与分流 YAML。当 <code>mode</code> 为 <code>rule</code> 时，可以从 <code>rules</code> 里某条规则的最后一项向回查，确认连接最终走向哪个出口。</p>
+<p>ProxyCat 在 iOS 与 macOS 上运行固定版本的 <a href="https://github.com/MMitsuha/meow-rs/tree/$meow_commit">meow-rs</a>（v$meow_version）。选中一份配置，就是为 VPN 选定一份代理与分流 YAML。当 <code>mode</code> 为 <code>rule</code> 时，可以从 <code>rules</code> 里某条规则的最后一项向回查，确认连接最终走向哪个出口。</p>
 <ul>
   <li><code>tun</code> 和 <code>dns</code> 分别设置隧道 DNS 行为、局部路由与域名解析上游。</li>
   <li><code>proxies</code> 定义单个出站节点，<code>proxy-providers</code> 定义可供多个组引用的节点集合。</li>

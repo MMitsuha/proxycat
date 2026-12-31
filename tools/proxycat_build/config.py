@@ -29,6 +29,15 @@ BUILD_DIR = ROOT / "build"
 BUNDLE_ID = "io.proxycat.Pcat"
 PREVIEW_BUNDLE_ID = f"{BUNDLE_ID}.Preview"
 APPLE_PLATFORMS = ("ios", "macos")
+TUNNEL_EXTENSION = "PcatExtension"
+PLATFORM_TARGETS: dict[str, tuple[str, ...]] = {
+    "ios": ("", TUNNEL_EXTENSION, "PcatControl", "PcatWidget"),
+    "macos": ("", TUNNEL_EXTENSION),
+}
+
+
+def target_bundle_id(target: str = "") -> str:
+    return f"{BUNDLE_ID}.{target}" if target else BUNDLE_ID
 
 DEFAULT_GEO_BASE = (
     "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/refs/heads/release"

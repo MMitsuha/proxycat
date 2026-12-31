@@ -168,7 +168,13 @@ footer { border-top: 1px solid var(--line); margin-top: 56px; }
   .doc-card h3 { font-size: 18px; }
   .shot-art { height: 160px; }
 }
+.article > h2:first-child { margin-top: 0; }
+.short-label { display: none; }
 @media (max-width: 540px) {
+  .primary { justify-content: space-between; }
+  .primary a { padding-inline: 5px; }
+  .full-label { display: none; }
+  .short-label { display: inline; }
   .hero-copy { width: 100%; padding: 27px 24px 0; }
   .hero h1 { margin-top: 19px; font-size: 64px; }
   .hero h2 { font-size: 23px; }
@@ -196,12 +202,4 @@ footer { border-top: 1px solid var(--line); margin-top: 56px; }
   .shot-label p { font-size: 13px; }
   .article { font-size: 15px; }
   .article pre { padding: 16px; }
-}
-.article > h2:first-child { margin-top: 0; }
-.short-label { display: none; }
-@media (max-width: 540px) {
-  .primary { justify-content: space-between; }
-  .primary a { padding-inline: 5px; }
-  .full-label { display: none; }
-  .short-label { display: inline; }
 }

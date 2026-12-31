@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from . import asc, release, versions
+from . import asc, changelog, versions
 from .config import BuildError, add_platform
 
 
@@ -64,8 +64,8 @@ def _content(version: str, text: str | None, file: Path | None) -> str:
     if file is not None:
         text = file.expanduser().read_text(encoding="utf-8")
     if text is None:
-        draft = release.notes() if version == versions.marketing_version() else ""
-        text = draft or release.notes(version)
+        draft = changelog.notes() if version == versions.marketing_version() else ""
+        text = draft or changelog.notes(version)
         # Avoid cutting a long Markdown item in half when using the draft as a summary.
         if len(text) > 4000:
             end = text.rfind("\n- ", 0, 4000)

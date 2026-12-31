@@ -62,7 +62,6 @@ def doctor(*, target: str = "all") -> int:
         Check("python3", True, sys.executable),
         *(_tool(name) for name in ("git", "cargo", "rustc", "rustup", "cmake", "xcrun", "xcodegen", "xcodebuild")),
         _tool("rustfmt", required=False),
-        _tool("uv", required=False),
         _rust_targets(target),
         _submodule(),
         Check("MeowCore.xcframework", not missing, detail),

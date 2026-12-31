@@ -28,7 +28,7 @@ class QualityTests(unittest.TestCase):
             GEO_DIR=self.root / "geo", UI_DIR=self.root / "ui",
             XCFRAMEWORK_PATH=self.root / "MeowCore.xcframework",
         ))
-        stack.enter_context(patch.object(quality.release, "ROOT", self.root))
+        stack.enter_context(patch.object(quality.changelog, "ROOT", self.root))
         self.pin = stack.enter_context(patch.object(quality.meow, "verify_pin", return_value="abcdef"))
         self.require = stack.enter_context(patch.object(quality, "require", side_effect=lambda name, **kw: name))
         stack.enter_context(patch.object(quality.shutil, "which", side_effect=lambda name: name))

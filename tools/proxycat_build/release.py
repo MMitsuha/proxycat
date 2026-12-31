@@ -5,39 +5,12 @@ from __future__ import annotations
 import os
 import re
 import tempfile
-from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
-from . import github_packages, project, versions, workflows, xcode
+from . import changelog, github_packages, project, versions, workflows, xcode
 from .config import ROOT, BuildError, absolute_path, add_platform, add_team, nonempty_file
 from .process import require, run
-
-_NUMBER = r"(?:0|[1-9][0-9]*)"
-_VERSION = rf"{_NUMBER}\.{_NUMBER}\.{_NUMBER}"
-_UNRELEASED = "未发布"
-
-
-def _parts(value: str) -> tuple[int, ...]:
-    if not re.fullmatch(_VERSION, value):
-        raise BuildError(f"expected a version in X.Y.Z form, got {value!r}", exit_code=2)
-    return tuple(map(int, value.split(".")))
-
-
-def _read(path: Path) -> str:
-    if path.is_symlink() or not path.is_file():
-        raise BuildError(f"expected a regular file: {path}")
-    try:
-        # Keep historical changelog bytes, including CRLF and trailing spaces.
-        return path.read_bytes().decode("utf-8")
-    except (OSError, UnicodeError) as error:
-        raise BuildError(f"cannot read {path}: {error}") from error
-
-
-def _version() -> str:
-    value = _read(ROOT / "VERSION").strip()
-    _parts(value)
-    return value
 
 
 def _update(changes: dict[Path, str], *, regenerate: bool = False) -> None:
@@ -48,7 +21,7 @@ def _update(changes: dict[Path, str], *, regenerate: bool = False) -> None:
             backups = {}
             for path, text in changes.items():
                 previous = staged / (path.name + ".old")
-                previous.write_bytes(_read(path).encode("utf-8"))
+                previous.write_bytes(changelog.read_file(path).encode("utf-8"))
                 replacement = staged / path.name
                 replacement.write_bytes(text.encode("utf-8"))
                 for file in (previous, replacement):
@@ -63,7 +36,7 @@ def _update(changes: dict[Path, str], *, regenerate: bool = False) -> None:
                 conflicts = []
                 for path, previous in backups.items():
                     try:
-                        if _read(path) != changes[path]:
+                        if changelog.read_file(path) != changes[path]:
                             conflicts.append(path.name)
                         else:
                             previous.replace(path)
@@ -79,14 +52,14 @@ def _update(changes: dict[Path, str], *, regenerate: bool = False) -> None:
 
 
 def set_version(*, version: str) -> dict:
-    _parts(version)
+    changelog.parse_version(version)
     _update({ROOT / "VERSION": version + "\n"})
     print(f"VERSION set to {version}. Run 'python3 build.py project' to regenerate the project.")
     return {"version": version}
 
 
 def bump(*, part: str) -> dict:
-    components = list(_parts(_version()))
+    components = list(changelog.parse_version(changelog.read_version(ROOT)))
     index = ("major", "minor", "patch").index(part)
     components[index] += 1
     components[index + 1:] = [0] * (2 - index)
@@ -99,48 +72,6 @@ def _check_online(*, platform: str) -> dict:
     return check_version(platform=platform)
 
 
-@dataclass(frozen=True)
-class _Section:
-    start: int
-    end: int
-    day: date | None
-    body: str
-
-
-def _sections(text: str) -> dict[str, _Section]:
-    headings = list(re.finditer(r"^##[ \t]+([^\r\n]+)", text, re.MULTILINE))
-    result = {}
-    for index, heading in enumerate(headings):
-        title = heading[1].strip()
-        if title in (_UNRELEASED, f"[{_UNRELEASED}]"):
-            version, day = _UNRELEASED, None
-        else:
-            match = re.fullmatch(rf"\[({_VERSION})\] - ([0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}})", title)
-            if not match:
-                raise BuildError(f"invalid CHANGELOG.md heading: {title}")
-            version = match[1]
-            try:
-                day = date.fromisoformat(match[2])
-            except ValueError as error:
-                raise BuildError(f"invalid CHANGELOG.md date: {title}") from error
-        if version in result:
-            raise BuildError(f"duplicate CHANGELOG.md section: {version}")
-        end = headings[index + 1].start() if index + 1 < len(headings) else len(text)
-        result[version] = _Section(heading.start(), end, day, text[heading.end():end].strip())
-    if next(iter(result), None) != _UNRELEASED:
-        raise BuildError("CHANGELOG.md must start with a ## [未发布] section")
-    return result
-
-
-def notes(version: str | None = None) -> str:
-    """Return a single changelog body without its heading or adjacent releases."""
-    sections = _sections(_read(ROOT / "CHANGELOG.md"))
-    key = _UNRELEASED if version is None else version
-    if key not in sections:
-        raise BuildError(f"no CHANGELOG.md section for {key}")
-    return sections[key].body
-
-
 def _git(*args: str) -> str:
     return run(["git", *args], cwd=ROOT, capture=True, quiet=True).stdout.rstrip()
 
@@ -149,7 +80,7 @@ def _clean(*, preparing: str | None = None) -> None:
     files = ("VERSION", "CHANGELOG.md")
     paths = files if preparing else ()
     # A matching local version set/bump is already the exact intended result.
-    if preparing and _read(ROOT / "VERSION") == preparing + "\n":
+    if preparing and changelog.read_file(ROOT / "VERSION") == preparing + "\n":
         paths = ("CHANGELOG.md",)
     if _git("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none",
             "--", *paths):
@@ -175,12 +106,12 @@ def check(*, skip_tests: bool = False, team: str | None = None) -> dict:
     if (not any(re.match(r"^ [a-f0-9]+ meow-rs(?: |$)", line) for line in modules)
             or any(not line.startswith(" ") for line in modules)):
         raise BuildError("initialize and check out the pinned submodules before release")
-    version = _version()
+    version = changelog.read_version(ROOT)
     _check_override(version)
     build = versions.build_number(root=ROOT)
     if not re.fullmatch(r"[1-9][0-9]*", build):
         raise BuildError(f"invalid build number: {build!r}")
-    _sections(_read(ROOT / "CHANGELOG.md"))
+    changelog.parse_sections(changelog.read_file(ROOT / "CHANGELOG.md"))
     print(f"==> Clean checkout, pinned submodules, version {version} (build {build})")
     from .signing import doctor
 
@@ -195,59 +126,45 @@ def check(*, skip_tests: bool = False, team: str | None = None) -> dict:
             "tests": "skipped" if skip_tests else "passed"}
 
 
-def _validate_notes(body: str) -> None:
-    groups = re.split(r"^###[ \t]+([^\r\n]+)", body, flags=re.MULTILINE)
-    if groups[0].strip() or len(groups) == 1 or re.search(r"^#{1,2}(?:\s|$)", body, re.MULTILINE):
-        raise BuildError("release notes must contain ### 新增 / 变更 / 修复 / 移除 groups")
-    seen = set()
-    for name, entries in zip(groups[1::2], groups[2::2]):
-        name = name.strip()
-        if name not in ("新增", "变更", "修复", "移除") or name in seen:
-            raise BuildError(f"unexpected or duplicate release notes group: {name}")
-        if not re.search(r"^-\s+\S", entries, re.MULTILINE):
-            raise BuildError(f"missing release notes in group: {name}")
-        seen.add(name)
-
-
 def prepare(*, version: str, notes_file: Path | None = None) -> dict:
-    target = _parts(version)
+    target = changelog.parse_version(version)
     _check_override(version)
     _clean(preparing=version)
     _unused_tag(version)
     log = ROOT / "CHANGELOG.md"
-    text = _read(log)
-    sections = _sections(text)
-    if target < _parts(_version()) or any(
-        target <= _parts(name) for name in sections if name != _UNRELEASED
+    text = changelog.read_file(log)
+    sections = changelog.parse_sections(text)
+    if target < changelog.parse_version(changelog.read_version(ROOT)) or any(
+        target <= changelog.parse_version(name) for name in sections if name != changelog.UNRELEASED
     ):
         raise BuildError(f"{version} would downgrade VERSION or overlap a published release")
-    draft = sections[_UNRELEASED]
-    _validate_notes(draft.body)
+    draft = sections[changelog.UNRELEASED]
+    changelog.validate_notes(draft.body)
     body = draft.body
     if notes_file:
-        body = _read(notes_file.expanduser()).strip()
-        _validate_notes(body)
+        body = changelog.read_file(notes_file.expanduser()).strip()
+        changelog.validate_notes(body)
     day = date.today().isoformat()
-    entry = f"## [未发布]\n\n## [{version}] - {day}\n\n{body}\n\n"
+    entry = f"## [{changelog.UNRELEASED}]\n\n## [{version}] - {day}\n\n{body}\n\n"
     updated = text[:draft.start] + entry + text[draft.end:]
     _update({ROOT / "VERSION": version + "\n", log: updated}, regenerate=True)
     print(f"Prepared ProxyCat {version} for {day}. Review and commit VERSION and CHANGELOG.md.")
     return {"version": version, "date": day}
 
 
-def _archive(revision: str, version: str) -> _Section:
+def _archive(revision: str, version: str) -> changelog.Section:
     """Validate the Git object being tagged or published, independently of the checkout."""
     if _git("show", f"{revision}:VERSION").strip() != version:
         raise BuildError(f"committed VERSION must match tag {version}")
-    sections = _sections(_git("show", f"{revision}:CHANGELOG.md"))
-    if sections[_UNRELEASED].body or list(sections)[1:2] != [version]:
+    sections = changelog.parse_sections(_git("show", f"{revision}:CHANGELOG.md"))
+    if sections[changelog.UNRELEASED].body or list(sections)[1:2] != [version]:
         raise BuildError(f"archive all pending notes as the latest release {version} before tagging")
-    _validate_notes(sections[version].body)
+    changelog.validate_notes(sections[version].body)
     return sections[version]
 
 
 def tag(*, version: str) -> dict:
-    _parts(version)
+    changelog.parse_version(version)
     _clean()
     _unused_tag(version)
     head = _git("rev-parse", "--verify", "HEAD")
@@ -260,7 +177,7 @@ def tag(*, version: str) -> dict:
 
 def verify_tag(*, version: str, commit: str | None = None) -> dict:
     """Bind a release run to the pushed tag, its checkout and its prepared changelog."""
-    _parts(version)
+    changelog.parse_version(version)
     ref = f"refs/tags/{version}"
     if _git("cat-file", "-t", ref) != "tag":
         raise BuildError(f"{version} must be an annotated tag")
@@ -279,7 +196,7 @@ def verify_tag(*, version: str, commit: str | None = None) -> dict:
 
 
 def package(*, output: Path | None = None) -> list[Path]:
-    version = _version()
+    version = changelog.read_version(ROOT)
     _check_override(version)
     return github_packages.build(version, output=output)
 
@@ -319,8 +236,8 @@ def github(
     *, version: str | None = None, assets: list[Path] | None = None,
     packages_dir: Path | None = None, notes_file: Path | None = None, draft: bool = False,
 ) -> dict:
-    version = version or _version()
-    _parts(version)
+    version = version or changelog.read_version(ROOT)
+    changelog.parse_version(version)
     if packages_dir is not None:
         packages = _packages(list(github_packages.paths(packages_dir, version)))
         local = verify_tag(version=version)["object"]
@@ -328,7 +245,7 @@ def github(
         packages = _packages(assets or [])
         local = _git("rev-parse", "--verify", f"refs/tags/{version}^{{tag}}")
     archived = _archive(local, version)
-    body = _read(notes_file.expanduser()).strip() if notes_file else archived.body
+    body = changelog.read_file(notes_file.expanduser()).strip() if notes_file else archived.body
     if not body:
         raise BuildError("empty GitHub release notes")
     if packages_dir is not None:

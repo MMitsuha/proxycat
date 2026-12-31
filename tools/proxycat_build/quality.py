@@ -7,7 +7,7 @@ import re
 import shutil
 from pathlib import Path
 
-from . import meow, release, workflows, xcode
+from . import changelog, meow, workflows, xcode
 from .config import (
     BUILD_DIR, GEO_DIR, LIBMEOW_DIR, ROOT, UI_DIR, XCFRAMEWORK_PATH,
     BuildError, absolute_path, add_derived_data, human_size,
@@ -186,8 +186,8 @@ def ci(
     print("==> Checking staged and unstaged changes, version and changelog")
     run(["git", "diff", "--check"], cwd=ROOT)
     run(["git", "diff", "--cached", "--check"], cwd=ROOT)
-    version = release._version()
-    release.notes()
+    version = changelog.read_version(ROOT)
+    changelog.notes(root=ROOT)
     result = {"version": version, "tests": []}
     if lint:
         result["lint"] = check_sources()
