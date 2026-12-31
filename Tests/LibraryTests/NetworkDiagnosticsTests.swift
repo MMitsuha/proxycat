@@ -107,6 +107,72 @@ struct NetworkDiagnosticsTests {
         #expect(coordinator.appliedProfileID == id)
         #expect(coordinator.configurationRevision == 1)
     }
+
+    @Test func systemDNSRunsConcurrentlyWithoutHeadOfLineBlocking() async throws {
+        let entered = AsyncStream<Void>.makeStream()
+        let releaseStalled = DispatchSemaphore(value: 0)
+        defer { releaseStalled.signal() }
+
+        let stalledTask = Task {
+            try await DNSLookup.system("stalled.example", type: .a, timeout: 0.25) { _, _ in
+                entered.continuation.yield(())
+                entered.continuation.finish()
+                _ = releaseStalled.wait(timeout: .now() + .seconds(5))
+                return ["198.51.100.1"]
+            }
+        }
+
+        // Wait until query 1 is actively executing inside the resolver queue.
+        var iterator = entered.stream.makeAsyncIterator()
+        _ = await iterator.next()
+
+        // Query 2 must complete immediately without waiting for query 1 to unblock.
+        let started = ContinuousClock.now
+        let fast = try await DNSLookup.system("fast.example", type: .a, timeout: 2) { _, _ in
+            ["192.0.2.42"]
+        }
+        #expect(fast == ["192.0.2.42"])
+        #expect(ContinuousClock.now - started < .milliseconds(500))
+
+        do {
+            _ = try await stalledTask.value
+            Issue.record("Expected stalled DNS query to time out")
+        } catch let error as URLError {
+            #expect(error.code == .timedOut)
+        }
+    }
+
+    @Test func settingsChangeCoordinatorSuppressesErrorWhenTunnelStopsMidReload() async {
+        var state = SettingsChangeCoordinator.Availability.ready
+        var errors: [String] = []
+        let coordinator = SettingsChangeCoordinator(
+            center: .init(),
+            availability: { state },
+            refreshLogLevel: {},
+            reload: {
+                state = .stopped
+                throw URLError(.networkConnectionLost)
+            }
+        )
+        coordinator.onError = { errors.append($0) }
+
+        let result = await coordinator.applySelection()
+        #expect(result == .selected)
+        #expect(errors.isEmpty)
+
+        // When still ready, reload failures must still surface to `onError`.
+        state = .ready
+        let failing = SettingsChangeCoordinator(
+            center: .init(),
+            availability: { state },
+            refreshLogLevel: {},
+            reload: { throw URLError(.networkConnectionLost) }
+        )
+        failing.onError = { errors.append($0) }
+        let failedResult = await failing.applySelection()
+        #expect(failedResult == .failed)
+        #expect(errors.count == 1)
+    }
 }
 
 private final class DiagnosticProtocol: URLProtocol {

@@ -99,4 +99,53 @@ import Testing
         #expect(second.url.lastPathComponent.hasPrefix("proxycat-"))
         #expect(second.url.lastPathComponent.hasSuffix("-1.log"))
     }
+
+    @Test func activeLogMarkerReflectsLiveSessionAndCleansUpAfterCrash() throws {
+        let marker = tempDir.appendingPathComponent(AppConfiguration.activeProxyCatLogMarkerFileName)
+        let liveness = tempDir.appendingPathComponent(AppConfiguration.activeProxyCatLogLivenessFileName)
+
+        // 1. Live session: marker is reported active while the persistence instance holds the FIFO open.
+        let livePath: String = try {
+            let persistence = ProxyCatLogPersistence(minimumLevel: { .info })
+            let path = try persistence.start(directory: tempDir)
+            #expect(FileManager.default.fileExists(atPath: marker.path))
+            #expect(try TunnelActivity.isRunning(at: liveness))
+            #expect(FilePath.activeLogFilePaths(in: tempDir) == [path])
+
+            let listedWhileLive = StorageMaintenance.savedLogs(
+                in: tempDir,
+                activePaths: FilePath.activeLogFilePaths(in: tempDir),
+                policy: .keepAll
+            )
+            #expect(listedWhileLive.first?.isActive == true)
+
+            // Drop `persistence` WITHOUT calling `stop()` to simulate an extension crash/jetsam:
+            // `.active-proxycat-log-path` stays on disk, while the kernel closes the FIFO reader fd.
+            return path
+        }()
+
+        // 2. Post-crash: marker file still exists on disk, but FIFO probe returns ENXIO -> stale.
+        #expect(FileManager.default.fileExists(atPath: marker.path))
+        #expect(try !TunnelActivity.isRunning(at: liveness))
+        #expect(FilePath.activeLogFilePaths(in: tempDir).isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: marker.path))
+
+        // 3. Crashed session's log file is no longer pinned as LIVE and is eligible for pruning.
+        let newer = (10...20).map { tempDir.appendingPathComponent("proxycat-20990101-1200\($0).log") }
+        for url in newer { try Data().write(to: url) }
+        let afterPrune = StorageMaintenance.savedLogs(
+            in: tempDir,
+            activePaths: FilePath.activeLogFilePaths(in: tempDir),
+            policy: .last10
+        )
+        #expect(afterPrune.allSatisfy { !$0.isActive })
+        #expect(!FileManager.default.fileExists(atPath: livePath))
+
+        // 4. Legacy stale marker without any companion FIFO is also treated as stale and removed.
+        let legacyLog = newer[0]
+        try Data((legacyLog.path + "\n").utf8).write(to: marker)
+        try? FileManager.default.removeItem(at: liveness)
+        #expect(FilePath.activeLogFilePaths(in: tempDir).isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: marker.path))
+    }
 }

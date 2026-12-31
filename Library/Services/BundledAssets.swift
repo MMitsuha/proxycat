@@ -168,16 +168,17 @@ public enum BundledAssets {
     private static let legacyInstallLockFileName = ".bundled-assets.lock"
     private static let processLock = NSLock()
 
-    /// Serializes concurrent installs within the same process via an
-    /// in-memory lock and coordinates best-effort across the host app and
-    /// Network Extension using a lock-free named FIFO. Avoids `flock`/
-    /// `O_EXLOCK` on the shared App Group container so iOS RunningBoard
-    /// can never terminate a suspended process with `0xdead10cc`; atomic
-    /// `rename(2)` / `renamex_np(2)` keep concurrent installs safe even if
-    /// both processes race past the FIFO probe.
-    private static func withInstallCoordination<T>(
+    /// Serializes concurrent installs and cache maintenance within the same
+    /// process via an in-memory lock and coordinates best-effort across the
+    /// host app and Network Extension using a lock-free named FIFO. Avoids
+    /// `flock`/`O_EXLOCK` on the shared App Group container so iOS
+    /// RunningBoard can never terminate a suspended process with `0xdead10cc`;
+    /// atomic `rename(2)` / `renamex_np(2)` keep concurrent installs safe even
+    /// if both processes race past the FIFO probe.
+    static func withInstallCoordination<T>(
         in directory: URL,
-        fm: FileManager,
+        fm: FileManager = .default,
+        timeout: TimeInterval = 3,
         body: () throws -> T
     ) rethrows -> T {
         try processLock.withLock {
@@ -188,7 +189,7 @@ public enum BundledAssets {
 
             // If another process currently holds the FIFO read end, wait
             // briefly so we do not duplicate tens of megabytes of copies.
-            let deadline = Date().addingTimeInterval(3)
+            let deadline = Date().addingTimeInterval(timeout)
             while Date() < deadline {
                 let probe = Darwin.open(fifoPath, O_WRONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
                 if probe >= 0 {
@@ -337,10 +338,21 @@ public enum BundledAssets {
         return true
     }
 
-    private static func temporaryInstallURL(for destination: URL) -> URL {
+    static func temporaryInstallURL(for destination: URL) -> URL {
         destination
             .deletingLastPathComponent()
             .appendingPathComponent(".\(destination.lastPathComponent).\(UUID().uuidString).tmp")
+    }
+
+    /// Recognizes hidden staging files/directories created by
+    /// `temporaryInstallURL(for:)` so `StorageMaintenance.clearCache` never
+    /// deletes an in-flight install staged by another process.
+    static func isInstallStagingFileName(_ name: String) -> Bool {
+        guard name.hasPrefix("."), name.hasSuffix(".tmp") else { return false }
+        let trimmed = name.dropFirst().dropLast(4)
+        guard let dot = trimmed.lastIndex(of: "."), dot != trimmed.startIndex else { return false }
+        let uuidPart = trimmed[trimmed.index(after: dot)...]
+        return UUID(uuidString: String(uuidPart)) != nil
     }
 
     private static func discover() -> [BundledAsset] {

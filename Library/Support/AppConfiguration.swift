@@ -58,6 +58,7 @@ public enum AppConfiguration {
 
     public static let proxyCatLogFilePrefix = "proxycat-"
     public static let activeProxyCatLogMarkerFileName = ".active-proxycat-log-path"
+    public static let activeProxyCatLogLivenessFileName = ".active-proxycat-log.fifo"
     public static let profileIndexFileName = "index.json"
 
     /// Posted by RuntimeSettings when the user changes a runtime

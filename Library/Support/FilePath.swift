@@ -75,15 +75,41 @@ public enum FilePath {
         logsDirectory.appendingPathComponent(AppConfiguration.activeProxyCatLogMarkerFileName)
     }
 
+    public static var activeProxyCatLogLivenessFile: URL {
+        logsDirectory.appendingPathComponent(AppConfiguration.activeProxyCatLogLivenessFileName)
+    }
+
     public static func activeLogFilePaths() -> Set<String> {
-        guard let path = activeLogPath(from: activeProxyCatLogMarkerFile) else { return [] }
+        activeLogFilePaths(in: logsDirectory)
+    }
+
+    static func activeLogFilePaths(in directory: URL) -> Set<String> {
+        let marker = directory.appendingPathComponent(AppConfiguration.activeProxyCatLogMarkerFileName)
+        let liveness = directory.appendingPathComponent(AppConfiguration.activeProxyCatLogLivenessFileName)
+        guard let path = activeLogPath(from: marker, liveness: liveness, logsDirectory: directory) else {
+            return []
+        }
         return [path]
     }
 
-    private static func activeLogPath(from marker: URL) -> String? {
+    private static func activeLogPath(from marker: URL, liveness: URL, logsDirectory: URL) -> String? {
         guard let data = try? Data(contentsOf: marker),
               let raw = String(data: data, encoding: .utf8)
         else { return nil }
+
+        // `ProxyCatLogPersistence.start` opens the companion FIFO read end
+        // before writing the marker file. When the owning process crashes or
+        // is jetsammed, the kernel closes the read end so `O_WRONLY|O_NONBLOCK`
+        // returns ENXIO, proving the marker is stale and safe to remove.
+        let isLive = (try? TunnelActivity.isRunning(at: liveness)) == true
+        guard isLive else {
+            if (try? TunnelActivity.isRunning(at: liveness)) != true,
+               (try? Data(contentsOf: marker)) == data {
+                try? FileManager.default.removeItem(at: marker)
+            }
+            return nil
+        }
+
         return resolvedActiveLogPath(
             storedPath: raw.trimmed,
             logsDirectory: logsDirectory

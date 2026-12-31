@@ -289,6 +289,81 @@ import Testing
         #expect(StorageMaintenance.cacheSize(in: working) == 0)
     }
 
+    @Test func clearCacheCoordinatesWithBundledAssetsAndSkipsStagingTmpFiles() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        let working = root.appendingPathComponent("working", isDirectory: true)
+        try fm.createDirectory(at: working, withIntermediateDirectories: true)
+
+        // Verify staging filename detection.
+        let stagingFile = BundledAssets.temporaryInstallURL(for: working.appendingPathComponent("Country.mmdb"))
+        let stagingDir = BundledAssets.temporaryInstallURL(for: working.appendingPathComponent("ui"))
+        let backupStaging = BundledAssets.temporaryInstallURL(
+            for: working.appendingPathComponent(BundledAssets.legacyUIBackup)
+        )
+        #expect(BundledAssets.isInstallStagingFileName(stagingFile.lastPathComponent))
+        #expect(BundledAssets.isInstallStagingFileName(stagingDir.lastPathComponent))
+        #expect(BundledAssets.isInstallStagingFileName(backupStaging.lastPathComponent))
+        #expect(!BundledAssets.isInstallStagingFileName("provider_cache.tmp"))
+        #expect(!BundledAssets.isInstallStagingFileName(".not-a-uuid.tmp"))
+        #expect(!BundledAssets.isInstallStagingFileName(".\(UUID().uuidString).tmp"))
+
+        try Data(repeating: 0x11, count: 4096).write(to: stagingFile)
+        try fm.createDirectory(at: stagingDir, withIntermediateDirectories: true)
+        try Data(repeating: 0x22, count: 4096).write(to: stagingDir.appendingPathComponent("index.html"))
+        let normalCache = working.appendingPathComponent("provider_cache.tmp")
+        try Data(repeating: 0x33, count: 4096).write(to: normalCache)
+
+        let sizeBefore = StorageMaintenance.cacheSize(in: working)
+        #expect(sizeBefore > 0)
+        try StorageMaintenance.clearCache(in: working)
+        #expect(!fm.fileExists(atPath: normalCache.path))
+        #expect(fm.fileExists(atPath: stagingFile.path))
+        #expect(fm.fileExists(atPath: stagingDir.appendingPathComponent("index.html").path))
+        #expect(StorageMaintenance.cacheSize(in: working) == 0)
+
+        // Stress concurrent BundledAssets.installIfNeeded + StorageMaintenance.clearCache
+        // alongside rapid unlinks to verify ENOENT does not abort cleanup or break installs.
+        let geoSource = root.appendingPathComponent("geoip.dat")
+        let payload = Data(repeating: 0x5A, count: 128 * 1024)
+        try payload.write(to: geoSource)
+        let geoAsset = BundledAsset(
+            id: "geoip.dat",
+            kind: .geo,
+            displayName: "geoip.dat",
+            bundleURL: geoSource,
+            bundledSize: Int64(payload.count),
+            isDirectory: false
+        )
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask {
+                for _ in 0..<5 {
+                    _ = BundledAssets.installIfNeeded(
+                        assets: [geoAsset],
+                        workingDirectory: working,
+                        includeExternalUI: false
+                    )
+                }
+            }
+            group.addTask {
+                for i in 0..<20 {
+                    let ephemeral = working.appendingPathComponent("ephemeral-\(i).cache")
+                    try? Data("x".utf8).write(to: ephemeral)
+                    try? FileManager.default.removeItem(at: ephemeral)
+                }
+            }
+            group.addTask {
+                for _ in 0..<5 {
+                    try StorageMaintenance.clearCache(in: working, additionalProtected: ["geoip.dat"])
+                }
+            }
+            try await group.waitForAll()
+        }
+        #expect(try Data(contentsOf: working.appendingPathComponent("geoip.dat")) == payload)
+    }
+
     @Test func captureDirectoryRejectsAliases() throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)

@@ -5,8 +5,13 @@ import os
 
 extension Error {
     var isFileNotFound: Bool {
-        guard let error = self as? CocoaError else { return false }
-        return error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile
+        if let error = self as? CocoaError {
+            return error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile
+        }
+        if let error = self as? POSIXError {
+            return error.code == .ENOENT
+        }
+        return false
     }
 
     var isCancellation: Bool {

@@ -114,8 +114,8 @@ final class WebConfigRouter {
             try store.setActive(profile)
             result = .selected
         }
-        guard store.active == profile else { throw ProfileError.contentChanged }
-        var summary = profileSummary(profile)
+        guard let active = store.active, active.id == profile.id else { throw ProfileError.contentChanged }
+        var summary = profileSummary(active)
         summary.application = result
         return .json(summary)
     }

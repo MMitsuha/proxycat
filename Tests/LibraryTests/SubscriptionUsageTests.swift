@@ -140,8 +140,8 @@ import Testing
     }
 
     @MainActor @Test func importsAndRefreshesUsageWithoutReplacingEditsOrReloadingTheTunnel() async throws {
-        URLProtocol.registerClass(UsageProtocol.self)
-        defer { URLProtocol.unregisterClass(UsageProtocol.self) }
+        RemoteProfileFetcher.registerProtocolClass(UsageProtocol.self)
+        defer { RemoteProfileFetcher.unregisterProtocolClass(UsageProtocol.self) }
         defer { try? FileManager.default.removeItem(at: root) }
         let store = makeStore()
         let manual = SubscriptionValues(quotaBytes: 500, resetsAt: now)
@@ -175,8 +175,8 @@ import Testing
     }
 
     @MainActor @Test func headerChangesPersistEvenWithUnchangedYAMLAndFailuresKeepLastReport() async throws {
-        URLProtocol.registerClass(UsageProtocol.self)
-        defer { URLProtocol.unregisterClass(UsageProtocol.self) }
+        RemoteProfileFetcher.registerProtocolClass(UsageProtocol.self)
+        defer { RemoteProfileFetcher.unregisterProtocolClass(UsageProtocol.self) }
         defer { try? FileManager.default.removeItem(at: root) }
         let store = makeStore()
         var first = Profile(name: "Plan", fileName: "plan.yaml", remoteURL: url)

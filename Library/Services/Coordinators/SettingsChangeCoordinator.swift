@@ -155,6 +155,10 @@ public final class SettingsChangeCoordinator {
                         needsReload = true
                         return .pending
                     }
+                    if availability() == .stopped {
+                        needsReload = false
+                        return .selected
+                    }
                     onError?(error.localizedDescription)
                     result = .failed
                 }

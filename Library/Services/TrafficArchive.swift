@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import os
 
 /// Only the extension accumulates bytes. The host can change consent or
 /// reset the archive at any time, including while a day is still dirty.
@@ -126,18 +127,130 @@ struct TrafficArchive {
         try JSONFileStore.save(value, to: url.path)
     }
 
+    static func openLockFile(in directory: URL) throws -> Int32 {
+        let fd = Darwin.open(
+            directory.appendingPathComponent(".lock").path,
+            O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC,
+            0o600
+        )
+        guard fd >= 0 else { throw POSIXError.currentErrno }
+        return fd
+    }
+
     /// Policy and day files live in two processes. Never wait indefinitely
     /// for a suspended peer. A missed tick is covered by cumulative counters.
-    private static func locked(_ directory: URL, retry: Bool, operation: () throws -> Void) throws {
-        let fd = Darwin.open(directory.appendingPathComponent(".lock").path, O_CREAT | O_RDWR | O_NOFOLLOW, 0o600)
-        guard fd >= 0 else { throw POSIXError.currentErrno }
+    /// On iOS, guard the critical section with an expiring activity so
+    /// RunningBoard does not suspend the process while `flock` is held
+    /// (`0xdead10cc`), aborting promptly if the activity expires.
+    static func locked(
+        _ directory: URL,
+        retry: Bool,
+        isExpired: () -> Bool = { false },
+        operation: () throws -> Void
+    ) throws {
+        #if os(iOS)
+        let gate = ExpiringActivityGate()
+        try gate.run(using: { handler in
+            ProcessInfo.processInfo.performExpiringActivity(
+                withReason: "ProxyCat Traffic Archive",
+                using: handler
+            )
+        }) {
+            try acquireAndRun(
+                in: directory,
+                retry: retry,
+                isExpired: { gate.isExpired || isExpired() },
+                operation: operation
+            )
+        }
+        #else
+        try acquireAndRun(in: directory, retry: retry, isExpired: isExpired, operation: operation)
+        #endif
+    }
+
+    private static func acquireAndRun(
+        in directory: URL,
+        retry: Bool,
+        isExpired: () -> Bool,
+        operation: () throws -> Void
+    ) throws {
+        guard !isExpired() else { throw CancellationError() }
+        let fd = try openLockFile(in: directory)
         defer { Darwin.close(fd) }
         let deadline = ContinuousClock.now + .milliseconds(250)
         while flock(fd, LOCK_EX | LOCK_NB) != 0 {
-            guard retry, errno == EWOULDBLOCK, ContinuousClock.now < deadline else { throw POSIXError.currentErrno }
+            let err = errno
+            if isExpired() { throw CancellationError() }
+            guard retry, err == EWOULDBLOCK, ContinuousClock.now < deadline else {
+                throw POSIXError(POSIXErrorCode(rawValue: err) ?? .EIO)
+            }
             usleep(5_000)
+            if isExpired() { throw CancellationError() }
         }
+        defer { flock(fd, LOCK_UN) }
+        guard !isExpired() else { throw CancellationError() }
         try operation()
+    }
+}
+
+/// Bridges `ProcessInfo.performExpiringActivity` around synchronous critical
+/// sections so the expiring background assertion stays held until the lock fd
+/// has been closed, and expiration aborts lock acquisition immediately.
+final class ExpiringActivityGate: @unchecked Sendable {
+    private let state = OSAllocatedUnfairLock(initialState: State())
+    private let began = DispatchSemaphore(value: 0)
+    private let finished = DispatchSemaphore(value: 0)
+
+    private struct State {
+        var started = false
+        var expired = false
+        var waitingForCompletion = false
+    }
+
+    var isExpired: Bool {
+        state.withLock(\.expired)
+    }
+
+    func run(
+        using startActivity: (@escaping @Sendable (Bool) -> Void) -> Void,
+        body: () throws -> Void
+    ) throws {
+        startActivity { expired in
+            if expired {
+                let shouldSignalBegin = self.state.withLock { state -> Bool in
+                    state.expired = true
+                    guard !state.started else { return false }
+                    state.started = true
+                    return true
+                }
+                if shouldSignalBegin {
+                    self.began.signal()
+                }
+                return
+            }
+
+            let shouldRun = self.state.withLock { state -> Bool in
+                guard !state.started else { return false }
+                state.started = true
+                state.waitingForCompletion = true
+                return true
+            }
+            guard shouldRun else { return }
+            self.began.signal()
+            self.finished.wait()
+        }
+
+        began.wait()
+        let mustSignalFinished = state.withLock(\.waitingForCompletion)
+        defer {
+            if mustSignalFinished {
+                finished.signal()
+            }
+        }
+        guard !isExpired else {
+            throw CancellationError()
+        }
+        try body()
     }
 }
 

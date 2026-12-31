@@ -85,20 +85,41 @@ public enum DNSLookup {
     }
 
     // Keep blocking system resolution off both the main actor and the
-    // cooperative executor. Bound the wait even when a resolver stalls.
-    private static let queue = DispatchQueue(label: "io.proxycat.system-dns", qos: .userInitiated)
+    // cooperative executor. A concurrent queue prevents one stalled
+    // `getaddrinfo()` call from head-of-line blocking subsequent queries,
+    // while the semaphore bounds the total blocked threads under stalls.
+    private static let queue = DispatchQueue(
+        label: "io.proxycat.system-dns",
+        qos: .userInitiated,
+        attributes: .concurrent
+    )
+    private static let concurrencyLimit = DispatchSemaphore(value: 8)
 
     public static func system(_ host: String, type: DNSRecordType? = nil) async throws -> [String] {
+        try await system(host, type: type, timeout: 6, resolve: addresses)
+    }
+
+    static func system(
+        _ host: String,
+        type: DNSRecordType? = nil,
+        timeout: TimeInterval = 6,
+        resolve: @escaping @Sendable (String, Int32) -> [String] = addresses
+    ) async throws -> [String] {
         guard let host = name(host), type?.isAddress != false else { throw URLError(.badURL) }
         try Task.checkCancellation()
         let (results, continuation) = AsyncStream<[String]>.makeStream(bufferingPolicy: .bufferingNewest(1))
-        let deadline = DispatchTime.now() + 6
+        let deadline = DispatchTime.now() + timeout
+        let family: Int32 = type == .a ? AF_INET : type == .aaaa ? AF_INET6 : AF_UNSPEC
         queue.async {
             defer { continuation.finish() }
+            guard concurrencyLimit.wait(timeout: deadline) == .success else { return }
+            defer { concurrencyLimit.signal() }
             guard .now() < deadline else { return }
-            continuation.yield(addresses(host: host, family: type == .a ? AF_INET : type == .aaaa ? AF_INET6 : AF_UNSPEC))
+            continuation.yield(resolve(host, family))
         }
-        DispatchQueue.global().asyncAfter(deadline: deadline) { continuation.finish() }
+        let timeoutWork = DispatchWorkItem { continuation.finish() }
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: deadline, execute: timeoutWork)
+        defer { timeoutWork.cancel() }
         for await addresses in results {
             try Task.checkCancellation()
             guard !addresses.isEmpty else { throw URLError(.cannotFindHost) }

@@ -7,6 +7,8 @@ public final class ProxyCatLogPersistence: @unchecked Sendable {
     private let minimumLevel: @Sendable () -> LogLevel
     private var current: PersistentLogFile?
     private var markerURL: URL?
+    private var livenessURL: URL?
+    private var livenessHandle: FileHandle?
 
     init(minimumLevel: @escaping @Sendable () -> LogLevel) {
         self.minimumLevel = minimumLevel
@@ -24,6 +26,7 @@ public final class ProxyCatLogPersistence: @unchecked Sendable {
             sessionName: "proxycat"
         )
         let marker = directory.appendingPathComponent(AppConfiguration.activeProxyCatLogMarkerFileName)
+        let liveness = directory.appendingPathComponent(AppConfiguration.activeProxyCatLogLivenessFileName)
 
         let existingPath: String? = lock.withLock {
             if let path = refreshActiveMarkerLocked() {
@@ -31,6 +34,11 @@ public final class ProxyCatLogPersistence: @unchecked Sendable {
             }
             current = file
             markerURL = marker
+            livenessURL = liveness
+            // Open the FIFO read end before writing the marker so observers
+            // never see a live marker without an open reader. If this process
+            // crashes or is jetsammed, the kernel closes the fd automatically.
+            livenessHandle = try? TunnelActivity.markRunning(at: liveness)
             Self.writeActiveMarker(marker, path: file.url.path)
             return nil
         }
@@ -72,23 +80,29 @@ public final class ProxyCatLogPersistence: @unchecked Sendable {
     }
 
     public func stop() {
-        let (file, marker): (PersistentLogFile?, URL?) = lock.withLock {
+        let (file, marker, handle): (PersistentLogFile?, URL?, FileHandle?) = lock.withLock {
             defer {
                 current = nil
                 markerURL = nil
+                livenessURL = nil
+                livenessHandle = nil
             }
-            return (current, markerURL)
+            return (current, markerURL, livenessHandle)
         }
 
         guard let file else { return }
         if let marker {
             Self.removeActiveMarker(marker, path: file.url.path)
         }
+        try? handle?.close()
         file.close(sessionName: "proxycat")
     }
 
     private func refreshActiveMarkerLocked() -> String? {
         guard let path = current?.url.path else { return nil }
+        if livenessHandle == nil, let livenessURL {
+            livenessHandle = try? TunnelActivity.markRunning(at: livenessURL)
+        }
         if let markerURL { Self.writeActiveMarker(markerURL, path: path) }
         return path
     }

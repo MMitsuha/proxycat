@@ -27,8 +27,8 @@ struct RuleComparisonTests {
     }
 
     @Test func savesAndRemoteRefreshReplayAllCasesButUsageChecksDoNot() async throws {
-        URLProtocol.registerClass(ComparisonProtocol.self)
-        defer { URLProtocol.unregisterClass(ComparisonProtocol.self) }
+        RemoteProfileFetcher.registerProtocolClass(ComparisonProtocol.self)
+        defer { RemoteProfileFetcher.unregisterProtocolClass(ComparisonProtocol.self) }
         let suite = UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }

@@ -54,6 +54,58 @@ import Testing
         )
         #expect(path == "/connections/abc%2Fdef")
     }
+
+    @Test func percentEncodeSegmentEscapesDotSegmentsAndDoubleDots() {
+        #expect(MeowController.percentEncodeSegment(".") == "%2E")
+        #expect(MeowController.percentEncodeSegment("..") == "%2E%2E")
+        #expect(MeowController.percentEncodeSegment("HK..01") == "HK%2E%2E01")
+        #expect(MeowController.percentEncodeSegment("a..b/c") == "a%2E%2Eb%2Fc")
+        #expect(MeowController.percentEncodeSegment("US-West.1") == "US-West.1")
+    }
+
+    @Test func makePathEscapesLiteralPlusInQueryItems() {
+        let path = MeowController.makePath(
+            "proxies/Node/delay",
+            queryItems: [
+                URLQueryItem(name: "url", value: "https://example.com/check?a=1+2&b=c+d"),
+                URLQueryItem(name: "timeout", value: "5000"),
+            ]
+        )
+        #expect(!path.contains("+"))
+        #expect(path.contains("1%2B2"))
+        #expect(path.contains("c%2Bd"))
+    }
+
+    @Test func dateParserHandlesRFC3339VariantsAndConcurrentCalls() async throws {
+        let zPlain = try #require(MeowController.parseRFC3339Date("2026-05-11T14:00:00Z"))
+        let zFrac = try #require(MeowController.parseRFC3339Date("2026-05-11T14:00:00.125Z"))
+        let offsetPlain = try #require(MeowController.parseRFC3339Date("2026-05-11T22:00:00+08:00"))
+        let offsetFrac = try #require(MeowController.parseRFC3339Date("2026-05-11T22:00:00.125000+08:00"))
+
+        #expect(zPlain == offsetPlain)
+        #expect(abs(zFrac.timeIntervalSince(zPlain) - 0.125) < 0.001)
+        #expect(abs(offsetFrac.timeIntervalSince(zFrac)) < 0.001)
+        #expect(MeowController.parseRFC3339Date("not-a-date") == nil)
+
+        // Stress concurrent parsing across tasks to ensure no data race.
+        let inputs = [
+            "2026-05-11T14:00:00Z",
+            "2026-05-11T14:00:00.123456Z",
+            "2026-05-11T22:00:00+08:00",
+            "2026-05-11T09:00:00.5-05:00",
+        ]
+        await withTaskGroup(of: Bool.self) { group in
+            for i in 0..<64 {
+                let sample = inputs[i % inputs.count]
+                group.addTask {
+                    MeowController.parseRFC3339Date(sample) != nil
+                }
+            }
+            for await ok in group {
+                #expect(ok)
+            }
+        }
+    }
 }
 
 @MainActor

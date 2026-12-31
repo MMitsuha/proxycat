@@ -131,13 +131,32 @@ public enum StorageMaintenance {
         try clearCache(in: FilePath.workingDirectory)
     }
 
-    static func clearCache(in workingDirectory: URL) throws {
+    static func clearCache(
+        in workingDirectory: URL,
+        additionalProtected: Set<String> = [],
+        coordinationTimeout: TimeInterval = 3
+    ) throws {
         let fm = FileManager.default
-        let protected = protectedWorkingDirectoryNames
-        let entries = try fm.contentsOfDirectory(at: workingDirectory, includingPropertiesForKeys: nil)
-        for entry in entries {
-            if protected.contains(entry.lastPathComponent) { continue }
-            try fm.removeItem(at: entry)
+        var isDir: ObjCBool = false
+        guard fm.fileExists(atPath: workingDirectory.path, isDirectory: &isDir), isDir.boolValue else {
+            throw CocoaError(.fileReadNoSuchFile)
+        }
+        try BundledAssets.withInstallCoordination(
+            in: workingDirectory,
+            fm: fm,
+            timeout: coordinationTimeout
+        ) {
+            let protected = protectedWorkingDirectoryNames.union(additionalProtected)
+            let entries = try fm.contentsOfDirectory(at: workingDirectory, includingPropertiesForKeys: nil)
+            for entry in entries {
+                let name = entry.lastPathComponent
+                if protected.contains(name) || BundledAssets.isInstallStagingFileName(name) { continue }
+                do {
+                    try fm.removeItem(at: entry)
+                } catch where error.isFileNotFound {
+                    continue
+                }
+            }
         }
     }
 
@@ -155,12 +174,12 @@ public enum StorageMaintenance {
         workingPath: String,
         protected: Set<String>
     ) -> Bool {
-        guard !protected.isEmpty else { return false }
         let entryPath = url.standardizedFileURL.path
         let prefix = workingPath.hasSuffix("/") ? workingPath : workingPath + "/"
         guard entryPath.hasPrefix(prefix),
               let firstComponent = entryPath.dropFirst(prefix.count).split(separator: "/").first
         else { return false }
-        return protected.contains(String(firstComponent))
+        let name = String(firstComponent)
+        return protected.contains(name) || BundledAssets.isInstallStagingFileName(name)
     }
 }

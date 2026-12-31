@@ -1,4 +1,6 @@
+import Darwin
 import Foundation
+import os
 import Testing
 @testable import Library
 
@@ -204,5 +206,104 @@ import Testing
     @Test(arguments: ["10.0.0.1", "fe80::1", "https://user:pw@example.com", "a/b", "", "a b"])
     func invalidDomainsAreNeverArchived(_ value: String) {
         #expect(TrafficSampler.domain(value) == nil)
+    }
+
+    @Test func lockFileSetsCloseOnExecAndRespectsExpiration() throws {
+        let fd = try TrafficArchive.openLockFile(in: directory)
+        defer { Darwin.close(fd) }
+        let flags = fcntl(fd, F_GETFD)
+        #expect(flags >= 0)
+        #expect((flags & FD_CLOEXEC) != 0)
+
+        // Hold the lock from another descriptor so `locked` experiences contention.
+        #expect(flock(fd, LOCK_EX | LOCK_NB) == 0)
+        defer { flock(fd, LOCK_UN) }
+
+        // Non-retrying tick fails immediately with EWOULDBLOCK.
+        do {
+            try TrafficArchive.locked(directory, retry: false) {
+                Issue.record("Should not enter critical section while lock is held")
+            }
+            Issue.record("Expected EWOULDBLOCK")
+        } catch let error as POSIXError {
+            #expect(error.code == .EWOULDBLOCK)
+        }
+
+        // Retrying lock aborts promptly with CancellationError when activity expires.
+        let expired = OSAllocatedUnfairLock(initialState: false)
+        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(25)) {
+            expired.withLock { $0 = true }
+        }
+        let started = ContinuousClock.now
+        do {
+            try TrafficArchive.locked(directory, retry: true, isExpired: { expired.withLock { $0 } }) {
+                Issue.record("Should not enter critical section after expiration")
+            }
+            Issue.record("Expected CancellationError")
+        } catch is CancellationError {}
+        #expect(ContinuousClock.now - started < .milliseconds(200))
+    }
+
+    @Test func expiringActivityGateHandlesNormalImmediateAndRaceExpiration() throws {
+        // Normal path: body runs while activity stays alive, and activity finishes after body returns.
+        let activityFinished = DispatchSemaphore(value: 0)
+        var bodyRan = false
+        let normalGate = ExpiringActivityGate()
+        try normalGate.run(using: { handler in
+            DispatchQueue.global().async {
+                handler(false)
+                activityFinished.signal()
+            }
+        }) {
+            #expect(activityFinished.wait(timeout: .now()) == .timedOut)
+            bodyRan = true
+        }
+        #expect(bodyRan)
+        #expect(activityFinished.wait(timeout: .now() + .seconds(2)) == .success)
+
+        // Immediate expiration: OS denies activity with expired == true; body never runs.
+        let deniedGate = ExpiringActivityGate()
+        do {
+            try deniedGate.run(using: { handler in
+                DispatchQueue.global().async {
+                    handler(true)
+                }
+            }) {
+                Issue.record("Body must not execute when activity starts expired")
+            }
+            Issue.record("Expected CancellationError")
+        } catch is CancellationError {}
+
+        // Expiration racing right after begin: body must not run AND background activity must still unblock.
+        let raceFinished = DispatchSemaphore(value: 0)
+        let raceGate = ExpiringActivityGate()
+        do {
+            try raceGate.run(using: { handler in
+                DispatchQueue.global().async {
+                    // Signal expired first on another thread right as begin runs.
+                    let beganLock = DispatchSemaphore(value: 0)
+                    DispatchQueue.global().async {
+                        handler(false)
+                        raceFinished.signal()
+                    }
+                    DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(5)) {
+                        handler(true)
+                        beganLock.signal()
+                    }
+                    _ = beganLock.wait(timeout: .now() + .seconds(1))
+                }
+            }) {
+                // If body entered before expiry, wait briefly for expiration flag to flip.
+                let limit = ContinuousClock.now + .milliseconds(200)
+                while !raceGate.isExpired, ContinuousClock.now < limit {
+                    usleep(1_000)
+                }
+                if raceGate.isExpired {
+                    throw CancellationError()
+                }
+            }
+            Issue.record("Expected CancellationError")
+        } catch is CancellationError {}
+        #expect(raceFinished.wait(timeout: .now() + .seconds(2)) == .success)
     }
 }

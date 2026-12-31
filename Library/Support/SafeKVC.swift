@@ -12,8 +12,11 @@ public enum SafeKVC {
     /// Resolves `keyPath` one segment at a time, returning nil as soon as
     /// a segment has no accessor/ivar or evaluates to nil.
     public static func value(forKeyPath keyPath: String, on object: NSObject) -> Any? {
+        guard !keyPath.isEmpty else { return nil }
+        let segments = keyPath.split(separator: ".", omittingEmptySubsequences: false)
         var current: Any = object
-        for segment in keyPath.split(separator: ".") {
+        for segment in segments {
+            guard !segment.isEmpty else { return nil }
             let key = String(segment)
             guard let node = current as? NSObject,
                   isResolvable(key, on: node)
@@ -29,6 +32,7 @@ public enum SafeKVC {
     /// the class allows direct ivar access — `_<key>`, `_is<Key>`,
     /// `<key>`, `is<Key>`.
     static func isResolvable(_ key: String, on object: NSObject) -> Bool {
+        guard !key.isEmpty else { return false }
         let capitalized = key.prefix(1).uppercased() + String(key.dropFirst())
         let accessorNames = [
             key,
@@ -40,10 +44,14 @@ public enum SafeKVC {
         if accessorNames.contains(where: { object.responds(to: NSSelectorFromString($0)) }) {
             return true
         }
-        guard object.classForCoder.accessInstanceVariablesDirectly else { return false }
+        guard type(of: object).accessInstanceVariablesDirectly else { return false }
+        guard let runtimeClass: AnyClass = object_getClass(object) else { return false }
         let ivarNames = ["_\(key)", "_is\(capitalized)", key, "is\(capitalized)"]
-        return ivarNames.contains {
-            class_getInstanceVariable(object.classForCoder, $0) != nil
+        return ivarNames.contains { name in
+            guard let ivar = class_getInstanceVariable(runtimeClass, name),
+                  let encoding = ivar_getTypeEncoding(ivar)
+            else { return false }
+            return encoding.pointee != 0
         }
     }
 }

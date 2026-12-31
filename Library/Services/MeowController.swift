@@ -266,7 +266,10 @@ public struct MeowController: @unchecked Sendable {
             var comps = URLComponents()
             comps.queryItems = queryItems
             if let q = comps.percentEncodedQuery, !q.isEmpty {
-                s += "?" + q
+                // `URLComponents` leaves `+` unescaped in queries, while
+                // form-urlencoded parsers (axum's `serde_urlencoded`) decode
+                // `+` as a space.
+                s += "?" + q.replacingOccurrences(of: "+", with: "%2B")
             }
         }
         return s
@@ -280,31 +283,41 @@ public struct MeowController: @unchecked Sendable {
         return set
     }()
 
-    /// Keep slashes in node and provider names inside one router segment.
+    /// Same as `pathSegmentAllowed` without `.`, used when a segment is `.`
+    /// or contains `..` (e.g. `HK..01`) so path normalization and traversal
+    /// guards never misclassify it.
+    private static let pathSegmentNoDotAllowed: CharacterSet = {
+        var set = pathSegmentAllowed
+        set.remove(".")
+        return set
+    }()
+
+    /// Keep slashes in node and provider names inside one router segment, and
+    /// escape dots in `.`, `..`, or names containing `..`.
     public static func percentEncodeSegment(_ s: String) -> String {
-        s.addingPercentEncoding(withAllowedCharacters: pathSegmentAllowed) ?? s
+        let allowed = (s == "." || s.contains("..")) ? pathSegmentNoDotAllowed : pathSegmentAllowed
+        return s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s
     }
 
     // MARK: - Private
 
     /// Connection start times and provider update times use RFC 3339
-    /// with optional fractional seconds.
-    private struct DateParsers: @unchecked Sendable {
-        let withFraction = makeFormatter([.withInternetDateTime, .withFractionalSeconds])
-        let plain = makeFormatter([.withInternetDateTime])
-
-        private static func makeFormatter(_ options: ISO8601DateFormatter.Options) -> ISO8601DateFormatter {
-            let formatter = ISO8601DateFormatter()
-            formatter.formatOptions = options
-            return formatter
-        }
+    /// with optional fractional seconds. `Date.ISO8601FormatStyle` is a
+    /// `Sendable` value type safe to share across detached decoding tasks.
+    private struct DateParsers: Sendable {
+        let withFraction = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+        let plain = Date.ISO8601FormatStyle(includingFractionalSeconds: false)
 
         func parse(_ value: String) -> Date? {
-            withFraction.date(from: value) ?? plain.date(from: value)
+            (try? withFraction.parse(value)) ?? (try? plain.parse(value))
         }
     }
 
     private static let dateParsers = DateParsers()
+
+    static func parseRFC3339Date(_ value: String) -> Date? {
+        dateParsers.parse(value)
+    }
 
     private static func makeConnectionsDecoder() -> JSONDecoder {
         let decoder = JSONDecoder()

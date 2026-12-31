@@ -242,15 +242,21 @@ public final class WebConfigServer {
         let connectionID = UUID()
         connections[connectionID] = connection
         connection.start(queue: queue)
+        let deadlineQueue = queue
 
         Task.detached(priority: .userInitiated) { [weak self] in
-            guard let self else {
+            let deadline = WebConfigConnectionDeadline(
+                connection: connection,
+                queue: deadlineQueue
+            )
+            defer {
+                deadline.cancel()
                 connection.cancel()
-                return
             }
+            guard let self else { return }
             let response: WebConfigHTTPResponse
             do {
-                let request = try await WebConfigHTTP.readRequest(from: connection)
+                let request = try await WebConfigHTTP.readRequest(from: connection, deadline: deadline)
                 let token = await self.token
                 response = await self.router.respond(to: request, token: token)
             } catch let error as WebConfigHTTPError {
@@ -258,8 +264,9 @@ public final class WebConfigServer {
             } catch {
                 response = .jsonError("Connection failed", status: 400)
             }
-            try? await WebConfigHTTP.send(response, to: connection)
-            connection.cancel()
+            if !deadline.didTimeOut {
+                try? await WebConfigHTTP.send(response, to: connection, deadline: deadline)
+            }
             await self.releaseConnection(connectionID)
         }
     }
