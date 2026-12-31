@@ -79,9 +79,9 @@ fn dispatch(op: &str, args: &Value) -> Result<Value> {
         "validate" => {
             let yaml = args["yaml"].as_str().context("Missing YAML")?;
             let s = crate::profile::Settings::default();
-            let (raw, plan) = crate::profile::parse(yaml, &s, cfg!(target_os = "ios"))?;
+            let (raw, _) = crate::profile::parse(yaml, &s, cfg!(target_os = "ios"))?;
             crate::profile::validate(raw, root)?;
-            Ok(serde_json::to_value(plan)?)
+            Ok(Value::Null)
         }
         _ => bail!("Unknown core operation"),
     }

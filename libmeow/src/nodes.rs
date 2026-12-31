@@ -136,16 +136,7 @@ fn apply(yaml: &str, args: &Value) -> Result<String> {
             "Invalid proxy name"
         );
         ensure!(
-            !matches!(
-                new_name.as_str(),
-                "DIRECT"
-                    | "REJECT"
-                    | "REJECT-DROP"
-                    | "PASS"
-                    | "PASS-RULE"
-                    | "COMPATIBLE"
-                    | "GLOBAL"
-            ),
+            !crate::profile::BUILTIN_POLICIES.contains(&new_name.as_str()),
             "Reserved proxy name"
         );
         check_names(&after)?;
@@ -320,7 +311,7 @@ fn rename_rules(
 ) -> Result<()> {
     for rule in rules.as_array_mut().into_iter().flatten() {
         let line = rule.as_str().context("Expected a text rule")?;
-        if line.trim().is_empty() || line.trim_start().starts_with('#') {
+        if crate::profile::is_comment_or_blank(line) {
             continue;
         }
         if let Some(span) = syntax.reference(line)?.policy {

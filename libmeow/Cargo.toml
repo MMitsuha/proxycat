@@ -11,10 +11,10 @@ crate-type = ["staticlib", "rlib"]
 [dependencies]
 # Apple feature selection based on meow-ios-ffi f72f3ec (MIT, © 2026 Max Lv).
 # http-capture enables surge-module-core. Keep the script runtime out of the extension.
-meow-api = { path = "../meow-rs/crates/meow-api", features = ["http-capture"] }
-meow-common = { path = "../meow-rs/crates/meow-common", features = ["logbook", "traffic-ledger"] }
+meow-api = { path = "../meow-rs/crates/meow-api", default-features = false, features = ["http-capture"] }
+meow-common = { path = "../meow-rs/crates/meow-common" }
 meow-config = { path = "../meow-rs/crates/meow-config", features = [
-    "boring-tls", "anytls", "http-capture", "tuic", "wireguard", "masque", "trusttunnel",
+    "anytls", "http-capture", "tuic", "wireguard", "masque", "trusttunnel",
 ] }
 meow-dns = { path = "../meow-rs/crates/meow-dns" }
 meow-http = { path = "../meow-rs/crates/meow-http", default-features = false, features = ["http-capture"] }
@@ -32,7 +32,7 @@ dashmap = "6"
 futures = "0.3"
 httparse = "1"
 hyper = { version = "1", features = ["http1", "server"] }
-hyper-util = { version = "0.1", features = ["http1", "server", "service", "tokio"] }
+hyper-util = { version = "0.1", features = ["service", "tokio"] }
 ipnet = "2"
 # sysinfo 0.32 imports RTM_IFINFO2, removed from libc's iOS bindings in 0.2.190.
 libc = "=0.2.189"
@@ -44,11 +44,11 @@ serde-saphyr = { version = "=2.0.0", default-features = false, features = ["seri
 sha2 = "0.10"
 smol_str = "0.3"
 tempfile = "3"
-tokio = { version = "1", features = ["rt-multi-thread", "io-util", "time", "net", "macros", "sync", "signal"] }
+tokio = { version = "1", features = ["rt-multi-thread", "io-util", "time", "net", "macros", "sync"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 tower = { version = "0.5", features = ["util"] }
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["registry"] }
 url = "2"
 urlencoding = "2"
 uuid = { version = "1", features = ["v4"] }

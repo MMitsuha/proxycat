@@ -8,7 +8,7 @@ use serde_json::Value;
 use std::{
     fs,
     io::{Read, Write},
-    os::unix::fs::{OpenOptionsExt, PermissionsExt},
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
@@ -72,14 +72,9 @@ struct Archive {
 }
 pub fn authority(root: &Path) -> Result<Arc<Authority>> {
     let path = location(root)?;
-    let mut file = fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(&path)
-        .context("Invalid local identity")?;
-    let meta = file.metadata()?;
+    let (mut file, meta) = crate::open_regular_file(&path, 8 << 20, "Invalid local identity")?;
     ensure!(
-        meta.is_file() && meta.len() <= 8 << 20 && meta.permissions().mode() & 0o077 == 0,
+        meta.permissions().mode() & 0o077 == 0,
         "Invalid local identity"
     );
     let mut bytes = Zeroizing::new(Vec::with_capacity(meta.len() as usize));
@@ -100,7 +95,7 @@ pub fn fingerprint(ca: &Authority) -> Result<String> {
         .concat())
 }
 
-pub const PROBE: &str = "verify.proxycat.test";
+const PROBE: &str = "verify.proxycat.test";
 
 // Ask the same handler used by the tunnel for a test leaf. Both ends use
 // bounded in-memory streams. The upstream side is closed without sending

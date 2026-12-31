@@ -9,8 +9,29 @@ mod profile;
 mod session;
 mod surge;
 
-use std::sync::LazyLock;
+use anyhow::{ensure, Context, Result};
+use std::{
+    fs::{File, Metadata, OpenOptions},
+    os::unix::fs::OpenOptionsExt,
+    path::Path,
+    sync::LazyLock,
+};
 use tokio::runtime::{Builder, Runtime};
+
+pub(crate) fn open_regular_file(
+    path: &Path,
+    max: u64,
+    err: &'static str,
+) -> Result<(File, Metadata)> {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .context(err)?;
+    let meta = file.metadata()?;
+    ensure!(meta.is_file() && meta.len() <= max, "{err}");
+    Ok((file, meta))
+}
 
 fn runtime() -> &'static Runtime {
     static RT: LazyLock<Runtime> = LazyLock::new(|| {
