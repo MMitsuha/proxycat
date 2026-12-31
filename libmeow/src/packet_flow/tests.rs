@@ -89,7 +89,6 @@ fn segment(dst: SocketAddr, seq: u32, ack: u32, flags: u8, data: &[u8]) -> Vec<u
 }
 
 type Output = (u64, Vec<u8>);
-static SERIAL: Mutex<()> = Mutex::new(());
 static OUTPUT: Mutex<Option<SyncSender<Output>>> = Mutex::new(None);
 
 extern "C" fn write(generation: u64, bytes: *const u8, length: usize) {
@@ -108,7 +107,7 @@ struct Peer {
 
 impl Peer {
     fn new(tunnel: &Tunnel, plan: &NetworkPlan) -> Self {
-        let lock = SERIAL.lock();
+        let lock = TEST_SERIAL.lock();
         let (tx, output) = sync_channel(64);
         *OUTPUT.lock() = Some(tx);
         start(tunnel.clone(), plan.clone(), 1, write).unwrap();
@@ -462,7 +461,7 @@ fn timed_out_teardown_requires_both_writer_and_core_acknowledgements() {
 #[test]
 fn udp_limits_and_flush_apply_before_any_outbound_is_polled() {
     let (tunnel, plan) = fixture("'MATCH,REJECT'");
-    let _lock = SERIAL.lock();
+    let _lock = TEST_SERIAL.lock();
     runtime().block_on(async {
         let (stack, listener, socket) = lwip::NetStack::with_mtu(MTU as u16).unwrap();
         let mut done = stack.core_done();
@@ -573,4 +572,21 @@ fn udp_reply_attribution_respects_local_and_delegated_peers() {
     assert_eq!(source(peer, None, true), Some(requested));
     assert_eq!(source(requested, Some(peer), true), None);
     assert_eq!(source(alt, Some(peer), false), Some((ANSWER, 9876).into()));
+}
+
+#[test]
+fn revoke_stops_ingress_and_allows_clean_stop_and_restart() {
+    let (tunnel, plan) = fixture("'MATCH,REJECT'");
+    let mut peer = Peer::new(&tunnel, &plan);
+    let dst: SocketAddr = "198.18.0.2:53".parse().unwrap();
+    let packet = datagram(dst, QUERY);
+    revoke();
+    assert!(!ingest(peer.generation, &packet));
+    stop();
+    assert!(OWNER.lock().is_none());
+    peer.generation += 1;
+    start(tunnel.clone(), plan.clone(), peer.generation, write).unwrap();
+    peer.send(&packet);
+    let output = peer.reply(dst, 17, |_| true);
+    assert!(output.ends_with(&ANSWER));
 }

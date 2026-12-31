@@ -80,7 +80,7 @@ http-response ^https://probe\.example\.test/health$ header-del X-Debug-Origin</c
 <ul>
   <li><strong>模块校验失败并被拒绝</strong>　检查错误提示对应的行号：是否包含 <code>[Script]</code>、<code>[URL Rewrite]</code> 等未支持段、是否尝试改写 <code>Host</code> / <code>Content-Length</code> 等受保护头、是否声明了不匹配的 <code>#!system</code>，或 <code>[Rule]</code> 引用了目标配置中不存在的代理组名称。</li>
   <li><strong>无法开启 HTTPS 权限</strong>　先在「设置 → MITM 证书」点「刷新状态」，确认根证书已安装并显示「已信任」。如刚重装或更换证书，需重新确认模块的 HTTPS 授权。</li>
-  <li><strong>没有 MITM 日志或头未生效</strong>　核对目标主机与端口是否命中最终合并后的 <code>hostname</code>（未被前置 <code>-</code> 排除，且使用 TCP 上的 HTTP/1.1 或 HTTP/2，而非 UDP 上的 HTTP/3）。使用 <code>header-replace</code> 时确认源站响应或请求原本已包含该头字段，否则请改用 <code>header-add</code>。</li>
+  <li><strong>没有 MITM 日志或头未生效</strong>　核对目标主机与端口是否命中最终合并后的 <code>hostname</code>（未被前置 <code>-</code> 排除，且使用经 TCP 协商 HTTP/1.1 的 HTTPS 连接，不支持强制仅 HTTP/2 或 UDP 上的 HTTP/3）。使用 <code>header-replace</code> 时确认源站响应或请求原本已包含该头字段，否则请改用 <code>header-add</code>。</li>
   <li><strong>主配置 YAML 提示保留字段错误</strong>　将 YAML 中的 <code>mitm</code>、<code>module</code>、<code>script</code> 等字段移除，改由模块页单独导入。详见<a href="meow.html#runtime-overrides">运行时配置覆盖</a>。</li>
 </ul>
 

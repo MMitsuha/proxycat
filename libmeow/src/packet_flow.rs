@@ -34,6 +34,8 @@ type Write = extern "C" fn(u64, *const u8, usize);
 // The ingress gate never waits for a join or calls back into the session.
 static INPUT: RwLock<Option<Input>> = RwLock::new(None);
 static OWNER: Mutex<Option<Owner>> = Mutex::new(None);
+#[cfg(test)]
+pub(crate) static TEST_SERIAL: Mutex<()> = Mutex::new(());
 
 #[derive(Default)]
 struct Drops(AtomicU64);
@@ -144,6 +146,10 @@ pub fn ingest(generation: u64, bytes: &[u8]) -> bool {
         .read()
         .as_ref()
         .is_some_and(|input| input.submit(generation, bytes))
+}
+
+pub fn revoke() {
+    INPUT.write().take();
 }
 
 pub fn stop() {

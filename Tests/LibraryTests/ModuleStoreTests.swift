@@ -277,7 +277,11 @@ struct ModuleStoreTests {
         let due = Date.now.addingTimeInterval(86_401)
         await store.refreshDueRemoteModules(at: due)
         #expect(await counter.calls == 0)
-        try await store.setEnabled(true, id: draft.id)
+        var reenabled = try #require(store.modules.first)
+        #expect(!reenabled.allowPolicy)
+        reenabled.enabled = true
+        reenabled.allowPolicy = true
+        try await store.save(reenabled)
         let snapshot = try Data(contentsOf: file)
         await store.refreshDueRemoteModules(at: due)
         await store.refreshDueRemoteModules(at: due.addingTimeInterval(60))
@@ -382,5 +386,34 @@ struct ModuleStoreTests {
         #expect(await fetcher.attempts == 2)
         #expect(store.modules.first?.updatedAt == retry)
         #expect(store.modules.first?.enabled == true)
+    }
+
+    @Test func savingDisabledModuleClearsPolicyAndHTTPSGrants() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fingerprint = String(repeating: "a", count: 64)
+        let store = ModuleStore(file: file, certificate: {
+            .init(url: file, fingerprint: fingerprint, trusted: true)
+        })
+        var module = SurgeModule()
+        module.source = "[Rule]\nDOMAIN,example.test,DIRECT\n[MITM]\nhostname = api.example.test"
+        module.enabled = true
+        module.allowPolicy = true
+        module.allowHTTPS = true
+        module.caFingerprint = fingerprint
+        try await store.save(module)
+
+        var disabled = try #require(store.modules.first)
+        disabled.enabled = false
+        try await store.save(disabled)
+
+        let saved = try #require(store.modules.first)
+        #expect(!saved.enabled)
+        #expect(!saved.allowPolicy)
+        #expect(!saved.allowHTTPS)
+        #expect(saved.caFingerprint.isEmpty)
+
+        let reopened = try #require(ModuleStore(file: file).modules.first)
+        #expect(reopened == saved)
+        await #expect(throws: Error.self) { try await store.setEnabled(true, id: saved.id) }
     }
 }

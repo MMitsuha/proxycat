@@ -193,19 +193,27 @@ struct ModuleEditorView: View {
     private func prepareSave() async {
         do {
             let info = try await inspect()
-            if draft.enabled && info.needsHTTPS {
-                guard draft.allowHTTPS else { throw ApprovalError.https }
-                let status = try await Task.detached(priority: .userInitiated) {
-                    try SurgeCertificate.status(createIfNeeded: false)
-                }.value
-                try Task.checkCancellation()
-                guard status.trusted else { throw ApprovalError.certificate }
-                draft.caFingerprint = status.fingerprint
+            if draft.enabled {
+                if info.needsHTTPS {
+                    guard draft.allowHTTPS else { throw ApprovalError.https }
+                    let status = try await Task.detached(priority: .userInitiated) {
+                        try SurgeCertificate.status(createIfNeeded: false)
+                    }.value
+                    try Task.checkCancellation()
+                    guard status.trusted else { throw ApprovalError.certificate }
+                    draft.caFingerprint = status.fingerprint
+                } else {
+                    draft.allowHTTPS = false
+                    draft.caFingerprint = ""
+                }
+                if info.rules.isEmpty {
+                    draft.allowPolicy = false
+                } else if !draft.allowPolicy {
+                    throw ApprovalError.routing
+                }
             } else {
-                draft.allowHTTPS = false
-                draft.caFingerprint = ""
+                draft.clearGrants()
             }
-            if draft.enabled && !info.rules.isEmpty && !draft.allowPolicy { throw ApprovalError.routing }
             var modules = store.modules
             if let index = modules.firstIndex(where: { $0.id == draft.id }) {
                 modules[index] = draft

@@ -79,7 +79,7 @@ python3 build.py screenshots --device 'iPhone 17 Pro' --output build/screenshots
 | 仅生成工程并指定签名团队 | `python3 build.py project --team ABCDE12345` |
 | 显示应用版本、构建号、Git 版本、内核版本和团队 | `python3 build.py version` |
 
-`setup` 也接受 `--team`。`core build` 在 `libmeow/` 中执行 `cargo build --locked --release`，打包后校验架构、最低系统版本（iOS 17.0 / macOS 14.0）、头文件、导出符号并写入构建来源记录，全部通过后才替换 `Frameworks/MeowCore.xcframework`，失败时保留原有产物。`core update` 和 `core checkout` 不会自动重建内核，核对并暂存 `meow-rs` 与 `libmeow/Cargo.lock` 后再执行 `python3 build.py core build`。
+`setup` 也接受 `--team`。`core build` 在 `libmeow/` 中执行 `cargo build --locked --release`，打包后校验架构、最低系统版本（iOS 17.0 / macOS 14.0）、头文件、未定义符号（禁止引用私有 Apple API）并写入构建来源记录，全部通过后才替换 `Frameworks/MeowCore.xcframework`，失败时保留原有产物。`core update` 和 `core checkout` 不会自动重建内核，核对并暂存 `meow-rs` 与 `libmeow/Cargo.lock` 后再执行 `python3 build.py core build`。
 
 工具路径按环境变量与系统搜索路径的顺序解析，可设置 `CARGO`、`XCODEGEN` 和 `XCODEBUILD`。`doctor` 会报告实际工具路径、已安装的 Rust 目标、`meow-rs` 子模块提交、可用切片和缺少的资源。
 

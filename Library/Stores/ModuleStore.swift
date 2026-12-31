@@ -207,9 +207,13 @@ public final class ModuleStore {
         var draft = module
         if draft.name.trimmed.isEmpty { draft.name = info.name.nonEmpty ?? "Surge" }
         if draft.url.isEmpty { draft.automaticallyUpdates = false }
-        if info.rules.isEmpty { draft.allowPolicy = false }
-        if !info.needsHTTPS { draft.allowHTTPS = false }
-        if !draft.allowHTTPS { draft.caFingerprint = "" }
+        if !draft.enabled {
+            draft.clearGrants()
+        } else {
+            if info.rules.isEmpty { draft.allowPolicy = false }
+            if !info.needsHTTPS { draft.allowHTTPS = false }
+            if !draft.allowHTTPS { draft.caFingerprint = "" }
+        }
         var next = modules
         if let index = next.firstIndex(where: { $0.id == draft.id }) {
             if draft == next[index], draft.sameExecution(as: next[index]) { return }

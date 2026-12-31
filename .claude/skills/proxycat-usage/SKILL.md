@@ -1,6 +1,6 @@
 ---
 name: proxycat-usage
-description: ProxyCat（mihomo 的原生 iOS / macOS 客户端）的完整使用指南：添加配置、订阅与自动更新、多选合并、连接 VPN、仪表盘、代理组与提供者、节点管理与分享链接、连接列表、实时日志与 MITM 日志、已保存日志、自动连接、统计、iCloud 备份、设置页结构、MITM 证书与改写、脚本任务、网页配置编辑器、iOS 控制中心 / 小组件 / 回环、macOS 菜单栏。Use when the user asks how to use or operate the ProxyCat app — importing profiles, subscriptions, merging, connecting, dashboard, proxies, nodes, connections, logs, MITM, script jobs, web editor, widgets, menu bar, settings.
+description: ProxyCat（meow-rs 的原生 iOS / macOS 客户端）的完整使用指南：安装与构建、配置导入与多选合并、连接 VPN、仪表盘、代理组与节点质量历史、节点管理与分享链接、网络诊断中心（配置体检 / 规则匹配测试 / 网络事件时间线）、连接列表、实时日志与已保存日志、原生 Surge 模块与 MITM 证书、MITM 日志与临时 HTTP 抓包、自动连接、统计、iCloud 备份、设置页结构、网页配置编辑器、iOS 控制中心与小组件、macOS 菜单栏。Use when the user asks how to use or operate the ProxyCat app — importing profiles, subscriptions, merging, connecting, dashboard, proxies, nodes, diagnostics, rule test, connections, logs, Surge modules, MITM certificate and capture, web editor, widgets, menu bar, settings.
 ---
 
 # ProxyCat 程序使用（自足指南）
@@ -9,212 +9,128 @@ description: ProxyCat（mihomo 的原生 iOS / macOS 客户端）的完整使用
 
 ## 概览
 
-- ProxyCat 是 [mihomo](https://github.com/MetaCubeX/mihomo) 的原生客户端：SwiftUI 界面 + 系统 Packet Tunnel VPN 扩展 + 内置 mihomo 内核（gomobile 打包的 XCFramework）。
-- 平台：iOS 17+ / macOS 14+。两端共享同一套内核、配置格式与界面代码。
-- 界面语言：English、简体中文、日本語、Русский、العربية（阿拉伯语为从右到左排版）。用户可能用任一语言提问，回答时用应用内对应的界面名称。
-- 分发：TestFlight 公测（https://testflight.apple.com/join/rC17t4nQ），或自行编译（README「编译」一节）。
+- ProxyCat 是 [meow-rs](https://github.com/MMitsuha/meow-rs)（v0.34.1）的原生客户端：SwiftUI 界面 + 系统 Packet Tunnel VPN 扩展 + Rust 静态库 XCFramework（`libmeow/` 编译生成的 `MeowCore.xcframework`）。
+- 平台：iOS 17+ / macOS 14+。两端共享同一套内核、YAML 主配置格式、原生 Surge 模块接口与界面代码。
+- 界面语言：English、简体中文、日本語、Русский、العربية（阿拉伯语为从右到左排版）。回答用户问题时使用对应语言的界面名称。
+- 分发：TestFlight 公测（https://testflight.apple.com/join/rC17t4nQ）、GitHub Releases（https://github.com/MMitsuha/proxycat/releases），或按 `docs/build.md` 从源码构建。
+- 数据空间（App Group `group.io.proxycat`）：核心配置、工作目录、模块清单与本机证书身份位于 `Meow/`（`Meow/Profiles/`、`Meow/Working/`、`Meow/Private/identity.json`、`Meow/surge.json`、`Meow/runtime_settings.json`、`Meow/m.sock`），会话日志位于 `Logs/proxycat-*.log`。
 
 ## 安装与首次启动
 
-- TestFlight：加入公测后按提示安装。
-- 自行编译：`python3 build.py sim`（iOS 模拟器）、`python3 build.py macos --adhoc --run`（macOS 预览）、`python3 build.py build --team <id>`（真机）。
-- 首次安装自动创建一份「默认」配置，内容来自内置模板（`BundledAssets/default-profile.yaml`）：`mode: rule`、`mixed-port: 7890`、tun/dns 段、一个只含 `DIRECT` 的 select 代理组、两条规则。没有远程节点时全部流量走 DIRECT，但配置仍然有效可连接。
+- **TestFlight / Releases**：iOS IPA 需自行签名；macOS 预览版（`--adhoc` / GitHub Releases DMG）可浏览界面与离线诊断，运行系统 VPN 需要带 Network Extension 与 App Group 权限的签名版本。
+- **源码构建**：准备 Xcode 26+、Python 3.10+、Git、XcodeGen、CMake 与 rustup：
+  - 首次准备：`python3 build.py core init && python3 build.py core tools && python3 build.py setup --assets`
+  - 日常构建：`python3 build.py build sim`（iOS 模拟器）、`python3 build.py build device --team <ID>`（iOS 真机）、`python3 build.py build macos --adhoc --run`（macOS 预览）或 `python3 build.py build macos --team <ID> --run`（macOS 签名版）。
+- 首次启动自动创建直连示例配置（`BundledAssets/default-profile.yaml`），全部流量走 `DIRECT`，可直接用于验证系统 VPN 授权。
 
 ## 配置管理
 
-### 导入方式（「配置」标签页，四种）
+### 导入方式（「配置」页右上角加号）
 
-1. 「文件」或系统共享菜单导入 `.yaml` / `.yml` 文件。
-2. 订阅链接下载；下拉列表可对每条订阅逐条刷新。
-3. 粘贴 YAML 内容导入。
-4. 新建空白配置，用内置编辑器编写。
+1. **从 URL 下载**：粘贴返回标准 YAML 的订阅链接，可选择是否开启自动更新；列表显示订阅用量与到期提醒，支持逐条刷新与补充未提供的额度/到期日。
+2. **导入 YAML**：选取本地 `.yaml` / `.yml` 文件，或从 iOS「文件」通过系统共享菜单导入。
+3. **新建或粘贴 YAML**：填入名称并编辑或粘贴全文。
 
-导入和保存前统一由 mihomo 校验（见「校验与覆盖」）。
+导入、编辑保存与合并前统一由 `meow-rs` 校验；主配置如包含 `mitm`、`module`、`modules`、`script`、`ca-p12` 等保留字段会被拒绝，需移除后改由「模块」导入原生 Surge 模块。
 
-### 订阅与自动更新
+### 自动更新与本地修改提醒
 
-- 通过 URL 导入 YAML 时可选择是否允许自动更新；之后也可在配置菜单中调整或立即更新。
-- 设置中开启后，应用处于前台时会更新「距上次保存已满 24 小时」的订阅。
-- 通过 YAML 编辑器、节点管理、MITM 编辑器或网页编辑器修改过远程（订阅）配置后，下次更新会覆盖本地修改——应用会提前提醒。
+- 同时开启「设置 → 配置」中的「自动更新」与该订阅菜单中的「自动更新」后，应用在前台会检查距上次保存已满 24 小时的订阅。
+- 通过 YAML 编辑器、节点管理或网页编辑器修改远程订阅前，应用会提示下次更新将覆盖本地修改。
 
 ### 多选合并
 
-配置页点「选择」进入多选模式，勾选两个及以上配置后点「合并」，生成一个新的本地配置，原有配置不变。合并内容：节点、代理分组、代理提供者、MITM（域名、端口、重写规则与拦截开关）和分流规则。同名条目保留先出现者；同名代理分组的成员列表取并集；任一所选配置启用 MITM 拦截时，合并结果保持启用。合并结果同样先经 mihomo 校验再保存，校验失败不写入。
+在「配置」页进入多选模式，勾选两份及以上配置后点「合并」生成新的本地配置，原配置不变。合并保留第一份配置的基础设置，汇总节点、代理组、代理提供者、规则提供者、命名子规则与分流规则（同名节点与提供者沿用首份定义，同名代理组合并成员与提供者列表），**不继承原有配置专属模块或授权**，结果经 `meow-rs` 校验后保存。
 
-### 其他操作
+## 连接与系统入口
 
-- 分享：把配置（YAML 文件）通过系统分享面板导出。
-- 重命名、删除：配置菜单中操作；删除当前激活配置后回退到剩余配置。
-- 配置即标准 mihomo YAML，可参考仓库根目录 `sample-profile.yaml` 的逐行注释。
+- **连接 / 断开**：在「配置」页选中目标配置，回到「仪表盘」点「连接」。首次连接按系统提示允许添加 VPN 配置。
+- **iOS 18+ 控制中心与主屏幕小组件**：控制中心提供 VPN 开关；主屏幕提供小、中、大三种尺寸小组件，展示当前配置、VPN 状态、实时速率、活跃连接数与今日流量，支持一键连接或断开。
+- **macOS 菜单栏**：显示状态栏猫脸图标（连接后加粗），可选显示实时上下行速率；支持连接/断开、切换或重载配置、批量更新订阅、搜索和切换节点、查看最近使用的节点、测速、清理 DNS 缓存与打开主窗口/设置。
 
-## 连接
+## 运行时覆盖要点
 
-### 连接
+启动 VPN 或重载配置时，扩展按应用设置覆盖部分 YAML 字段（编辑器与导出的 YAML 保留原值）：
 
-在「配置」页选中一份配置，回到「仪表盘」点连接。首次连接时系统请求添加 VPN 配置，允许即可。连接后仪表盘实时刷新速率、累计流量、活动连接与内存占用。
+- `log-level` ← 「日志」页选择的录制级别（默认 `warning`）。
+- 订阅中的入站代理端口（`mixed-port`、`port`、`socks-port` 等）、`listeners`、`allow-lan`、`interface-name`、`routing-mark`、`ntp`、`geo-auto-update` 均被忽略或重置。
+- DNS 默认使用真实地址（`redir-host`）并通过隧道接管（`198.18.0.2:53` / `[fd00:7f::2]:53` + `tun.dns-hijack`）；设置 `tun.dns-mode: disabled` 且移除 `tun.dns-hijack` 可保留系统解析器。
+- iOS 可通过 `proxycat-ios-route-mode: profile` 与非空 `tun.route-address` 仅接管指定 CIDR（不替换系统 DNS）；macOS 仅支持全局模式。变更路由设置需重连。
+- 原生控制通过 `Meow/m.sock` 通信，不受「停用 Web 控制器」开关影响；可选 Web 控制面板默认停用，启用后监听 `127.0.0.1:9090` 并使用会话令牌。
 
-### 断开
+## 仪表盘、代理与节点管理
 
-- 应用内再次点按连接按钮。
-- iOS 18+：控制中心的「ProxyCat VPN」控件。
-- macOS：菜单栏图标。
+- **仪表盘**：查看连接状态、实时上下行速率、累计流量、活跃连接数（点按进入连接列表）与扩展内存状态；底部「网站延迟测试」卡片保留最近 12 次结果，可在「设置 → 延迟测试」调整间隔或关闭。「打开 Web UI」仅在放开 Web 控制器后可用。
+- **代理页**：切换「代理组」与「提供者」标签，支持手动切换节点、排序、卡片/列表布局、隐藏不可用节点、批量测速（最多 10 并发交错测试）、查看节点质量历史（延迟走势、中位数、P95、抖动与可用率）以及一键更新提供者。
+- **管理节点**：在「配置」页长按或点操作菜单进入「管理节点」，按当前 `meow-rs` 支持的 16 种协议（`direct`、`dns`、`rematch`、`ss`、`snell`、`trojan`、`vless`、`vmess`、`http`、`socks5`、`hysteria2`、`anytls`、`tuic`、`wireguard`、`masque`、`trusttunnel`）增改节点，支持粘贴分享链接（`ss://`、`vmess://`、`vless://` 含 Shadowrocket 格式、`trojan://`、`hysteria2://`/`hy2://`、`tuic://`、`anytls://`、`http://`/`https://`、`socks5://`），重命名节点会同步更新代理组与规则引用。
 
-### iOS 主屏幕小组件（iOS 18+）
+## 网络诊断中心
 
-小、中、大三种尺寸，显示当前配置、VPN 状态、上下行实时速率、活跃连接数与今日流量，可一键连接或断开。点按后小组件立即进入对应的连接中状态，失败时回滚到真实状态。VPN 状态跟随隧道实际运行状态，应用被挂起或终止后依然准确；速率与连接数是应用最近发布的数值，长时间未刷新自动置灰。
+从 iOS 仪表盘或 macOS 侧栏进入「网络诊断中心」：
 
-### macOS 菜单栏
+- **网络检测与 DNS 工具箱**：检测网络路径、系统与内核 DNS、HTTPS 耗时，支持指定代理组或直连、反查 IP 映射、清理 DNS 缓存与分享脱敏报告。
+- **配置体检（Config Doctor）**：离线按行检查重复/被遮挡规则、缺失目标引用与应用覆盖字段，不切换生效配置。
+- **规则匹配测试（Rule Test）**：加载本机 `geosite.dat`、`Country.mmdb`、`ASN.mmdb` 和缓存规则集离线推演，支持模拟目标 IP、嗅探域名、源 IP、端口、进程与 UID，查看完整匹配轨迹与跳过的规则，跳转到 YAML 行号或直接修改单条规则策略，并在编辑/更新后对比匹配变化。
+- **网络事件时间线**：查看最近 500 条本机网络状态变化与中断恢复记录（不含网络名、节点名与原始日志）。
 
-标准状态栏尺寸；连接后图标变为加粗猫脸。点开可查看当前配置、VPN 状态、上下行速率、虚拟 IPv4 地址和活跃连接数，也可直接连接或断开、打开主窗口与设置、退出应用。
+## 连接、日志与流量统计
 
-## App 运行时覆盖的配置项（重要）
+- **连接列表**：搜索、排序、查看单条连接命中的规则与代理链、关闭单条或全部连接。
+- **实时日志**：工具栏设置录制门槛（控制内核录制和会话文件），下方芯片筛选列表可见级别（Debug / Info / Warning / Error）；向上翻阅时暂停自动跟随并显示新增条数，支持暂停、搜索、复制与「分享」导出当前可见行。
+- **已保存日志**：按会话时间浏览历史 `proxycat-*.log`（当前活跃会话带 `LIVE` 标记），在「设置 → 存储」配置保留策略（永久或最近 10 / 50 / 100 次会话）。
+- **统计**：iOS 位于「设置 → 统计」，macOS 位于侧栏。支持按日期、小时、节点、代理组、规则、配置与网络类型查看流量并导出 CSV（域名统计默认关闭）。
 
-iOS 和 macOS 启动 VPN 或由 App 重载当前配置时，会在内存中覆盖下列字段。**编辑器和导出的 YAML 仍保留原值**；mihomo Web 控制器直接重载配置是独立入口，不受这些覆盖影响。用户问「YAML 写了 X 为什么不生效」时先对照本表。
+## 原生 Surge 模块与 HTTPS 改写
 
-| 字段 | App 使用的值 |
-|---|---|
-| `log-level` | 取「日志」页选择的级别（`debug` / `info` / `warning` / `error` / `silent`），默认 `warning`。订阅写 `debug` 也只记录警告与错误。连接期间调整立即生效。 |
-| `dns.enable`、`dns.enhanced-mode` | 固定为 `true` 和 `redir-host`。YAML 写 `fake-ip` 时查询仍返回真实 IP；上游仍由 `dns.nameserver` 等字段指定。 |
-| `profile.store-selected`、`profile.store-fake-ip` | 均为 `true`，重载后可恢复手选节点。 |
-| `geodata-loader` | `standard` 被替换为 `memconservative`，按需读取 GeoIP / GeoSite 数据。 |
-| `tun.enable`、`tun.file-descriptor`、`tun.device` | `true`、本次 VPN 会话的 fd、空字符串。不要手写 `file-descriptor`。 |
-| `tun.stack`、`tun.mtu` | `gvisor`、`1500`。 |
-| `tun.recvmsgx`、`tun.processors-per-channel` | `false`、`1`。 |
-| `tun.inet4-address`、`tun.inet6-address` | `198.18.0.1/16`、`fd00:7f::1/64`。IPv4 地址是内核运行时字段，YAML 只接受 IPv6 隧道地址输入。 |
-| `tun.auto-route`、`tun.auto-detect-interface`、`tun.auto-redirect`、`tun.strict-route` | 均为 `false`（系统安装 IPv4/IPv6 默认路由，使用隧道内 DNS `198.18.0.2` / `fd00:7f::2`）。 |
-| 顶层 `interface-name`、`routing-mark` | 空字符串、`0`。 |
-| `tun.route-address`、`route-address-set`、`route-exclude-address`、`route-exclude-address-set` 及 inet4/inet6 变体 | 全部清空。 |
+ProxyCat 仅支持内核原生执行的 Surge 模块（`[Rule]`、`[MITM]`、`[Header Rewrite]`），不执行 JavaScript，不支持 `[Script]`、`[URL Rewrite]`、`[Body Rewrite]`、`[Panel]`、`[Host]` 或其他客户端格式转换。
 
-进入隧道后，`tun.dns-hijack` 仍按 YAML 匹配 DNS 请求，`rules` 仍决定连接出口。
+### 添加、授权与复核
 
-**Web 控制器。**「设置 → Web UI → 停用 Web 控制器」默认开启。连接期间切换开关会触发重载。停用（默认）时：`external-controller-unix` 为 App Group 共享目录下的 `controller.sock`（供原生界面使用），`secret` 与 `external-controller`、`external-ui` 均为空。允许时：`external-controller` 为 `127.0.0.1:9090`、`external-ui` 为 `ui`、CORS 仅限 `http://127.0.0.1:*` 等本机来源、`allow-private-network: false`；`external-controller-tls` / `-pipe` 保留 YAML 解析值。
+1. 全局模块在「配置 → 模块」添加，配置专属模块在对应配置操作菜单的「模块」中添加。支持粘贴、打开 `.sgmodule` 文件、系统「打开方式」导入、下载无凭据 HTTPS 链接或载入内置示例。
+2. 先点「校验」检查语法并展开所有 `#!arguments` 参数；纯 `[Rule]` 模块只需开启「允许分流规则」，无需证书。
+3. 含 `[MITM]` 或 `[Header Rewrite]` 的模块需先信任本机根证书，再开启「允许 HTTPS 改写」。
+4. 启用、重排、修改作用域或停用模块时，应用展示「确认生效规则」复核合并后的最终主机范围、头改写与分流顺序；随时可在「模块权限与影响范围」核对全局先于配置专属的执行顺序。
+5. 修改源码、参数、目标配置或在列表/编辑器中停用模块均会清除已授权限。远程模块自动检查发现新版本时，已批准版本继续生效，新内容作为待复核草稿保存。
 
-**校验时的特殊处理。** App 将 `geodata-loader: standard` 改作 `memconservative` 解析；校验期间临时使用 `profile.store-fake-ip: false`，让 fake-IP 地址池只占内存。YAML 选择 `fake-ip` 时其参数仍须通过校验，连接时才切换到 `redir-host`。
+### 本机 MITM 证书（仅在需要 HTTPS 改写时安装）
 
-## 仪表盘
+1. 打开「设置 → MITM 证书」点「安装证书」生成本机独立身份（私钥保存在 `Meow/Private/identity.json`，不随配置或 iCloud 同步，损坏时不会静默重新生成），核对 SHA-256 指纹并导出公开证书。
+2. **iOS**：系统「设置 → 通用 → VPN 与设备管理」安装描述文件，再在「通用 → 关于本机 → 证书信任设置」开启完全信任。
+3. **macOS**：在「钥匙串访问」导入「登录」钥匙串，将 SSL 信任设为「始终信任」。
+4. 返回应用点「刷新状态」，系统通过隔离的本地 TLS 探测（`verify.proxycat.test`）确认状态为「已信任」后，方可授予 HTTPS 权限。
+5. 停用或证书失效时，可在模块列表点「停用所有 HTTPS 模块」一次性撤销全部配置的 HTTPS 授权（保留纯分流模块），再在系统设置中删除根证书。
 
-- 连接状态、实时速率、累计流量、活动连接数、扩展内存预算。
-- 底部延迟测试卡片：定期测量 Bilibili、抖音、Google 与 Cloudflare，圆点保留最近 12 次结果；点卡片右上角按钮立即重测。「设置 → 通用 → 网站延迟测试」开关（默认开启）控制卡片显示与测量。
-- 活动连接数可点按进入连接列表。
-- 「Open Web UI」按钮打开 mihomo 控制面板，需先在设置中放开 Web 控制器（默认停用）。
+### MITM 日志与临时 HTTP 抓包
 
-## 代理页
+- 连接 VPN 后，在「日志 → MITM 日志」查看内核记录的主机、阶段、结果与耗时。
+- HTTP 抓包默认关闭，需手动开启（可选按主机过滤）；默认上限 3 分钟 / 100 个请求，停止后只有点「保存抓包」才会保留，未保存会话会在断开 VPN、切换配置或变更模块授权时自动清除。
+- HTTPS 改写仅拦截经 TCP 协商 HTTP/1.1 的连接（不支持强制仅 HTTP/2 或 UDP HTTP/3），调试请用 `curl --http1.1`。
 
-- 顶部在「代理组」与「提供者」两个标签间切换。
-- 菜单中可调整排序、卡片 / 列表布局、隐藏不可用节点、批量测速。
-- 「设置 → 通用 → 自动测速」开关（默认开启）：开启时 mihomo 在启动后及配置设定的间隔自动测试节点延迟；关闭后只在「代理」页手动测速，节点连接失败后的恢复测速不受影响。已连接时切换立即生效。
-- 提供者标签支持一键全部更新（触发 provider 重新下载）。
+## 自动连接、iCloud 备份与网页编辑器
 
-## 节点管理
-
-- 入口：「配置」页长按或左滑一份配置，选择「节点管理」（macOS 使用行尾的操作菜单）。
-- 列表显示本地节点的协议与服务器。
-- 添加节点：复制分享链接（`ss://`、`vmess://`、`vless://`、`trojan://` 等）后点「+」进入添加节点页，再点「粘贴」即可解析并填充表单。支持 Shadowrocket 形式的 VLESS 分享链接（authority 为 `base64([cipher:]UUID@host:port)`，兼容 `vless\://` 写法，`remarks`、`peer`、`tls`、`xtls` 归一化为标准 VLESS 字段）。也可选择协议手动新建。
-- 添加节点页分「节点」与「连接参数」两段：节点名与加入分组在上，协议与选项在下，粘贴按钮在区块内。
-- 编辑节点可增删 `sni`、`network`、`ws-opts` 等选项；保存时校验并写回该配置的 YAML。
-- 内核支持的协议（节点编辑器 schema 来自 `libmihomo/proxy_schema.go`）：anytls、direct、dns、easytier、gost-relay、http、hysteria、hysteria2、masque、mieru、openvpn、reject、rematch、shadowquic、snell、socks5、ss、ssh、ssr、sudoku、tailscale、trojan、trusttunnel、tuic、vless、vmess、wireguard、zerotier。
-
-## 连接列表
-
-轻点仪表盘上的活动连接数进入。支持搜索、排序、单条关闭或全部关闭；点开单条连接可查看路由和命中的规则。
-
-## 日志
-
-### 实时日志
-
-- 「录制门槛」决定内核记录哪些消息；工具栏下方的级别 chips（Debug / Info / Warning / Error）决定列表显示其中哪些级别，低于门槛的级别自动置灰。全部隐藏时可一键恢复显示。
-- 所选级别同时控制实时日志和会话文件，默认只记录警告与错误。
-- 向上翻阅旧日志时列表不被新日志拉回底部；右下角悬浮按钮显示新增条数，点按即回到最新并恢复跟随；清空日志后自动恢复跟随。
-- 支持搜索高亮、暂停、复制与分享：操作菜单的「分享」把当前可见行按与「全部复制」相同的格式导出为临时文件。
-- 搜索 `[MITM]` 查看连接与规则事件；搜索动作名（如 `response-js-binary`）跟踪脚本执行。
-
-### MITM 日志
-
-「日志 → MITM Logs」独立页面：查看命中规则、执行结果、耗时，以及改写前后的 HTTP 头部与正文预览。本机保留最近 100 条，断开 VPN 后仍可搜索和清空（垃圾桶按钮）。单条详情：每侧最多显示 16 KiB 解码文本或 256 字节十六进制（二进制正文）；常见凭据头部与敏感 URL 查询参数被遮蔽；reject / redirect 条目显示进入的请求与本地生成的响应。突发时队列写满保留较新记录。
-
-### 已保存日志
-
-「已保存日志」按会话时间列出历史会话（`mihomo-*.log`），正在写入的会话带 LIVE 标记。保留策略在「设置 → 数据与存储」中配置。
-
-## 自动连接
-
-设置中按 Wi-Fi（SSID）、蜂窝网络或默认动作配置连接行为。属于「设置 → 通用」段。
-
-## 统计与备份
-
-- 统计页（iOS）展示 7 / 14 / 30 天流量，在「设置 → 数据与存储」段。
-- iCloud 备份同步配置与偏好；日志、缓存和 MITM 私钥不上传。
+- **自动连接**（「设置 → 自动连接」）：先手动连接一次完成系统 VPN 授权，再按 Wi-Fi SSID（区分大小写，按首条匹配）、蜂窝网络（iOS）与默认动作配置「连接 / 断开 / 忽略」。
+- **iCloud 备份**（「设置 → iCloud 备份」）：使用 `meow-profile-settings-v2.json` 同步配置、当前选中项、运行与宿主偏好、自动连接规则与日志保留策略，上传与恢复前由 `meow-rs` 逐份校验；首次发现两端差异时先展示配置数量供选择方向。日志、缓存、流量历史、Surge 模块与 MITM 私钥不上传。
+- **网页配置编辑器**（「设置 → 网页编辑器」）：在同一可信局域网内启用（默认端口 `8787`，明文 HTTP，仅前台运行，需允许「本地网络」权限），复制带会话令牌的链接在电脑浏览器编辑并校验 YAML，用完请关闭。
 
 ## 设置页结构
 
-按用途分组（各设置项默认取值见对应条目）：
-
-- **通用**：自动连接、网站延迟测试、自动测速、显示配置提示（配置页随机提示，19 条中随机一条，涵盖 YAML 配置、节点与订阅管理、代理测速、连接排查、自动连接、日志筛选和流量统计，示例可复制）、外观（系统调色盘自定义主题色，或恢复默认；选择即时生效，重启保留）。
-- **Web UI**：网页配置编辑器开关、停用 Web 控制器（默认开启）。
-- **数据与存储**：iCloud 备份、存储、日志保留策略、统计（iOS）。
-- **高级**：MITM 证书、脚本任务、iOS 状态栏「隐藏 VPN 图标」（把 `0.0.0.0/31` 与 `::/127` 排除在隧道路由外；依赖系统特性，个别 iOS 版本可能不生效，默认关闭）、高级诊断。
-
-## HTTPS 改写（MITM）
-
-MITM 默认停用，只对活动配置生效，且需要同时满足：`mitm.enable: true`，且被拦截的 TCP 目标端口列在 `mitm.ports` 中。配置了 `mitm.domain` 时还会先按 TLS SNI 或 HTTP Host 预过滤；`domain` 为空则只按端口匹配。UDP、MITM 上游内层连接、未列出端口的流量绕过 MITM。
-
-### 证书安装
-
-iOS：
-1. ProxyCat「设置 → MITM 证书」，点「Install Certificate」生成并下载 `mitm_ca.crt`。
-2. iOS「设置 → 通用 → VPN 与设备管理」安装描述文件。
-3. iOS「设置 → 通用 → 关于本机 → 证书信任设置」开启完全信任。
-4. 回到 ProxyCat 点「Refresh Status」确认信任状态。
-
-macOS：
-1. 「设置 → MITM 证书」点「Install Certificate」，`mitm_ca.crt` 在钥匙串访问中打开。
-2. 把证书信任设为「始终信任」。
-3. 回到 ProxyCat 点「Refresh Status」。
-
-证书文件在 App Group 工作目录：`Working/mitm_ca.crt` 与 `Working/mitm_ca.key`。私钥仅保存在本机，勿导出或提交。删除证书或私钥后，下次「Install Certificate」会生成新的本地根 CA，应把设备上旧的根 CA 移除。
-
-### 配置编辑（iOS 为例）
-
-配置列表右滑目标配置点 **MITM**。第一段显示配置开关与本地证书信任状态。「Domain Filter」每行粘贴一个域名表达式；「Ports」粘贴逗号、空格或换行分隔的列表。「Reorder」拖动规则调整其在请求或响应阶段内的优先级。点规则可编辑作者、说明或停用；停用的规则保留在列表原位，重新启用后按原顺序匹配。规则编辑器用 mihomo 检查 URL 与替换匹配模式；保存时更新字段并校验完整配置。使用额外规则字段、共享 YAML 锚点等表单无法安全改写的语法时，改用该配置的 YAML 编辑器。macOS 从配置行尾操作菜单进入。保存后立即生效。
-
-### 规则模型
-
-- 规则按 URL 正则匹配（域名分隔点写成 `\.`）。**请求和响应阶段各执行第一条命中的启用规则**——专用规则放在通用规则之前。
-- `enabled` 省略即启用；`enabled: false` 跳过但保留原位。
-- `author`、`description` 为可选备注，显示在规则列表和编辑器中。
-- 动作分请求侧（`reject`、`reject-200`、`reject-img`、`reject-dict`、`reject-array`、`302`、`307`、`request-header`、`request-body`、`request-js`、`request-js-binary`）与响应侧（`response-header`、`response-body`、`response-js`、`response-js-binary`）。细节与 YAML 写法见 `proxycat-config` skill。
-
-### 脚本任务
-
-「设置 → 脚本任务」列出活动配置中已启用的任务（`mitm.jobs`）。选择任务、可输入标签（`event.input`），点「运行脚本」查看结果。同页可允许系统通知。任务通过 `run(event, done)` 接收输入，直接返回字符串或调用一次 `done(text)`。五个字段的 `cron` 以设备本地时间触发；只有活动隧道运行时执行调度，新连接从下一个计划时间开始。详细 API 见 `proxycat-config` skill。
-
-## 网页配置编辑器
-
-「设置 → Web UI → 网页配置编辑器」启用开关。默认端口 `8787`，可改为 `1024...65535`。设备与电脑连接同一网络，电脑浏览器打开页面显示的地址。
-
-- 点 **Copy Link** 复制带令牌的登录链接，或点 **Copy Token** 后手动输入令牌。
-- 服务只在应用处于前台时运行；首次使用需允许「本地网络」权限。
-- 与仪表盘的 **Open Web UI**（mihomo 控制面板）不同，只用于编辑本机配置。
-- 局域网明文 HTTP，建议只在可信网络下开启。
-
-## 触感反馈
-
-在支持触感的设备上，点按 VPN、手动测速、切换配置或代理节点，以及导入和保存配置时提供系统触感反馈。
+- **通用**：外观（主题色 + iOS「状态栏 → 隐藏 VPN 图标」）、配置（显示配置提示、自动更新）、自动连接、延迟测试（自动测速、网站延迟测试与间隔）、登录时启动（仅 macOS）。
+- **Surge 模块**：模块、MITM 证书。
+- **Web UI**：网页编辑器、停用 Web 控制器（默认开启）。
+- **数据与存储**：iCloud 备份、存储（缓存清理与已保存日志保留策略）、统计（仅 iOS；macOS 在侧栏）。
+- **关于**：应用版本、诊断（内核版本与网络诊断中心入口）、ProxyCat / meow-rs GitHub 与 Telegram 链接。
 
 ## 注意事项
 
-- MITM 根证书私钥仅保存在本机，请勿导出或提交到仓库。
-- 网页配置编辑器为局域网明文 HTTP。
-- iOS 模拟器环境无法建立 VPN 隧道（演示/截图时呈现断连状态）。
-- 订阅配置被本地编辑后，下次自动更新会覆盖本地修改（应用会提醒）。
+- MITM 根证书私钥仅保存在本机 `Meow/Private/identity.json`，切勿导出或提交仓库。
+- 网页配置编辑器为局域网明文 HTTP，仅在可信网络临时使用。
+- iOS 模拟器与 macOS 预览版无法建立系统 VPN 隧道。
+- 订阅配置被本地修改后，下次自动更新会覆盖本地改动（编辑前会提醒先导出）。
 
 ## 代码入口（核对细节用）
 
-- 配置存储与默认模板：`Library/Stores/ProfileStore.swift`、`BundledAssets/default-profile.yaml`、`sample-profile.yaml`。
-- 网页编辑器：`Library/Services/WebConfigServer.swift`、`Library/Services/WebConfigRouter.swift`、`ApplicationLibrary/Settings/WebEditorSettingsView.swift`。
-- 节点编辑器与分享链接：`ApplicationLibrary/Profiles/ProxyNodeEditorView.swift`、`libmihomo/proxy_editor.go`、`libmihomo/proxy_schema.go`。
-- MITM 编辑与校验：`libmihomo/mitm_editor.go`、`libmihomo/mitm_pattern.go`、`docs/mitm.md`。
-- 脚本任务：`libmihomo/command_script_jobs.go`、`docs/examples/javascript.md`、`docs/examples/js-jobs.yaml`。
-- 配置合并：`libmihomo/merge_profiles.go`。
-- 校验：`libmihomo/binding.go` 的 `Validate`。
-- 面向用户的英文文档：`docs/mitm.md`、`README.md`「用法」一节。
+- 配置、模块与路径：`Library/Stores/ProfileStore.swift`、`Library/Stores/ModuleStore.swift`、`Library/Support/FilePath.swift`、`Library/Support/AppConfiguration.swift`
+- 设置与模块界面：`ApplicationLibrary/Settings/SettingsView.swift`、`ApplicationLibrary/Profiles/ModuleListView.swift`、`ApplicationLibrary/Profiles/ModuleEditorView.swift`、`ApplicationLibrary/Logs/MitmLogsView.swift`
+- 网页编辑器：`Library/Services/WebConfigServer.swift`、`Library/Services/WebConfigRouter.swift`、`ApplicationLibrary/Settings/WebEditorSettingsView.swift`
+- Rust 内核封装：`libmeow/src/{profile,session,packet_flow,control,surge,identity,diagnostics}.rs`、`libmeow/src/nodes/`
+- 用户文档：`README.md`、`docs/meow-rs.md`、`docs/mitm.md`、`docs/build.md`、`docs/release.md`

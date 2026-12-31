@@ -39,7 +39,7 @@ public struct SurgeModule: Identifiable, Codable, Equatable, Sendable {
         self.profileID = profileID
     }
 
-    mutating func clearGrants() {
+    public mutating func clearGrants() {
         allowPolicy = false
         allowHTTPS = false
         caFingerprint = ""

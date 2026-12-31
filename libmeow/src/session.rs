@@ -287,7 +287,17 @@ impl Live {
         // The UI can be suspended before its reload IPC is delivered.
         // Close the data path on a stale catalog, including a lost IPC.
         self.revoked.store(true, Ordering::Release);
+        self.active_modules.store(false, Ordering::Release);
         self.clear_capture();
+        self.tunnel.reload_routing_with_https(
+            HashMap::new(),
+            Vec::new(),
+            HashMap::new(),
+            None,
+            meow_proxy::dialer::ProxyRegistry::default(),
+            None,
+        );
+        crate::packet_flow::revoke();
         self.tunnel.statistics().close_all_connections();
         self.tunnel.close_all_udp_sessions();
     }
@@ -318,6 +328,8 @@ impl Live {
             .map_err(|_| anyhow::anyhow!("Invalid mode"))?;
         let keepalive = meow_config::resolve_outbound_tcp_keepalive(&raw)?;
         let idle = meow_config::resolve_tcp_idle_timeout(&raw)?;
+        let global_ua =
+            meow_config::validate_global_ua(raw.global_ua.as_deref())?.map(str::to_owned);
         let providers = self
             .proxies
             .iter()
@@ -399,7 +411,7 @@ impl Live {
         meow_common::dial::set_tcp_concurrent(meow_config::effective_tcp_concurrent(
             raw.tcp_concurrent,
         ));
-        meow_common::set_global_ua(raw.global_ua.as_deref());
+        meow_common::set_global_ua(global_ua.as_deref());
         meow_proxy::health::set_unified_delay(raw.unified_delay.unwrap_or(false));
         self.tunnel.set_tcp_idle_timeout(idle);
         self.tunnel
@@ -514,6 +526,7 @@ mod tests {
     use super::*;
     #[test]
     fn prepared_routes_and_invalid_reload_are_transactional() {
+        let _serial = crate::packet_flow::TEST_SERIAL.lock();
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         std::fs::create_dir(root.join("Profiles")).unwrap();
@@ -612,6 +625,13 @@ mod tests {
         let source = root.join("Profiles/b.yaml");
         assert!(live.verify_revision().is_err());
         std::fs::write(&source, "rules: ['MATCH,no-such-target']").unwrap();
+        assert!(runtime().block_on(live.reload(0, None)).is_err());
+        unchanged();
+        std::fs::write(
+            &source,
+            "global-ua: \"bad\\r\\nua\"\nrules: ['MATCH,REJECT']",
+        )
+        .unwrap();
         assert!(runtime().block_on(live.reload(0, None)).is_err());
         unchanged();
         std::fs::write(
@@ -752,6 +772,8 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert!(live.revoked.load(Ordering::Acquire));
+        assert!(live.tunnel.route_snapshot().https.is_none());
+        assert!(live.tunnel.route_snapshot().rules.is_empty());
         assert!(runtime().block_on(live.reload(0, None)).is_err());
         crate::control::stop();
         stop();
@@ -771,5 +793,88 @@ mod tests {
         prepare_session(root, 0, Some(&verified)).unwrap();
         assert!(current().unwrap().tunnel.route_snapshot().https.is_some());
         stop();
+    }
+
+    #[test]
+    fn check_grants_revocation_clears_route_table_https_and_ingress() {
+        extern "C" fn discard(_: u64, _: *const u8, _: usize) {}
+        let _serial = crate::packet_flow::TEST_SERIAL.lock();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let profile_id = "BB4BA329-3C2C-4F94-9FEE-E8BCDB7C1C3E";
+        std::fs::create_dir(root.join("Profiles")).unwrap();
+        std::fs::create_dir(root.join("Private")).unwrap();
+        std::fs::write(
+            root.join("runtime_settings.json"),
+            serde_json::json!({"activeProfileID": profile_id}).to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("Profiles/index.json"),
+            serde_json::json!([{"id": profile_id, "fileName": "a.yaml"}]).to_string(),
+        )
+        .unwrap();
+        std::fs::write(root.join("Profiles/a.yaml"), "rules: ['MATCH,DIRECT']").unwrap();
+        let cert = crate::identity::identity(root, true).unwrap();
+        let module = serde_json::json!({
+            "id": "C762813C-00FF-48CA-9AB4-9D996A409CD7",
+            "enabled": true,
+            "allowPolicy": true,
+            "allowHTTPS": true,
+            "caFingerprint": cert["sha256"],
+            "source": "[Rule]\nDOMAIN,example.test,REJECT\n[MITM]\nhostname = api.example.test"
+        });
+        let modules = root.join("surge.json");
+        std::fs::write(&modules, serde_json::to_vec(&[&module]).unwrap()).unwrap();
+        let grant = crate::surge::dispatch(
+            "surge.grant",
+            &serde_json::json!({
+                "profileID": profile_id,
+                "catalog": [&module],
+                "caFingerprint": cert["sha256"]
+            }),
+            root,
+        )
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+        prepare_session(root, 0, Some(&grant)).unwrap();
+        let live = current().unwrap();
+        assert!(live.tunnel.route_snapshot().https.is_some());
+        assert_eq!(live.tunnel.route_snapshot().rules.len(), 2);
+
+        crate::packet_flow::start(live.tunnel.clone(), live.plan.clone(), 1, discard).unwrap();
+        // Minimal valid 20-byte IPv4 header (version 4, IHL 5, total length 20).
+        let frame = [
+            0x45, 0, 0, 20, 0, 0, 0, 0, 64, 17, 0, 0, 198, 18, 0, 1, 198, 18, 0, 2,
+        ];
+        assert!(crate::packet_flow::ingest(1, &frame));
+
+        std::fs::write(&modules, "[]").unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while !live.revoked.load(Ordering::Acquire) {
+            live.check_grants();
+            if live.revoked.load(Ordering::Acquire) {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "grant revocation check did not run"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+
+        let snapshot = live.tunnel.route_snapshot();
+        assert!(snapshot.https.is_none());
+        assert!(snapshot.rules.is_empty());
+        assert!(snapshot.proxies.is_empty());
+        assert!(snapshot.sub_rules.is_empty());
+        assert!(!crate::packet_flow::ingest(1, &frame));
+
+        crate::packet_flow::stop();
+        stop();
+        assert!(current().is_none());
     }
 }

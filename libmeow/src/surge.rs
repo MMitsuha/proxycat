@@ -254,11 +254,17 @@ pub fn grant_digest(bytes: &[u8], profile: &str) -> Result<[u8; 32]> {
                 .as_ref()
                 .is_none_or(|id| id.eq_ignore_ascii_case(profile))
     }) {
+        let id = uuid::Uuid::parse_str(&r.id)?;
+        let scope = r
+            .profile
+            .as_deref()
+            .map(uuid::Uuid::parse_str)
+            .transpose()?;
         serde_json::to_writer(
             &mut digest,
             &(
-                &r.id,
-                &r.profile,
+                id.as_bytes(),
+                scope.as_ref().map(uuid::Uuid::as_bytes),
                 &r.source,
                 &r.values,
                 r.allow_policy,
@@ -520,5 +526,56 @@ mod tests {
         assert!(eval(&m, ID, other.as_str()).is_err());
         m["enabled"] = json!(false);
         assert!(eval(&m, ID, None).unwrap().1.is_none());
+    }
+
+    #[test]
+    fn grant_digest_canonicalizes_uuid_case() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir(root.path().join("Private")).unwrap();
+        let cert = identity::identity(root.path(), true).unwrap();
+        let upper = ID;
+        let lower = ID.to_ascii_lowercase();
+        let make = |id: &str, profile: &str| {
+            json!({
+                "id": id,
+                "profileID": profile,
+                "enabled": true,
+                "allowPolicy": true,
+                "allowHTTPS": true,
+                "caFingerprint": cert["sha256"],
+                "source": "[MITM]\nhostname = api.example.test\n[Rule]\nDOMAIN,example.test,DIRECT"
+            })
+        };
+        let upper_record = make(upper, upper);
+        let lower_record = make(&lower, &lower);
+        let upper_bytes = serde_json::to_vec(&[&upper_record]).unwrap();
+        let lower_bytes = serde_json::to_vec(&[&lower_record]).unwrap();
+        assert_eq!(
+            grant_digest(&upper_bytes, upper).unwrap(),
+            grant_digest(&lower_bytes, &lower).unwrap()
+        );
+        assert_eq!(
+            grant_digest(&upper_bytes, &lower).unwrap(),
+            grant_digest(&lower_bytes, upper).unwrap()
+        );
+        let grant_lower = dispatch(
+            "surge.grant",
+            &json!({"catalog": [&lower_record], "profileID": lower, "caFingerprint": cert["sha256"]}),
+            root.path(),
+        )
+        .unwrap();
+        let raw = meow_config::parse_raw_yaml("rules: ['MATCH,DIRECT']").unwrap();
+        let cfg = meow_config::rebuild_from_raw(&raw).unwrap();
+        let mut rules = vec![];
+        let (policy, _) = apply(
+            root.path(),
+            &upper_bytes,
+            upper,
+            grant_lower.as_str(),
+            &cfg.proxies,
+            &mut rules,
+        )
+        .unwrap();
+        assert!(policy.is_some());
     }
 }
