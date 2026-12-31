@@ -203,7 +203,7 @@ class DevelopmentTests(unittest.TestCase):
         self.assertEqual([Path(p).name for p in result["images"]], ["one.png", "two.heic"])
         self.assertEqual(self.ui.call_args.kwargs["only"], [
             "ProfileNodesUITests/testOptionControlsLeaveSpaceForRemoval",
-            "MitmProfileConfigUITests/testBatchPortsAndRuleOrderSurviveReopening",
+            "MitmProfileConfigUITests/testProfileScopedModulesReorderReviewAndPersist",
         ])
         self.run.assert_called_with(["xcrun", "xcresulttool", "export", "attachments",
                                      "--path", bundle, "--output-path", bundle.parent / "attachments"])

@@ -76,7 +76,7 @@ a:focus-visible, button:focus-visible { outline: 3px solid #168266; outline-offs
 .tile-icon { display: inline-grid; place-items: center; width: 43px; height: 43px; border-radius: 12px; }
 .tile-icon svg { width: 23px; height: 23px; }
 .guide .tile-icon { color: #3c6949; background: #e6efe0; }
-.mihomo .tile-icon { color: #486686; background: #e7edf6; }
+.meow .tile-icon { color: #486686; background: #e7edf6; }
 .mitm .tile-icon { color: #83613c; background: #f7ebd8; }
 .doc-card h3 { font-size: 21px; letter-spacing: -.035em; margin: 13px 0 6px; }
 .doc-card p, .shot-label p { color: var(--muted); font-size: 14px; line-height: 1.65; }

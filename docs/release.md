@@ -75,7 +75,7 @@ python3 build.py export pkg
 python3 build.py export symbols --platform macos
 ```
 
-- `archive all` 依次归档两个平台。默认 Release，可设置 `-c`、`--team`、`--derived-data` 和 `--output`。默认目录为 `build/archives/`，每份归档都有平台、版本、构建号和时间戳。目标切片缺失时会先重建内核。
+- `archive all` 依次归档两个平台。默认 Release，可设置 `-c`、`--team`、`--derived-data` 和 `--output`。默认目录为 `build/archives/`，每份归档都有平台、版本、构建号和时间戳。目标切片缺失时会先重建 `release` 内核；已有切片则会核对 `meow-rs` 提交、封装源码和校验值，避免误用过期内核。
 - `archive list --output DIR` 查看其他归档目录。`archive clean --platform ios --keep 2` 在默认目录中保留最近两份 iOS 归档，清理其余由本工具命名的完整 ProxyCat 归档。省略平台会处理两端，省略 `--keep` 将保留零份。
 - `sign doctor` 检查签名身份和描述文件。`--strict` 要求每个目标都有匹配且有效的本地描述文件。`sign verify PATH` 检查实际应用或归档的签名、团队、Bundle ID、App Group、iCloud、Network Extension 以及各扩展权限。省略路径时检查最新归档。
 - `export` 默认选择匹配平台的最新归档。正式分发时建议显式指定 `--archive PATH`。每次在 `build/exports/` 或 `--output DIR` 内新建独立目录。保留归档和符号，避免被 `clean` 清除。
@@ -122,7 +122,7 @@ python3 build.py release tag 1.2.0 --dry-run
 python3 build.py release github --version 1.2.0 --asset /path/to/ProxyCat.ipa --draft --dry-run
 ```
 
-- `release check` 检查干净的工作区、子模块指针、版本、更新日志和两端的签名配置，默认运行 Go、Python 和 macOS Library 测试。使用 `--skip-tests` 跳过测试时仍保留发布条件检查。
+- `release check` 检查干净的工作区、`meow-rs` 子模块指针、版本、更新日志和两端的签名配置，默认运行 Rust、Python 和 macOS Library 测试。使用 `--skip-tests` 跳过测试时仍保留发布条件检查。
 - `release prepare` 归档「未发布」并保留新草稿。执行前先提交日志变更。若刚执行了 `version bump` 或 `version set`，可直接用相同目标版本准备发布。使用 `--notes-file` 可提供已整理的用户可见说明，按 `### 新增`、`### 变更`、`### 修复`、`### 移除` 分组。工程重建失败时回滚本次写入。
 - 按仓库约定审阅并提交准备好的版本和日志。当天执行 `release tag` 创建本地附注标签。该命令不会自动提交或推送。上述 GitHub 自动发布流程不执行 Apple 签名检查，也不上传到 TestFlight 或 App Store。
 - 仅在需要手动发布时使用已认证的 `gh` 和 `release github`，避免与进行中的自动发布重复。命令校验远程和本地标签一致，使用标签中的版本说明，支持 `--notes-file` 覆盖。用 `--packages DIR` 上传 `release package` 生成的一对文件并附带下载说明和校验值，或重复指定 `--asset` 选择独立附件。默认不附加任何文件。保留 `--draft` 时创建草稿，去掉后创建公开发布。

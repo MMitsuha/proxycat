@@ -18,7 +18,7 @@ from .process import run
 
 _SCREENSHOT_TESTS = (
     "ProfileNodesUITests/testOptionControlsLeaveSpaceForRemoval",
-    "MitmProfileConfigUITests/testBatchPortsAndRuleOrderSurviveReopening",
+    "MitmProfileConfigUITests/testProfileScopedModulesReorderReviewAndPersist",
 )
 _PROCESSES = {"app": "ProxyCat", "extension": "PcatExtension"}
 
@@ -239,7 +239,7 @@ def register(add, commands) -> None:
     mode.add_argument("--follow", action="store_true", help="stream live logs on macOS or a booted simulator")
     shots = add("screenshots", "Run iOS UI tests and export their screenshot attachments", screenshots)
     shots.add_argument("--only", action="append", metavar="SUITE[/TEST]",
-                       help="repeat to select tests (default: node options and MITM settings)")
+                       help="repeat to select tests (default: node options and Surge modules)")
     shots.add_argument("--output", type=absolute_path, help="parent of a new run directory (default: build/screenshots)")
     add_derived_data(sim, device, mac, shots)
     for parser in (sim, device, log, shots):

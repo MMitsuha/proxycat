@@ -1,0 +1,12 @@
+#!name=Header Rewrite Example
+#!desc=Demonstrate native Surge MITM hostname scoping and header rewrites on reserved test hosts.
+
+# Replace probe.example.test with a test host you control in both [MITM] and [Header Rewrite].
+
+[MITM]
+hostname = %APPEND% -skip.example.test, probe.example.test
+
+[Header Rewrite]
+http-request ^https://probe\.example\.test/health$ header-add X-ProxyCat-Preview enabled
+http-response ^https://probe\.example\.test/health$ header-replace X-Demo rewritten
+http-response ^https://probe\.example\.test/health$ header-del X-Debug-Origin

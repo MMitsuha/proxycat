@@ -86,3 +86,28 @@ fn an_insert_or_replacement_can_expand_an_earlier_grant() {
         assert!(!policy.matches("192.0.2.1", 443));
     }
 }
+
+#[test]
+fn header_example_module_is_ready_on_both_platforms() {
+    let ca = test_ca();
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/examples/header.sgmodule");
+    let source = std::fs::read_to_string(&path).expect("read docs/examples/header.sgmodule");
+    for platform in ["ios", "macos"] {
+        assert_eq!(
+            first_issue(&source, platform, ca.clone()),
+            "ready",
+            "{platform}"
+        );
+        let module = meow_module::parse(&source, &Default::default(), platform).unwrap();
+        assert!(!module.metadata.get("name").unwrap().is_empty());
+        assert!(!module.metadata.get("desc").unwrap().is_empty());
+        assert!(!module.https.is_empty());
+        let mut builder = PolicyBuilder::default();
+        builder.extend(&module.https).unwrap();
+        let policy = builder.build(ca.clone()).unwrap().expect("HTTPS policy");
+        assert!(policy.matches("probe.example.test", 443));
+        assert!(!policy.matches("skip.example.test", 443));
+        assert!(!policy.matches("probe.example.test", 8443));
+    }
+}

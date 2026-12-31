@@ -1,183 +1,93 @@
-<h2 id="prepare">准备一个测试接口</h2>
-<p>在自己的设备上调试自己的 HTTPS 服务时，可以用一个响应头验证 ProxyCat 的改写效果。以下用 <code>probe.example.test</code> 代表你的测试域名。请在域名过滤、URL 表达式和测试请求中一起换成实际域名。</p>
-<p>准备一个通过 TCP 443 提供 HTTPS 的测试接口 <code>/health</code>，让它返回 <code>200</code> 和 <code>X-Demo: origin</code>。用设备上信任系统证书的测试客户端访问一次，确认域名可解析、证书有效，并记下响应头的原值。示例使用独立的本地配置，订阅配置的下次更新会覆盖本地编辑。</p>
-
-<h2 id="certificate">在测试设备上信任根证书</h2>
-<p>在 ProxyCat 打开「设置 → MITM 证书」，点「安装证书」。ProxyCat 会打开本机生成的 <code>mitm_ca.crt</code>，首次使用时会同时生成配套的私钥。证书允许系统信任该根签发的 HTTPS 证书，请将私钥 <code>mitm_ca.key</code> 留在本机。</p>
+<h2 id="overview">原生 Surge 模块概览</h2>
+<p>ProxyCat 通过 meow-rs 原生接口处理模块与 HTTPS 改写，不再在主配置 YAML 中写入 <code>mitm</code>，也不提供旧版自有 MITM YAML、Loon、Quantumult X、Stash 格式转换或 JavaScript 脚本运行时。</p>
 <ul>
-  <li><strong>iOS</strong>　打开系统「设置 → 通用 → VPN 与设备管理」，选中刚下载的证书描述文件并安装。再到「设置 → 通用 → 关于本机 → 证书信任设置」，为刚安装的根证书开启完全信任。<a href="https://support.apple.com/zh-cn/102390">Apple 证书信任说明</a></li>
-  <li><strong>macOS</strong>　在「钥匙串访问」中将证书导入「登录」钥匙串，双击刚导入的证书，展开「信任」，将 SSL 项设为「始终信任」，关闭窗口并按系统提示确认。</li>
+  <li><strong>全局模块</strong>　在「配置 → 模块」中添加，对所有配置按清单顺序生效。</li>
+  <li><strong>配置专属模块</strong>　在某份配置的操作菜单中进入「模块」，仅对该配置生效。</li>
+  <li><strong>导入方式</strong>　支持粘贴、选取本地 <code>.sgmodule</code> 文件、通过系统「打开方式」导入，以及下载不含内嵌账号密码的 HTTPS 链接。单份源码上限 2 MiB，清单上限 128 份、总计 8 MiB。</li>
 </ul>
-<p>回到 ProxyCat 的「MITM 证书」，点「刷新状态」，确认显示「已信任」。证书信任属于设备设置，是否对测试服务启用改写则由当前配置决定。</p>
+<p>应用只保存模块原文、参数、顺序与本机授权，不会改写订阅 YAML。远程模块检查到新版本时，原有已批准版本继续生效，新内容作为草稿等待你手动复核。</p>
 
-<h2 id="scope">限定域名和端口</h2>
-<ol>
-  <li>在「配置」中找到测试配置。iOS 向右滑动或长按该行，macOS 打开行尾操作菜单，选择「MITM」。</li>
-  <li>在「域名过滤」中只填测试主机名，如 <code>probe.example.test</code>。填完整域名可精确匹配该主机。留空会使域名过滤失效，指定端口上的其他主机也会进入处理范围。</li>
-  <li>在「端口」中仅保留 <code>443</code>，将「加密 SNI」保持为「跳过」。这样，遇到加密客户端问候（ECH）时，连接会按普通连接继续。</li>
-</ol>
-<p>域名与端口决定哪些连接进入 MITM。下一步的 URL 正则进一步决定哪些响应会被修改，同一主机的其他路径仍可能经过本机的 TLS 处理。</p>
+<h2 id="supported">支持与拒绝的语法范围</h2>
+<p>ProxyCat 采取严格整份准入策略：只有当模块全部段和指令都能被当前内核原生执行时，才允许启用；遇到无法解析、平台不符、策略编译失败、含脚本或含内核忽略段的情况，会整份拒绝，不会静默降级或部分启用。</p>
+<ul>
+  <li><strong><code>[Rule]</code></strong>　使用内核支持的 Surge 分流语法，置于主配置规则之前。需单独授予「分流」权限，规则引用的目标策略必须在受影响的配置中存在。仅含 <code>[Rule]</code> 的模块无需本机根证书。</li>
+  <li><strong><code>[MITM]</code></strong>　仅支持 <code>hostname</code> 指令。默认端口为 <code>443</code>（<code>:0</code> 表示任意端口），前置 <code>-</code> 表示排除，按顺序首个匹配生效；IP 字面量不匹配。</li>
+  <li><strong><code>[Header Rewrite]</code></strong>　支持 <code>http-request</code> 与 <code>http-response</code> 阶段的 <code>header-add</code>、<code>header-replace</code>（仅当原请求或响应已包含该头时替换）和 <code>header-del</code>。内核禁止改写 <code>Host</code>、<code>Content-Length</code>、<code>Transfer-Encoding</code>、<code>Connection</code> 等受保护头字段。</li>
+  <li><strong>参数与平台元数据</strong>　支持 <code>#!name</code>、<code>#!desc</code>、多行 <code>#!arguments=键:默认值</code> 以及 <code>#!system</code> / <code>#!requirement</code> 平台声明。编辑页会列出全部声明参数供填写。</li>
+  <li><strong>明确拒绝</strong>　本构建不执行 JavaScript，拒绝 <code>[Script]</code>、<code>[URL Rewrite]</code>、正文改写、面板、定时任务、<code>[Host]</code> 及其他未支持段，也拒绝 <code>[MITM]</code> 中的 <code>skip-server-cert-verify</code> 或 <code>ca-p12</code> 等外部项。</li>
+</ul>
+<p>下面是一个纯分流模块示例，不需要生成或安装证书。粘贴后先校验，再开启分流授权并复核生效规则即可启用。</p>
+<pre><code class="language-ini">#!name=示例分流
+[Rule]
+DOMAIN,static.example.test,DIRECT</code></pre>
 
-<h2 id="rule">替换一个响应头</h2>
-<p>在「重写规则 → 添加规则」中将「操作」设为「响应头」，按下面规则的 <code>url</code>、<code>old</code>、<code>new</code> 分别填写「URL 正则表达式」「旧模式」「新头部」。正则中的 <code>\.</code> 匹配域名里的点。保存规则，打开「启用 MITM」，再保存整份 MITM 配置。</p>
-<p>用 YAML 编辑器设置时，可把下面的 <code>mitm</code> 段合入测试配置。若已有同名段，直接编辑现有字段。<code>old</code> 匹配服务原先返回的头部，本例把该值从 <code>origin</code> 改为 <code>rewritten</code>。</p>
-<pre><code class="language-yaml">mitm:
-  enable: true
-  domain:
-    - probe.example.test
-  ports: [443]
-  encrypted-sni-policy: skip
-  rules:
-    - url: '^https://probe\.example\.test/health$'
-      action: response-header
-      old: 'X-Demo: origin'
-      new: 'X-Demo: rewritten'</code></pre>
+<h2 id="example">请求头改写示例</h2>
+<p>下载仓库自带的<a href="examples/header.sgmodule" download>请求头示例模块（header.sgmodule）</a>。它使用保留测试域名，展示了 <code>[MITM]</code> 的主机排除/追加以及请求与响应头改写：</p>
+<pre><code class="language-ini">#!name=Header Rewrite Example
+#!desc=Demonstrate native Surge MITM hostname scoping and header rewrites on reserved test hosts.
 
-<h2 id="verify">验证响应</h2>
-<p>从「日志」页工具栏打开「MITM 日志」，点开命中记录即可核对改写前后的状态行、头部和正文预览。本例可直接对照 <code>X-Demo</code> 从 <code>origin</code> 变为 <code>rewritten</code>。最近 100 条记录保存在本机，断开 VPN 后仍可查看，也可用右上角的清空按钮删除。</p>
-<ol>
-  <li>在「配置」选中测试配置，到「仪表盘」连接 VPN。打开「日志」，将等级设为「信息」，搜索 <code>[MITM]</code>。</li>
-  <li>在同一设备上发起一个新的 <code>GET /health</code> 请求，查看客户端收到的响应头。在 Mac 上可用下面的命令发送 GET，仅输出响应头。</li>
-</ol>
+[MITM]
+hostname = %APPEND% -skip.example.test, probe.example.test
+
+[Header Rewrite]
+http-request ^https://probe\.example\.test/health$ header-add X-ProxyCat-Preview enabled
+http-response ^https://probe\.example\.test/health$ header-replace X-Demo rewritten
+http-response ^https://probe\.example\.test/health$ header-del X-Debug-Origin</code></pre>
+<p>调试自有 HTTPS 服务时，请将 <code>probe.example.test</code> 在 <code>[MITM]</code> 与 <code>[Header Rewrite]</code> 中同时替换为你控制的测试主机，不要为不需要检查的服务扩大授权范围。可先准备一个返回 <code>X-Demo: origin</code> 的测试端点，完成证书信任并启用模块后，在测试设备上验证响应头是否变为 <code>X-Demo: rewritten</code>。</p>
 <pre><code class="language-shell">curl --http1.1 -sS -D - -o /dev/null https://probe.example.test/health</code></pre>
-<p>成功时，客户端应收到 <code>X-Demo: rewritten</code>，日志中会出现 <code>response matched response-header</code> 和测试主机名。日志表示 URL 匹配了规则，响应头的实际值可用来确认替换成功。</p>
 
-<h2 id="actions">选择改写动作</h2>
-<p>请求和响应分别匹配规则，每个阶段执行第一条已启用且 URL 匹配的规则。规则省略 <code>enabled</code> 时默认启用。点开规则可填写作者（<code>author</code>）和说明（<code>description</code>），也可关闭该规则（<code>enabled: false</code>）。保存后，停用的规则仍保留在列表原位。可以在表单中进入排序模式调整优先级，把精确路径放在同阶段的通用规则之前。</p>
+<h2 id="certificate">生成并信任本机根证书</h2>
+<p>只在确实需要检查或改写 HTTPS 时，才打开「设置 → MITM 证书」并点「安装证书」。首次操作会在本机生成独立签名身份。应用只导出公开证书，私钥始终留在本机，不随配置、模块或 iCloud 备份同步；身份文件损坏时不会静默重新生成。安装前请核对页面显示的 SHA-256 指纹。</p>
 <ul>
-  <li><strong>拒绝或重定向请求。</strong><code>reject</code> 返回 404。<code>302</code> 和 <code>307</code> 将请求重定向到 <code>new</code> 指定的 URL，在 YAML 中将动作值写成字符串。</li>
-  <li><strong>替换头部或正文。</strong><code>request-header</code> 与 <code>response-header</code> 分别处理请求头和响应头。对应的 <code>request-body</code> 与 <code>response-body</code> 处理文本正文，用 <code>old</code> 表示待匹配的正则，<code>new</code> 表示替换文本。正文的传输数据和解码后文本各有 1 MiB 上限，超限时保留原文。</li>
-  <li><strong>运行 JavaScript。</strong><code>request-js</code> 和 <code>response-js</code> 分别在向源站发送请求前、向客户端返回响应前调用脚本。处理 protobuf 或字节流时，请求用 <code>request-js-binary</code>，响应用 <code>response-js-binary</code>。</li>
+  <li><strong>iOS</strong>　打开系统「设置 → 通用 → VPN 与设备管理」，安装刚下载的描述文件；再到「设置 → 通用 → 关于本机 → 证书信任设置」，为该根证书开启完全信任。<a href="https://support.apple.com/zh-cn/102390">Apple 证书信任说明</a></li>
+  <li><strong>macOS</strong>　在「钥匙串访问」中导入「登录」钥匙串，双击证书并展开「信任」，将 SSL 项设为「始终信任」，关闭窗口并按系统提示确认。</li>
 </ul>
+<figure class="phone-figure">
+  <img src="assets/mitm-certificate.png" width="1206" height="2622" alt="MITM 证书页面显示证书指纹、信任状态与安装证书按钮" loading="lazy">
+  <figcaption>返回应用点「刷新状态」，系统通过隔离的本地 TLS 会话验证签发链。</figcaption>
+</figure>
+<p>只有当状态显示为「已信任」后，应用才允许确认模块的 HTTPS 权限。启动或重载隧道时，内核还会核对当前配置、模块授权摘要和本机证书指纹，任一项不一致都会拒绝启用 HTTPS 改写。</p>
 
-<h2 id="javascript">编写 JavaScript 规则</h2>
-<p>在「重写规则 → 添加规则」中填写「URL 正则表达式」，再将「操作」设为与请求或响应正文类型对应的 JavaScript 动作。在「JavaScript」框内输入完整函数，保存规则，再保存 MITM 配置。可以先用以下函数验证规则是否命中。</p>
-<pre><code class="language-javascript">function rewrite(message) {
-  return message
-}</code></pre>
-<p>函数名固定为 <code>rewrite</code>，参数名可以自取。用 YAML 配置时，在规则里写 <code>url</code>、<code>action</code> 和 <code>script: |</code>，将函数整体缩进到 <code>script</code> 下方。保存时会检查源码语法。函数是否可调用、返回的字段是否合法，要在实际请求命中后才能验证。</p>
-<h3>读取和返回哪些字段</h3>
+<h2 id="order-and-review">执行顺序、影响范围与复核</h2>
+<p>全局模块按清单顺序先执行，随后再执行当前配置专属模块。多份模块合并时，需要注意主机列表的三种写法：</p>
 <ul>
-  <li><strong>请求</strong>包含 <code>url</code>、<code>method</code>、<code>headers</code>、<code>body</code> 和 <code>bodyBytes</code>。<code>url</code> 是绝对 URL，可以改路径或查询参数，需保留协议、主机及端口。<code>method</code> 支持 GET、HEAD、POST、PUT、PATCH、DELETE 和 OPTIONS，HEAD 请求须保留 HEAD，其他方法之间可以切换。</li>
-  <li><strong>响应</strong>包含 <code>url</code>、<code>status</code>、<code>headers</code> 、<code>body</code> 和 <code>bodyBytes</code>。<code>url</code> 记录实际转发的请求 URL，只读。<code>status</code> 是数字，可设为 200 到 599 之间除 206 以外的整数。HEAD 响应及状态码为 204、205、304 的响应须返回空正文。</li>
-  <li><strong>头部</strong>的每个值都是字符串数组。用 <code>message.headers["X-Preview"] = ["dark"]</code> 设置单值，用 <code>delete message.headers["X-Preview"]</code> 删除普通头部。重复头部（如 <code>Set-Cookie</code>）在数组中每项一行。同一个头名请沿用输入中的大小写，添加大小写不同的同名键会使结果无效。</li>
-  <li><strong>文本正文</strong>是 UTF-8 字符串。无正文时读到 <code>""</code>。处理 JSON 时用 <code>JSON.parse(message.body)</code> 取得对象，修改后用 <code>JSON.stringify</code> 写回字符串。正文长度由内核按字节重算，<code>Host</code>、<code>Content-Length</code>、<code>Content-Encoding</code> 等传输头应交给内核管理。</li>
-  <li><strong>二进制正文。</strong>请求和响应均可读取或替换 <code>bodyBytes</code>，也可原地修改字节或写回子数组。文本与字节视图分别从输入初始化。同时修改两者时，结果必须对应同一串字节，否则整次改写回退。gzip 响应会先解压，字节有变化时按新长度发送，字节相同时保留原压缩数据。</li>
-  <li><strong>请求上下文与缓存。</strong>响应脚本可用 <code>response.request.headers["User-Agent"]?.[0]</code> 读取已转发请求的客户端标识。相同源码的脚本可用 <code>storage.getItem(key)</code>、<code>storage.setItem(key, value)</code> 和 <code>storage.removeItem(key)</code> 持久保存字符串。修改源码后会使用新的缓存空间。</li>
+  <li><code>hostname = a.example.test</code> 会<strong>替换</strong>此前已累积的主机列表。</li>
+  <li><code>hostname = %APPEND% a.example.test</code> 追加到列表末尾，排在前面已匹配的排除项之后。</li>
+  <li><code>hostname = %INSERT% a.example.test</code> 前插到列表开头，优先级高于原有排除项，可能扩大已授权范围。</li>
 </ul>
-<p>在 <code>rewrite(message, done)</code> 中直接返回完整消息，或从回调调用一次 <code>done(message)</code>。每条消息使用独立的 JavaScript 环境，请求和响应之间不能用全局变量传值。脚本可使用标准 JavaScript 的字符串、数组和 JSON 方法，运行时不提供 <code>fetch</code> 或 <code>require</code>。</p>
+<p>头改写规则会作用于其他模块选定的全部匹配主机。只有主机列表的模块也会启用 HTTPS 检查并允许手动抓包；只有头规则的模块则需要由其他模块提供主机范围。因此，在启用、重排、修改目标配置或禁用模块时，应用都会打开「确认生效规则」，你也可以随时查看「模块权限与影响范围」核对最终顺序与主机清单。</p>
+<figure class="phone-figure">
+  <img src="assets/module-impact.png" width="1206" height="2622" alt="模块权限与影响范围页面展示全局与配置专属模块的执行顺序及最终主机范围" loading="lazy">
+  <figcaption>在「模块权限与影响范围」核对合并后的顺序、主机范围与授权状态。</figcaption>
+</figure>
+<figure class="phone-figure">
+  <img src="assets/module-review.png" width="1206" height="2622" alt="确认生效规则页面展示待生效的分流规则、主机范围与头改写清单" loading="lazy">
+  <figcaption>任何可能改变生效规则或扩大主机范围的操作都需先复核再应用。</figcaption>
+</figure>
 
-<h3>联网、定时任务与通知</h3>
-<p>在规则或任务的 <code>network-hosts</code> 列出允许访问的主机名，用 <code>proxycat.http({url, method, headers, body}, callback)</code> 发送 HTTP 请求。省略 <code>method</code> 时使用 GET。回调收到 <code>(error, response)</code>，成功时可读取 <code>response.status</code>、<code>response.headers</code> 和文本 <code>response.body</code>。在该回调中调用 <code>done</code> 提交结果。</p>
-<p>在配置的 <code>mitm.jobs</code> 列表内填写 <code>name</code> 和 <code>script</code>。VPN 运行且 MITM 已启用时，打开「设置 → 脚本任务」，可输入文本、运行任务并查看返回值。脚本也可调用 <code>notify(title, body)</code> 发送系统通知，首次使用请在任务页开启通知权限。下面的任务每天按设备时间 9 点运行，也可手动运行。省略 <code>cron</code> 即仅手动运行。</p>
-<pre><code class="language-yaml">mitm:
-  enable: true
-  jobs:
-    - name: 工作提醒
-      cron: "0 9 * * *"
-      script: |
-        function run(event) {
-          const text = event.input || "今天的计划"
-          notify("工作提醒", text)
-          return text
-        }</code></pre>
-
-<h2 id="javascript-examples">逐项运行 JavaScript 示例</h2>
-<p>下载<a href="examples/js-rewrite.yaml" download>四条改写规则</a>、<a href="examples/js-jobs.yaml" download>五个脚本任务</a>及<a href="examples/javascript.md" download>中文操作与预期结果</a>。在测试配置已有的 <code>mitm.rules</code> 或 <code>mitm.jobs</code> 下追加要试的条目，保存并重新加载配置。</p>
+<h2 id="logs-and-capture">MITM 日志与临时 HTTP 抓包</h2>
+<p>打开「日志 → MITM 日志」可查看内核记录的主机、阶段、结果与耗时。HTTP 抓包默认关闭，仅在需要排查具体请求和响应时手动开启。</p>
 <ul>
-  <li><strong>手动、存储、定时与通知。</strong>在「设置 → 脚本任务」选择「手动回显」，输入「你好」可看到「收到：你好」。「本地便签」可以写入、读取和清除字符串。「定时记录」在每个整分钟保存时间，手动运行可查看最近记录。「测试通知」用输入内容作为通知正文。</li>
-  <li><strong>联网与回调。</strong>启动<a href="examples/js-echo.py" download>本地回显服务</a>，把测试域名指向源站，再运行「联网回显」。任务向 <code>/echo</code> 发送 POST，在回调里调用 <code>done</code>，显示状态码和源站收到的文本。</li>
-  <li><strong>请求与响应。</strong>向 <code>/draft</code> 发送 JSON 可观察方法、路径、头部和上传正文的修改；访问 <code>/preview</code> 可看到脚本根据请求头生成的 JSON 和新的响应状态。向 <code>/bytes</code> 发送 <code>41 ff 00</code>，源站收到 <code>42 ff 00</code>，客户端收到「猫」的 UTF-8 字节 <code>e7 8c ab</code>。</li>
+  <li><strong>临时与限额</strong>　每次抓包会话默认最长 3 分钟、最多 100 个请求，也可能提前触及容量上限。</li>
+  <li><strong>隐私与清理</strong>　请求头和正文可能包含令牌或个人数据。停止抓包后只有手动保存才会保留，未保存的会话会在断开 VPN、切换配置或更改模块授权时自动清除。排查结束后请及时删除不再需要的记录。</li>
 </ul>
-
-<h2 id="javascript-binary">使用 YouTube 二进制响应示例</h2>
-<p>示例内联了 protobuf 解码和编码逻辑，覆盖播放页、信息流、搜索等 8 个 YouTube API 路径。下载 <a href="examples/youtube-response.yaml" download>YouTube 原生响应规则（YAML）</a>，或查看<a href="examples/youtube-response.LICENSE">示例许可证</a>。</p>
-<ol>
-  <li>打开活动配置的 YAML 编辑器。若尚无 <code>mitm</code>，可复制示例的整个 <code>mitm</code> 段。若已有该段，将 <code>enable</code> 设为 <code>true</code>，在原有端口中保留或加入 <code>443</code>。仅当 <code>mitm.domain</code> 已限定域名时才需补入 <code>youtubei.googleapis.com</code>。空列表或省略该字段已覆盖所有域名。</li>
-  <li>合并到已有规则列表时，将示例中唯一的 <code>response-js-binary</code> 规则连同缩进的脚本复制到 <code>mitm.rules</code>，放在可能匹配同一 URL 的通用响应规则之前。保存配置并确认设备已信任本地根证书。</li>
-  <li>如需记录脚本执行消息，先在「日志」页将级别设为「信息」，再发起使用 TCP 的匹配请求。搜索 <code>response-js-binary</code> 可查看结果。<code>applied changes</code> 表示当前 HTTP 消息已被修改，<code>completed without changes</code> 表示脚本执行后保留了原消息。在「日志 → MITM 日志」中搜索 API 域名可查看本次改写的详情。</li>
-</ol>
-<p>脚本从 <code>response.request.headers</code> 读取客户端信息，并通过 <code>storage</code> 保存广告识别缓存。键和值都使用字符串，每个源码作用域最多 64 个键、合计 256 KiB。单次调用最多写入或删除 16 次。脚本正文、存储配额和 HTTP 正文各自计量。</p>
-
-<h2 id="javascript-settings">用脚本预览深色主题</h2>
-<p>在自己的测试服务增加 <code>GET /settings</code>，返回状态码 <code>200</code>、类型 <code>application/json</code> 和正文 <code>{"theme":"light","language":"zh"}</code>。下面两条规则将客户端访问的 <code>/preview/settings</code> 转发到源站的 <code>/settings</code>，并将返回的配置中的 <code>theme</code> 改为 <code>dark</code>。域名沿用上文的测试主机。已有 <code>mitm.rules</code> 时只需合入对应的列表项。</p>
-<pre><code class="language-yaml">mitm:
-  enable: true
-  domain: [probe.example.test]
-  ports: [443]
-  rules:
-    - url: '^https://probe\.example\.test/preview/settings$'
-      action: request-js
-      script: |
-        function rewrite(request) {
-          if (request.method !== "GET") return request
-          request.url = request.url.replace(/\/preview\/settings$/, "/settings")
-          request.headers["X-Preview"] = ["dark"]
-          return request
-        }
-
-    - url: '^https://probe\.example\.test/settings$'
-      action: response-js
-      script: |
-        function rewrite(response) {
-          if (response.status !== 200 || !response.body) return response
-          const type = (response.headers["Content-Type"] || [""])[0]
-          if (type.split(";")[0].trim().toLowerCase() !== "application/json") {
-            return response
-          }
-          const settings = JSON.parse(response.body)
-          if (settings &amp;&amp; typeof settings === "object" &amp;&amp; !Array.isArray(settings)) {
-            settings.theme = "dark"
-            response.body = JSON.stringify(settings)
-          }
-          return response
-        }</code></pre>
-<p>连接使用该配置的 VPN 后，在测试设备上发送请求。</p>
-<pre><code class="language-shell">curl --http1.1 -sS https://probe.example.test/preview/settings</code></pre>
-<ol>
-  <li>在源站记录请求路径及 <code>X-Preview</code>。应看到 <code>GET /settings</code> 和 <code>X-Preview: dark</code>。这是转发前的改写，客户端只需发出一次请求。</li>
-  <li>响应阶段按转发后的 <code>/settings</code> 匹配。客户端应读到 <code>{"theme":"dark","language":"zh"}</code>。直接访问 <code>/settings</code> 也会命中这条响应规则。</li>
-</ol>
-<p>两个阶段各取第一条 URL 命中的规则。即使函数提前返回原消息、抛出异常，或正文被跳过，同阶段也不会继续尝试下一条规则。需要对同一请求既改路径又加头部时，可像上例那样写在同一个函数里。</p>
-
-<h2 id="javascript-retry">模拟服务维护响应</h2>
-<p>如果要验证客户端遇到 <code>503</code> 时的提示和重试行为，可让源站的 <code>GET /retry-demo</code> 正常返回 <code>200</code>、<code>Content-Type: text/plain</code> 和正文 <code>ready</code>。将下面这一项追加到现有 <code>mitm.rules</code> 列表，与其他规则的 <code>- url</code> 对齐。</p>
-<pre><code class="language-yaml">- url: '^https://probe\.example\.test/retry-demo$'
-  action: response-js
-  script: |
-    function rewrite(response) {
-      if (response.status !== 200 || !response.body) return response
-      response.status = 503
-      response.headers["Content-Type"] = ["application/json"]
-      response.headers["Retry-After"] = ["5"]
-      response.body = JSON.stringify({error: "maintenance"})
-      return response
-    }</code></pre>
-<pre><code class="language-shell">curl --http1.1 -sS -i https://probe.example.test/retry-demo</code></pre>
-<p>客户端应收到状态码 <code>503</code>、<code>Retry-After: 5</code> 和 JSON 正文 <code>{"error":"maintenance"}</code>。这里的 <code>5</code> 表示服务建议客户端在五秒后重试。源站返回空正文或其他状态码时，函数会在第一行判断处直接返回。</p>
-
-<h2 id="javascript-debug">判断脚本为什么没有生效</h2>
-<p>在「日志」中搜索 <code>request-js</code> 或 <code>response-js</code>，再按测试主机名核对。已保存的 <code>mihomo-*.log</code> 也记录这些结果。</p>
-<ul>
-  <li><strong>信息级别。</strong><code>applied changes</code> 表示已应用修改。<code>completed without changes</code> 表示脚本已运行，返回值与输入相同。使用最小函数时应看到后一条。测试深色主题时，可核对源站状态码、正文和 <code>Content-Type</code> 是否满足函数的条件。</li>
-  <li><strong>警告级别。</strong><code>JavaScript execution failed</code> 表示脚本执行出错，例如 <code>JSON.parse</code> 收到无效 JSON。<code>JavaScript returned an invalid message</code> 常见于只返回修改过的字段或把头部值写成单个字符串。<code>rejected: transport header changed</code> 表示脚本改动了传输头。异常、超时或非法返回值会使本次 HTTP 消息的改写失效。已完成的缓存写入会保留。</li>
-  <li><strong>调试级别。</strong><code>skipped: unsupported body type, encoding or size</code> 表示输入正文不符合条件。即使脚本只改头部，带正文的消息也要通过正文检查。<code>skipped: execution slot unavailable</code> 表示该次调用未取得执行名额，可稍后重新发起单个测试请求。</li>
-</ul>
-<p>文本脚本可处理文本、JSON、XML、Atom、XHTML 及 URL 编码表单。带正文的请求需要已知长度，并使用未压缩正文。响应可以没有预先声明的长度，也支持 gzip。脚本读到解压后的文本，修改过的正文以未压缩形式发送。事件流响应、分段响应（206 或带 <code>Content-Range</code>）、不支持的编码及非 UTF-8 正文会跳过脚本。文本和二进制动作的传输正文、解码后的正文和返回正文分别以 1 MiB 为限。</p>
-<p>每条规则的 UTF-8 源码上限为 256 KiB，普通脚本限时 250 毫秒，声明联网主机的脚本限时 5 秒，堆上限为 16 MiB。等待脚本存储打开或取得事务锁也计入时限。达到时限后，内核放行当前 HTTP 消息，已经开始提交的存储写入可以在后台完成。内核最多同时为三条消息缓冲正文并运行脚本，等待执行名额超过 250 毫秒的消息会跳过改写。</p>
+<figure class="phone-figure">
+  <img src="assets/mitm-logs.png" width="1206" height="2622" alt="HTTPS 活动和抓包页面显示 MITM 命中事件列表与抓包控制按钮" loading="lazy">
+  <figcaption>在「HTTPS 活动和抓包」查看命中记录，按需开启并手动保存抓包会话。</figcaption>
+</figure>
 
 <h2 id="troubleshooting">按现象排查</h2>
 <ul>
-  <li><strong>没有 MITM 日志。</strong>确认当前选中测试配置且 VPN 已连接，重新发起请求。检查域名、目的端口和传输协议。HTTP/3 使用 UDP，本例处理 TCP。测试客户端可选择 HTTP/1.1 或 HTTP/2。</li>
-  <li><strong>有连接日志，响应头仍为原值。</strong>核对完整 URL。本例仅匹配 <code>/health</code>，尾部斜杠和查询参数都会改变匹配结果。每个阶段按顺序采用首条命中规则，检查是否已有更靠前的响应规则。如果日志已显示命中，检查源站的 <code>X-Demo</code> 值是否与旧模式一致。</li>
-  <li><strong>客户端报告证书错误。</strong>先关闭该配置的 MITM，确认测试服务本身的证书有效，再核对本机根证书的信任状态。对于使用证书固定的客户端，请在自有服务端查看诊断日志。</li>
-  <li><strong>规则只读或保存冲突。</strong>带有共享 YAML 锚点或表单未支持字段的规则，可在配置的 YAML 编辑器中修改。若提示字段已被其他编辑器修改，请重新打开最新配置再编辑。</li>
+  <li><strong>模块校验失败并被拒绝</strong>　检查错误提示对应的行号：是否包含 <code>[Script]</code>、<code>[URL Rewrite]</code> 等未支持段、是否尝试改写 <code>Host</code> / <code>Content-Length</code> 等受保护头、是否声明了不匹配的 <code>#!system</code>，或 <code>[Rule]</code> 引用了目标配置中不存在的代理组名称。</li>
+  <li><strong>无法开启 HTTPS 权限</strong>　先在「设置 → MITM 证书」点「刷新状态」，确认根证书已安装并显示「已信任」。如刚重装或更换证书，需重新确认模块的 HTTPS 授权。</li>
+  <li><strong>没有 MITM 日志或头未生效</strong>　核对目标主机与端口是否命中最终合并后的 <code>hostname</code>（未被前置 <code>-</code> 排除，且使用 TCP 上的 HTTP/1.1 或 HTTP/2，而非 UDP 上的 HTTP/3）。使用 <code>header-replace</code> 时确认源站响应或请求原本已包含该头字段，否则请改用 <code>header-add</code>。</li>
+  <li><strong>主配置 YAML 提示保留字段错误</strong>　将 YAML 中的 <code>mitm</code>、<code>module</code>、<code>script</code> 等字段移除，改由模块页单独导入。详见<a href="meow.html#runtime-overrides">运行时配置覆盖</a>。</li>
 </ul>
 
-<h2 id="disable">停用并撤销信任</h2>
+<h2 id="disable">停用模块与撤销证书信任</h2>
 <ol>
-  <li>在测试配置的「MITM」中关闭「启用 MITM」并保存。用新连接再次访问同一个接口，确认响应头恢复为 <code>X-Demo: origin</code>。</li>
-  <li>本机测试结束后撤销证书信任。iOS 到「证书信任设置」关闭刚才启用的完全信任，再到「VPN 与设备管理」选中此次安装的证书描述文件，点「移除描述文件」。macOS 在「钥匙串访问」的「登录」钥匙串中找到本次导入的根证书，将其信任恢复为系统默认，再删除该证书。</li>
-  <li>回到「MITM 证书」点「刷新状态」。本机保留已生成的证书文件时，状态应变为「未信任」。</li>
+  <li>不再需要 HTTPS 检查时，在模块列表中关闭对应模块并复核剩余生效范围。如需一次性停用所有配置的 HTTPS 改写（例如证书即将失效或需要撤销信任），可点模块列表的「停用所有 HTTPS 模块」——该操作会撤销全部配置的 HTTPS 授权，同时保留纯分流模块。</li>
+  <li>在系统设置中移除根证书信任。iOS 前往「证书信任设置」关闭完全信任，再到「VPN 与设备管理」移除对应描述文件；macOS 在「钥匙串访问」的「登录」钥匙串中恢复系统默认信任并删除证书。</li>
+  <li>返回「设置 → MITM 证书」点「刷新状态」，确认状态已变为「未信任」。</li>
 </ol>
-<p>其他动作、请求与响应的处理顺序、正文大小限制及日志字段见<a href="https://github.com/MMitsuha/proxycat/blob/main/docs/mitm.md">项目 MITM 配置参考</a>。</p>
+<p>更多细节与历史第三方样本的原生复测汇总见仓库的<a href="https://github.com/MMitsuha/proxycat/blob/main/docs/mitm.md">Surge 模块与 HTTPS 改写文档</a>。</p>

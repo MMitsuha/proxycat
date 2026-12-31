@@ -1,0 +1,122 @@
+<h2 id="structure">读懂一份配置</h2>
+<p>ProxyCat 在 iOS 与 macOS 上运行固定版本的 <a href="https://github.com/MMitsuha/meow-rs/tree/5ace53975cb654b8d26b7359bbe7390cb2c7ef61">meow-rs</a>（v0.34.1）。选中一份配置，就是为 VPN 选定一份代理与分流 YAML。当 <code>mode</code> 为 <code>rule</code> 时，可以从 <code>rules</code> 里某条规则的最后一项向回查，确认连接最终走向哪个出口。</p>
+<ul>
+  <li><code>tun</code> 和 <code>dns</code> 分别设置隧道 DNS 行为、局部路由与域名解析上游。</li>
+  <li><code>proxies</code> 定义单个出站节点，<code>proxy-providers</code> 定义可供多个组引用的节点集合。</li>
+  <li><code>proxy-groups</code> 把多个出口归到一个分组下供规则引用。<code>DIRECT</code> 和 <code>REJECT</code> 为内置出口。</li>
+  <li><code>rules</code> 从上到下决定连接的去向，可配合 <code>rule-providers</code> 与命名子规则使用。</li>
+</ul>
+<p>可<a href="sample-profile.yaml" download>下载仓库示例配置</a>作为起点。HTTPS 改写与扩展分流不写在主配置 YAML 中，而是在<a href="mitm.html">Surge 模块</a>中独立管理。</p>
+
+<h2 id="minimal-profile">从一份直连配置开始</h2>
+<p>在「配置」页点「+」，选择「新建或粘贴 YAML」，输入名称并粘贴下面的完整配置。它只使用内置的 <code>DIRECT</code>，可以先验证导入、校验、连接与分流流程，无需准备代理服务器。</p>
+<pre><code class="language-yaml">mode: rule
+log-level: warning
+ipv6: true
+allow-lan: false
+
+tun:
+  dns-hijack:
+    - any:53
+
+dns:
+  enable: true
+  enhanced-mode: redir-host
+  default-nameserver:
+    - 1.1.1.1
+    - 8.8.8.8
+  nameserver:
+    - https://1.1.1.1/dns-query
+    - https://8.8.8.8/dns-query
+
+proxy-groups:
+  - name: Proxy
+    type: select
+    proxies: [DIRECT]
+
+rules:
+  - DOMAIN-SUFFIX,local,DIRECT
+  - MATCH,Proxy</code></pre>
+<p>保存并选中这份配置，回到「仪表盘」连接。访问 <code>.local</code> 域名会命中第一条规则，其他流量走 <code>Proxy</code> 组。两条路径目前都通过本机网络直连。</p>
+
+<h2 id="proxies-and-groups">节点协议与代理组</h2>
+<p>在顶层新增 <code>proxies</code>，并将节点名称加入 <code>proxy-groups</code> 即可切换出口。下面是一个最小 SOCKS5 节点示例，实际使用时请替换为服务方提供的地址、端口与凭据。</p>
+<pre><code class="language-yaml">proxies:
+  - name: 我的 SOCKS5
+    type: socks5
+    server: proxy.example.test
+    port: 1080
+
+proxy-groups:
+  - name: Proxy
+    type: select
+    proxies:
+      - DIRECT
+      - 我的 SOCKS5</code></pre>
+<p>当前 Apple 构建通过内核适配器探测的表单协议包括 <code>direct</code>、<code>dns</code>、<code>rematch</code>、<code>ss</code>、<code>snell</code>、<code>trojan</code>、<code>vless</code>、<code>vmess</code>、<code>http</code>、<code>socks5</code>、<code>hysteria2</code>、<code>anytls</code>、<code>tuic</code>、<code>wireguard</code>、<code>masque</code> 和 <code>trusttunnel</code>。REALITY 分享链接未指定客户端指纹时默认使用 Chrome 指纹。</p>
+<p>Tailscale 未编入当前构建，EasyTier、GOST Relay、Hysteria 1、Mieru、OpenVPN、ShadowQUIC、SSH、SSR、Sudoku 与 ZeroTier 等不在表单支持范围。内置 <code>REJECT</code> 可作为分流目标，但不能当成自定义节点类型。协议可解析不代表任意参数组合都能连上远端服务。</p>
+
+<h2 id="dns">设置 DNS 上游与接管模式</h2>
+<p><code>dns.nameserver</code> 是普通域名查询使用的上游。如果上游 URL 使用域名，可用 <code>default-nameserver</code> 解析该域名；节点服务器本身的域名可交给 <code>proxy-server-nameserver</code>。未提供 <code>dns.nameserver</code> 时，运行时会回退到 <code>1.1.1.1</code> 和 <code>8.8.8.8</code>。</p>
+<p>默认情况下，全隧道会接管系统 DNS 并启用 <code>redir-host</code>。如果希望保留系统解析器，可在配置中设置 <code>tun.dns-mode: disabled</code> 并移除 <code>tun.dns-hijack</code>。不支持 <code>tun.dns-mode: native</code>，也不接受同时设置 <code>disabled</code> 与 <code>dns-hijack</code>。</p>
+
+<h2 id="rules">按顺序编排分流规则</h2>
+<p>将需要例外处理的目标放在前面，<code>MATCH</code> 放在末尾。<code>DOMAIN</code> 匹配完整域名，<code>DOMAIN-SUFFIX,example.test,DIRECT</code> 同时匹配根域与子域。内网网段建议使用 <code>IP-CIDR,192.168.0.0/16,DIRECT,no-resolve</code>，避免仅为了匹配 IP 规则而发起多余 DNS 查询。</p>
+<p>应用内置的地理资源使用 <code>Country.mmdb</code>、<code>ASN.mmdb</code> 和 <code>geosite.dat</code>。提供者文件须使用工作目录内的相对路径，不得写入 <code>ui/</code>、<code>capture/</code>、地理数据库或其他保留路径。如果规则依赖的地理数据或规则集不可用（包括空规则集），离线模拟会将受影响结果标为不确定，启动和重载则会拒绝未就绪的规则。</p>
+
+<h2 id="runtime-overrides">运行时配置覆盖与约束</h2>
+<p>启动 VPN 或由应用重载配置时，宿主在内存中应用以下覆盖并执行严格校验，不会改写编辑器和导出文件中的原始 YAML。配置和模块按候选版本整体校验，失败时保留原运行状态。</p>
+
+<h3>保留字段与严格准入</h3>
+<ul>
+  <li>主配置禁止包含 <code>mitm</code>、<code>surge-mitm</code>、<code>module</code>、<code>modules</code>、<code>surge-modules</code>、<code>script</code>、<code>ca-p12</code> 或 <code>ca-passphrase</code>，即使值为 <code>null</code>、空列表或关闭状态也会被拒绝。</li>
+  <li>禁止在 YAML 中写入 <code>subscriptions</code>，订阅请在「配置」页统一管理。</li>
+  <li>外部插件与脚本运行时在当前构建中固定关闭，规则采用严格校验模式（<code>strict: true</code>）。</li>
+</ul>
+
+<h3 id="log-level">日志、DNS 与状态持久化</h3>
+<ul>
+  <li><code>log-level</code> 由「日志」页选择的录制级别覆盖（<code>debug</code>、<code>info</code>、<code>warning</code>、<code>error</code> 或 <code>silent</code>，默认 <code>warning</code>）。</li>
+  <li><code>dns.enable</code> 固定为 <code>true</code>，<code>dns.listen</code> 清空，<code>dns.enhanced-mode</code> 固定为 <code>redir-host</code>，<code>dns.store-fake-ip</code> 固定为 <code>false</code>。</li>
+  <li><code>profile.store-selected</code> 固定为 <code>true</code>，用于恢复代理组手选节点；<code>profile.store-fake-ip</code> 与 <code>geo-auto-update</code> 均固定为 <code>false</code>。</li>
+</ul>
+
+<h3>入站监听与 Web 控制器</h3>
+<ul>
+  <li>宿主忽略订阅中的入站监听与外部控制项（<code>port</code>、<code>socks-port</code>、<code>mixed-port</code>、<code>redir-port</code>、<code>tproxy-port</code>、<code>listeners</code>、<code>external-controller*</code>、<code>external-ui*</code>、<code>secret</code>、<code>ntp</code>、<code>logbook</code>、<code>traffic-ledger</code>），并将 <code>allow-lan</code> 固定为 <code>false</code>。</li>
+  <li>原生界面与 Packet Tunnel 扩展通过 App Group 内的专用 Unix 套接字通信，不依赖 Web 面板。</li>
+  <li>「设置 → Web UI → 停用 Web 控制器」默认开启。关闭该开关后，扩展仅在 <code>127.0.0.1:9090</code> 监听提供可选 Web UI，且不开放配置写入和 HTTP 抓包接口。</li>
+</ul>
+
+<h3 id="auto-latency-test">节点自动测速</h3>
+<p>「设置 → 延迟测试 → 自动测速」默认开启。关闭后，meow-rs 会停用代理提供者的定时健康检查以及 <code>url-test</code> 等代理组的周期测速，节点延迟仅在「代理」页手动测速后更新（连接失败后的恢复测速不受影响）。已连接时切换会立即生效。</p>
+
+<h3 id="tun">系统隧道与 iOS 局部路由</h3>
+<ul>
+  <li>Packet Tunnel 扩展负责系统路由、MTU（<code>1500</code>）以及 IPv4/IPv6 包转发。全隧道默认分配 <code>198.18.0.1/16</code> 与 <code>fd00:7f::1/64</code>，并向系统解析器提供 <code>198.18.0.2</code> 与 <code>fd00:7f::2</code>。</li>
+  <li>macOS 仅接受全局模式，且启动隧道前会绑定物理出口网卡，避免回流循环。</li>
+  <li>iOS 在顶层设置 <code>proxycat-ios-route-mode: profile</code> 并提供非空 <code>tun.route-address</code> CIDR 列表时，只接管所列地址段，不替换系统 DNS，且不接受排除路由。也可通过 <code>tun.loopback-address</code> 将特定地址上的 TCP 流量交给本机回环。修改路由设置后需断开重连。</li>
+  <li>iOS「设置 → 外观 → 隐藏 VPN 图标」在全隧道模式下排除 <code>0.0.0.0/31</code> 与 <code>::/127</code>。</li>
+</ul>
+<pre><code class="language-yaml">proxycat-ios-route-mode: profile
+tun:
+  route-address: [10.7.0.1/32]
+  loopback-address: [10.7.0.1]
+rules:
+  - MATCH,DIRECT</code></pre>
+
+<h2 id="upgrade">换核、升级与回退</h2>
+<p>本次切换到 meow-rs 是一次破坏性更新，会在 iOS 与 macOS 上建立独立的数据空间。旧版应用组目录中的配置、运行偏好、模块、签名身份与旧 iCloud 备份不会自动导入或转换。</p>
+<ol>
+  <li>升级前先在旧版断开 VPN 并关闭自动连接，逐份导出需要保留的 YAML，记录订阅链接并单独保存模块原文。</li>
+  <li>在新版中重新导入 YAML 或添加订阅，如原配置带有 <code>mitm</code>、<code>module</code>、<code>script</code> 等保留字段，先从副本中移除。</li>
+  <li>先运行「配置体检」和「规则匹配测试」，确认目标名称与分流无误，再按需在「配置 → 模块」逐份审核启用原生 Surge 模块。</li>
+  <li>如需回退，先断开新版 VPN 并导出新版编辑过的 YAML，再使用相同签名身份和应用组覆盖安装旧版。完整说明见仓库的<a href="https://github.com/MMitsuha/proxycat/blob/main/docs/meow-rs.md">换核与回退文档</a>。</li>
+</ol>
+
+<h2 id="validation">校验配置与排查问题</h2>
+<ul>
+  <li><strong>保存失败</strong>　编辑器在写入前调用 meow-rs 校验。先查看报错提及的行号和字段，检查缩进、保留字段、提供者路径以及代理组和规则引用的名称。</li>
+  <li><strong>可以保存，但规则或节点异常</strong>　先在「网络诊断中心」运行「配置体检」检查重复或被遮挡的规则，再用「规则匹配测试」模拟域名、IP 与端口，最后在「日志」页切换至「信息」或「调试」查看连接错误。</li>
+  <li><strong>可用内存不足或路由变更</strong>　重载期间如果内存预算不足，或修改了需要重建 TUN 的路由/DNS 选项，扩展会保留当前会话并提示重新连接。</li>
+</ul>

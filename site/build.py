@@ -12,13 +12,13 @@ NAV = {
     "index": "文档首页",
     "guide": "使用指南",
     "gallery": "界面截图",
-    "mihomo": "mihomo 配置",
-    "mitm": "MITM 配置",
+    "meow": "meow-rs 配置",
+    "mitm": "MITM 与模块",
 }
 DOCS = {
-    "guide": ("book", "从安装、导入配置到建立连接，掌握两端常用操作。", "阅读指南"),
-    "mihomo": ("sliders", "通过 YAML 编排代理组、DNS 与分流规则。", "查看配置"),
-    "mitm": ("shield", "管理本机根证书，按域名设置 HTTPS 改写规则。", "了解改写"),
+    "guide": ("book", "从安装、导入配置到建立连接，掌握两端常用操作与诊断工具。", "阅读指南"),
+    "meow": ("sliders", "通过 YAML 编排代理组、DNS 与分流规则，了解换核与运行时覆盖。", "查看配置"),
+    "mitm": ("shield", "管理本机根证书与原生 Surge 模块，设置分流和 HTTPS 头改写。", "了解模块"),
 }
 ICONS = {
     "book": '<path d="M12 5.5C9 3.6 5.6 3.6 2 4.5v14c3.6-.9 7-.9 10 1 3-1.9 6.4-1.9 10-1v-14c-3.6-.9-7-.9-10 1zm0 0v14"/>',
@@ -29,30 +29,39 @@ ICONS = {
     "external": '<path d="M5 19 19 5M6 5h13v13"/>',
     "github": '<path fill="currentColor" stroke="none" d="M12 .9a11.1 11.1 0 0 0-3.5 21.6c.5.1.7-.2.7-.5v-2.1c-2.9.6-3.5-1.2-3.5-1.2-.5-1.2-1.2-1.5-1.2-1.5-1-.7.1-.7.1-.7 1.1.1 1.7 1.1 1.7 1.1 1 1.7 2.6 1.2 3.1.9.1-.7.4-1.2.7-1.5-2.4-.3-4.9-1.2-4.9-5.4 0-1.2.4-2.2 1.1-2.9-.1-.3-.5-1.4.1-2.9 0 0 .9-.3 3.1 1.1a11 11 0 0 1 5.6 0c2.1-1.4 3-1.1 3-1.1.7 1.5.3 2.6.2 2.9.7.7 1.1 1.7 1.1 2.9 0 4.2-2.5 5.1-4.9 5.4.4.3.7 1 .7 2v3c0 .3.2.6.7.5A11.1 11.1 0 0 0 12 .9z"/>',
 }
-# Screenshot filenames match the app's existing Chinese-language gallery.
+# Screenshot filenames match the app's 24 current Chinese-language gallery images.
 SHOTS = {
-    "日常使用": [
+    "日常使用与诊断": [
         ("dashboard", "仪表盘", "查看连接状态、实时速率与网站延迟。"),
-        ("statistics", "流量统计", "按日查看一段时间内的上传与下载量。"),
+        ("statistics", "流量统计", "按日期、节点、规则与网络类型查看流量分布。"),
         ("saved-logs", "已保存日志", "按会话时间查找历史日志。"),
+        ("network-diagnostics", "网络诊断中心", "检测网络路径、系统与内核 DNS 以及 HTTPS 耗时。"),
+        ("rule-test", "规则匹配测试", "离线模拟连接并查看完整匹配轨迹与跳过原因。"),
+        ("profile-doctor", "配置体检", "按行检查重复或被遮挡的规则与引用问题。"),
     ],
     "配置与节点": [
-        ("profiles", "配置列表", "查看本地配置与当前激活项。"),
+        ("profiles", "配置列表", "查看本地配置、订阅用量与当前激活项。"),
         ("profile-import", "导入配置", "从文件、订阅链接或剪贴板导入 YAML。"),
-        ("profile-actions", "配置操作", "打开配置的操作菜单。"),
-        ("profile-editor", "配置编辑器", "编辑并校验 YAML。"),
-        ("profile-nodes", "节点管理", "查看当前配置中的本地节点。"),
+        ("profile-actions", "配置操作", "打开配置的操作菜单，进入节点或模块管理。"),
+        ("profile-editor", "YAML 编辑器", "编辑并用 meow-rs 校验 YAML 配置。"),
+        ("profile-nodes", "管理节点", "查看当前配置中的本地节点。"),
         ("profile-node-import", "添加节点", "从分享链接填充协议与连接参数。"),
         ("profile-node-editor", "编辑节点", "修改协议选项并保存至配置。"),
         ("web-editor", "网页配置编辑器", "在同一局域网的电脑浏览器中编辑配置。"),
     ],
-    "设置与改写": [
+    "Surge 模块与 MITM": [
+        ("modules", "Surge 模块", "管理全局和配置专属的原生 Surge 模块。"),
+        ("module-editor", "模块编辑", "编辑并校验模块原文，按需授予分流或 HTTPS 权限。"),
+        ("module-parameters", "模块参数与授权", "配置模块声明的参数并复核权限状态。"),
+        ("module-impact", "权限与影响范围", "查看全局与配置专属模块的执行顺序和最终主机范围。"),
+        ("module-review", "确认生效规则", "在启用、重排或禁用模块前复核合并后的生效规则。"),
+        ("mitm-certificate", "MITM 证书", "生成本机根证书、核对指纹并检查系统信任状态。"),
+        ("mitm-logs", "HTTPS 活动和抓包", "查看 MITM 命中事件并按需开启临时 HTTP 抓包。"),
+    ],
+    "系统设置": [
         ("settings", "设置", "管理通用、外观、Web UI、数据与存储和高级选项。"),
         ("auto-connect", "自动连接", "按网络类型与 Wi-Fi 名称设置连接动作。"),
-        ("mitm-certificate", "MITM 证书", "安装本机根证书并检查信任状态。"),
-        ("mitm-config", "MITM 配置", "设置匹配域名、端口和重写规则。"),
-        ("mitm-logs", "MITM 日志", "改写命中后查看匹配的规则、执行结果与耗时。"),
-        ("diagnostics", "诊断", "检查内核版本、构建标识和运行环境。"),
+        ("diagnostics", "内核与资源", "检查 meow-rs 版本、构建标识与内置地理资源。"),
     ],
 }
 
@@ -77,7 +86,7 @@ def home():
         cards.append(f'''<a class="doc-card {slug}" href="{slug}.html">
           <span class="tile-icon">{icon(symbol)}</span><h3>{NAV[slug]}</h3>
           <p>{intro}</p><span class="card-action">{action} {icon("arrow")}</span></a>''')
-    previews = [screenshot_card(shot, i, preview=True) for i, shot in enumerate(SHOTS["日常使用"][:3])]
+    previews = [screenshot_card(shot, i, preview=True) for i, shot in enumerate(next(iter(SHOTS.values()))[:3])]
     return Template((HERE / "partials/home.html").read_text()).substitute(
         arrow=icon("arrow"), images=icon("images"), cards="".join(cards), previews="".join(previews)
     )
@@ -135,17 +144,17 @@ def article(slug):
       <aside class="toc"><nav aria-label="本页目录"><strong>本页目录</strong>{toc}</nav></aside></div>'''
 
 
-def main():
-    if OUT.exists():
-        rmtree(OUT)
-    OUT.mkdir(parents=True)
-    copytree(HERE / "static", OUT / "static")
-    (OUT / "assets").mkdir()
+def build(out: Path = OUT) -> Path:
+    if out.exists():
+        rmtree(out)
+    out.mkdir(parents=True)
+    copytree(HERE / "static", out / "static")
+    (out / "assets").mkdir()
     for group in SHOTS.values():
         for slug, _, _ in group:
-            copy2(ROOT / "assets" / f"{slug}.png", OUT / "assets")
-    copy2(ROOT / "sample-profile.yaml", OUT)
-    copytree(ROOT / "docs" / "examples", OUT / "examples")
+            copy2(ROOT / "assets" / f"{slug}.png", out / "assets")
+    copy2(ROOT / "sample-profile.yaml", out)
+    copytree(ROOT / "docs" / "examples", out / "examples")
     layout = Template((HERE / "layout.html").read_text())
     version = escape((ROOT / "VERSION").read_text().strip())
     for slug, title in NAV.items():
@@ -162,10 +171,15 @@ def main():
             content = gallery()
         else:
             content = article(slug)
-        page = layout.substitute(title=title, version=version, description=f"ProxyCat {title} · iOS 与 macOS 原生 mihomo 客户端",
+        page = layout.substitute(title=title, version=version, description=f"ProxyCat {title} · iOS 与 macOS 原生 meow-rs 客户端",
                                  content=content, navigation="".join(nav), github=icon("github"), external=icon("external"))
-        (OUT / f"{slug}.html").write_text(page)
-    print(f"Built {len(NAV)} pages in {OUT}")
+        (out / f"{slug}.html").write_text(page)
+    return out
+
+
+def main():
+    out = build(OUT)
+    print(f"Built {len(NAV)} pages in {out}")
 
 
 if __name__ == "__main__":
