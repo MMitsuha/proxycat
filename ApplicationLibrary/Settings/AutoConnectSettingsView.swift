@@ -54,7 +54,7 @@ public struct AutoConnectSettingsView: View {
             // immediately re-fire on the next observation.
             environment.autoConnectError = nil
         }
-        .onChange(of: environment.autoConnectError) { _, newValue in
+        .onChange(of: environment.autoConnectError, initial: true) { _, newValue in
             // Defer the save-error alert if the Add-SSID alert is still
             // up so the user's in-progress input is not stomped. The
             // upstream value persists, so onChange(of: showAddSSID)
@@ -100,11 +100,15 @@ public struct AutoConnectSettingsView: View {
         @Bindable var store = store
         return Section {
             ForEach($store.autoConnect.ssidRules) { $rule in
-                actionPicker(selection: $rule.action) {
-                    Text(rule.ssid)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
+                let ruleID = rule.id
+                ssidRow($rule)
+                    .contextMenu {
+                        Button(role: .destructive) {
+                            removeSSID(id: ruleID)
+                        } label: {
+                            Label("Delete", systemImage: "trash")
+                        }
+                    }
             }
             .onDelete { offsets in
                 store.autoConnect.ssidRules.remove(atOffsets: offsets)
@@ -125,6 +129,43 @@ public struct AutoConnectSettingsView: View {
             Text("iOS evaluates SSIDs case-sensitively. The first matching rule wins; networks not listed fall through to the Default action below.")
             #endif
         }
+    }
+
+    @ViewBuilder
+    private func ssidRow(_ rule: Binding<SSIDRule>) -> some View {
+        let ssid = rule.wrappedValue.ssid
+        let ruleID = rule.wrappedValue.id
+        #if os(macOS)
+        HStack(spacing: 8) {
+            Text(ssid)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 8)
+            actionPicker(selection: rule.action) {
+                Text(ssid)
+            }
+            .labelsHidden()
+            .fixedSize()
+            Button(role: .destructive) {
+                removeSSID(id: ruleID)
+            } label: {
+                Image(systemName: "minus.circle")
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(Text("Delete"))
+            .help("Delete")
+        }
+        #else
+        actionPicker(selection: rule.action) {
+            Text(ssid)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        #endif
+    }
+
+    private func removeSSID(id: UUID) {
+        store.autoConnect.ssidRules.removeAll { $0.id == id }
     }
 
     private var cellularSection: some View {

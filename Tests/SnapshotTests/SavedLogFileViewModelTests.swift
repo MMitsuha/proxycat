@@ -23,4 +23,29 @@ import Library
         #expect(!model.loadErrorIsRetryable)
         #expect(!model.isLoading)
     }
+
+    @Test func deleteSingleEntryRemovesInactiveFileAndPreservesLiveFile() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let activeURL = dir.appendingPathComponent("proxycat-20260101-120000.log")
+        let inactiveURL = dir.appendingPathComponent("proxycat-20260101-120001.log")
+        try Data("active\n".utf8).write(to: activeURL)
+        try Data("inactive\n".utf8).write(to: inactiveURL)
+
+        let activeEntry = try #require(
+            SavedLogFileInfo.parse(url: activeURL, size: 7, modifiedAt: .now, isActive: true)
+        )
+        let inactiveEntry = try #require(
+            SavedLogFileInfo.parse(url: inactiveURL, size: 9, modifiedAt: .now, isActive: false)
+        )
+
+        let model = SavedLogsViewModel()
+        await model.delete(activeEntry)
+        #expect(FileManager.default.fileExists(atPath: activeURL.path))
+
+        await model.delete(inactiveEntry)
+        #expect(!FileManager.default.fileExists(atPath: inactiveURL.path))
+    }
 }

@@ -8,7 +8,7 @@ struct ProxyOptionValueEditor: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var object: [String: Any]
-    @State private var array: [Any]
+    @State private var array: [ArrayEntry]
     @State private var text: String
     private let rawInput: Bool
     @State private var reveal = false
@@ -21,7 +21,7 @@ struct ProxyOptionValueEditor: View {
         self.onApply = onApply
         let value = initialValue.flatMap(Self.decode)
         _object = State(initialValue: value as? [String: Any] ?? [:])
-        _array = State(initialValue: value as? [Any] ?? [])
+        _array = State(initialValue: (value as? [Any] ?? []).map { ArrayEntry(value: $0) })
         // A field can change shape between core versions. Keep its current value editable.
         let unexpectedShape = initialValue != nil && (
             (option.kind == .object && !(value is [String: Any])) ||
@@ -76,9 +76,14 @@ struct ProxyOptionValueEditor: View {
                 ProxyOptionValueEditor(option: child.option, initialValue: child.value) { json in
                     guard let result = Self.decode(json) else { return }
                     switch child.location {
-                    case let .field(key): object[key] = result
-                    case let .item(index): array[index] = result
-                    case .append: array.append(result)
+                    case let .field(key):
+                        object[key] = result
+                    case let .item(id):
+                        if let index = array.firstIndex(where: { $0.id == id }) {
+                            array[index].value = result
+                        }
+                    case .append:
+                        array.append(ArrayEntry(value: result))
                     }
                 }
             }
@@ -172,17 +177,32 @@ struct ProxyOptionValueEditor: View {
     @ViewBuilder
     private var arrayItems: some View {
         Section {
-            ForEach(array.indices, id: \.self) { index in
-                let title = "[\(index)]"
+            ForEach(array) { entry in
+                let index = array.firstIndex(where: { $0.id == entry.id })
+                let title = index.map { "[\($0)]" } ?? ""
                 let element = itemOption(title: title)
-                row(title: title, option: element, value: array[index]) {
-                    select(element, at: .item(index), value: array[index])
+                row(title: title, option: element, value: entry.value) {
+                    guard let current = array.firstIndex(where: { $0.id == entry.id }) else { return }
+                    let currentTitle = "[\(current)]"
+                    select(itemOption(title: currentTitle), at: .item(entry.id), value: array[current].value)
                 } remove: {
-                    array.remove(at: index)
+                    if let current = array.firstIndex(where: { $0.id == entry.id }) {
+                        array.remove(at: current)
+                    }
                 }
                 .contextMenu {
-                    Button("Move Up") { array.swapAt(index, index - 1) }.disabled(index == 0)
-                    Button("Move Down") { array.swapAt(index, index + 1) }.disabled(index + 1 >= array.count)
+                    Button("Move Up") {
+                        if let current = array.firstIndex(where: { $0.id == entry.id }), current > 0 {
+                            array.swapAt(current, current - 1)
+                        }
+                    }
+                    .disabled((index ?? 0) == 0)
+                    Button("Move Down") {
+                        if let current = array.firstIndex(where: { $0.id == entry.id }), current + 1 < array.count {
+                            array.swapAt(current, current + 1)
+                        }
+                    }
+                    .disabled(index.map { $0 + 1 >= array.count } ?? true)
                 }
             }
             .onMove { array.move(fromOffsets: $0, toOffset: $1) }
@@ -253,7 +273,7 @@ struct ProxyOptionValueEditor: View {
         } else {
             switch option.kind {
             case .object: json = Self.encode(object)
-            case .array: json = Self.encode(array)
+            case .array: json = Self.encode(array.map(\.value))
             case .string: json = Self.encode(text)
             case .integer: json = Int64(text).map(String.init) ?? UInt64(text).map(String.init)
             case .number: json = Double(text).flatMap(Self.encode)
@@ -280,10 +300,15 @@ struct ProxyOptionValueEditor: View {
         return ["password", "secret", "private-key", "pre-shared-key", "preshared-key", "token", "uuid", "authorization", "psk", "cookie"].contains { key.contains($0) }
     }
 
+    private struct ArrayEntry: Identifiable {
+        let id = UUID()
+        var value: Any
+    }
+
     private struct Child: Identifiable {
         enum Location {
             case field(String)
-            case item(Int)
+            case item(UUID)
             case append
         }
         let id = UUID()

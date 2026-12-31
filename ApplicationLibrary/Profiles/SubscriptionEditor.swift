@@ -153,6 +153,7 @@ struct SubscriptionEditor: View {
             }
         }
         .disabled(saving || checking)
+        .interactiveDismissDisabled(saving || checking)
         .proxyCatForm()
         .navigationTitle("Subscription Details")
         .proxyCatInlineTitle()

@@ -20,6 +20,7 @@ struct ProfileImportForm<Content: View>: View {
     var body: some View {
         Form { content }
             .disabled(isSaving)
+            .interactiveDismissDisabled(isSaving)
             .proxyCatForm()
             .proxyCatInlineTitle()
             .toolbar {

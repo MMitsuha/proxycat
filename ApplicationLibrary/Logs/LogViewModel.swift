@@ -97,15 +97,17 @@ final class LogViewModel {
         for task in pipelineTasks { task.cancel() }
         pipelineTasks.removeAll()
         commandClient?.disableLogBuffering()
+        commandClient = nil
+        environment = nil
         isPaused = false
         stream.visible.removeAll()
     }
 
     deinit {
         for task in pipelineTasks { task.cancel() }
-        let client = commandClient
+        guard let client = commandClient else { return }
         Task { @MainActor in
-            client?.disableLogBuffering()
+            client.disableLogBuffering()
         }
     }
 

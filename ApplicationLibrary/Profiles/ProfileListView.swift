@@ -340,7 +340,10 @@ public struct ProfileListView: View {
         Task {
             do {
                 try await refreshRemote(profile)
+            } catch where Self.isCancellation(error) {
+                return
             } catch {
+                guard !Task.isCancelled else { return }
                 actionError = error.localizedDescription
             }
         }
@@ -373,15 +376,26 @@ public struct ProfileListView: View {
     private func refreshAllRemote() async {
         var firstError: String?
         for profile in profileStore.profiles where profile.remoteURL != nil {
+            guard !Task.isCancelled else { return }
             do {
                 try await refreshRemote(profile)
+            } catch where Self.isCancellation(error) {
+                break
             } catch {
+                guard !Task.isCancelled else { return }
                 if firstError == nil { firstError = error.localizedDescription }
             }
         }
+        guard !Task.isCancelled else { return }
         if let firstError {
             actionError = firstError
         }
+    }
+
+    private static func isCancellation(_ error: Error) -> Bool {
+        if error is CancellationError { return true }
+        if let urlError = error as? URLError, urlError.code == .cancelled { return true }
+        return false
     }
 
     private func listedProfiles(query: String, excluding featuredID: UUID?) -> [Profile] {

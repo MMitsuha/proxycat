@@ -71,6 +71,12 @@ final class SavedLogsViewModel {
         await reload()
     }
 
+    func delete(_ entry: SavedLogFileInfo) async {
+        guard !entry.isActive else { return }
+        await removeFiles([entry.url])
+        await reload()
+    }
+
     func deleteAll() async {
         let urls = entries.lazy.filter { !$0.isActive }.map(\.url)
         await removeFiles(Array(urls))

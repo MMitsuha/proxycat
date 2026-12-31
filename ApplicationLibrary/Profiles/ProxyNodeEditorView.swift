@@ -141,7 +141,7 @@ struct ProxyNodeEditorView: View {
     }
 
     private var kind: String { fields["type"] ?? "" }
-    private var options: [ProxyNodeOption] { schema[kind] ?? [] }
+    private var options: [ProxyNodeOption] { schema[kind] ?? schema[kind.lowercased()] ?? [] }
 
     private var mainOptions: [ProxyNodeOption] {
         options.filter { option in
@@ -181,11 +181,12 @@ struct ProxyNodeEditorView: View {
     }
 
     private func changeProtocol(_ type: String) {
-        let newKeys = Set((schema[type] ?? []).map(\.key))
+        let normalized = type.lowercased()
+        let newKeys = Set((schema[type] ?? schema[normalized] ?? []).map(\.key))
         fields = fields.filter { ["name", "server", "port"].contains($0.key) && newKeys.contains($0.key) }
         fields["type"] = type
-        if type == "ss" { fields["cipher"] = "aes-128-gcm" }
-        if type == "vmess" {
+        if normalized == "ss" { fields["cipher"] = "aes-128-gcm" }
+        if normalized == "vmess" {
             fields["cipher"] = "auto"
             fields["alterId"] = "0"
         }
@@ -302,7 +303,7 @@ struct ProxyNodeEditorView: View {
     }
 
     private func compatibilityNote(for key: String) -> LocalizedStringKey? {
-        switch (kind, key) {
+        switch (kind.lowercased(), key) {
         case ("direct", "udp"): "Direct connections always use UDP when requested."
         case ("snell", "userkey"): "This core does not use the Snell v6 userkey."
         case (_, "routing-mark"): "Apple platforms ignore routing-mark."

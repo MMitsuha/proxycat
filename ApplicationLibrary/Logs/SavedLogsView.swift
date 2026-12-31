@@ -20,10 +20,18 @@ public struct SavedLogsView: View {
                         } label: {
                             row(for: entry)
                         }
+                        .deleteDisabled(entry.isActive)
                         .accessibilityIdentifier("savedLogs.row.\(entry.id)")
                         .contextMenu {
                             ShareLink(item: entry.url) {
                                 Label("Share File", systemImage: "square.and.arrow.up")
+                            }
+                            if !entry.isActive {
+                                Button(role: .destructive) {
+                                    Task { await model.delete(entry) }
+                                } label: {
+                                    Label("Delete", systemImage: "trash")
+                                }
                             }
                         }
                     }

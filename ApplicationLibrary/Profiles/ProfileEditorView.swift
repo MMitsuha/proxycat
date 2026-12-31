@@ -70,6 +70,7 @@ public struct ProfileEditorView: View {
         .safeAreaInset(edge: .bottom) {
             statusBar
         }
+        .interactiveDismissDisabled(isWorking)
         .navigationTitle(title)
         .proxyCatInlineTitle()
         .toolbar { toolbarContent }

@@ -44,22 +44,37 @@ struct MemoryBar: View {
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(live ? .primary : .secondary)
             }
-            ProgressView(value: live ? memory.fraction : 0)
-                .progressViewStyle(.linear)
-                .tint(tint)
+            if !isResidentOnly {
+                ProgressView(value: hasBudget ? memory.fraction : 0)
+                    .progressViewStyle(.linear)
+                    .tint(tint)
+            }
         }
         .accessibilityElement(children: .combine)
     }
 
+    private var hasBudget: Bool {
+        live && memory.available > 0 && memory.estimatedLimit > 0
+    }
+
+    private var isResidentOnly: Bool {
+        live && memory.available <= 0 && memory.resident > 0
+    }
+
     private var displayValue: String {
-        guard live, memory.estimatedLimit > 0 else { return "—" }
-        let used = ByteFormatter.string(Int64(memory.resident))
-        let total = ByteFormatter.string(Int64(memory.estimatedLimit))
-        return "\(used) / \(total)"
+        if hasBudget {
+            let used = ByteFormatter.string(Int64(memory.resident))
+            let total = ByteFormatter.string(Int64(memory.estimatedLimit))
+            return "\(used) / \(total)"
+        }
+        if isResidentOnly {
+            return ByteFormatter.string(Int64(memory.resident))
+        }
+        return "—"
     }
 
     private var tint: Color {
-        guard memory.available > 0 else { return .accentColor }
+        guard live, memory.available > 0 else { return .accentColor }
         if memory.available < 3 * 1024 * 1024 { return .red }
         if memory.available < 6 * 1024 * 1024 { return .orange }
         return .accentColor

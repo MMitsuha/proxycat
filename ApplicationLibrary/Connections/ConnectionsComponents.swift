@@ -238,6 +238,7 @@ struct ConnectionDetailSheet: View {
         .onChange(of: current, initial: true) { _, connection in
             if let connection { lastConnection = connection }
         }
+        .proxyCatSheetFrame(minWidth: 440, idealWidth: 500, minHeight: 460, idealHeight: 580)
     }
 
     @ViewBuilder

@@ -2,7 +2,7 @@ import SwiftUI
 import Testing
 import UIKit
 @testable import ApplicationLibrary
-import Library
+@testable import Library
 
 @Suite @MainActor struct LogStreamListTests {
     @Test func followingSurvivesTrimmingFilteringAndClearing() async throws {
@@ -40,6 +40,54 @@ import Library
             }
         }
         Issue.record("The log stream did not resume following after Clear")
+    }
+
+    @Test func deinitAfterDetachDoesNotDisableBufferingForNewModel() async throws {
+        final class Counter: @unchecked Sendable {
+            private let lock = NSLock()
+            private var value = 0
+            func next() -> Int {
+                lock.lock()
+                defer { lock.unlock() }
+                value += 1
+                return value
+            }
+        }
+        let counter = Counter()
+        let client = CommandClient(interval: .milliseconds(10), send: { _, _ in
+            let tick = counter.next()
+            let json = """
+            {"epoch":"e1","up":0,"down":0,"upTotal":0,"downTotal":0,"connections":0,\
+            "resident":0,"available":0,"cursor":\(tick),\
+            "logs":[{"id":\(tick),"level":1,"time":1700000000000000000,"message":"line \(tick)"}]}
+            """
+            return ControllerHTTPResponse(status: 200, body: Data(json.utf8))
+        })
+        let environment = ExtensionEnvironment(profile: .shared, commandClient: client)
+
+        var oldModel: LogViewModel? = LogViewModel()
+        oldModel?.bind(to: environment)
+        oldModel?.detach()
+
+        let newModel = LogViewModel()
+        newModel.bind(to: environment)
+
+        oldModel = nil
+        try await Task.sleep(for: .milliseconds(30))
+
+        client.connect()
+        defer {
+            newModel.detach()
+            client.disconnect()
+        }
+
+        for _ in 0 ..< 100 {
+            try await Task.sleep(for: .milliseconds(20))
+            if !client.logs.isEmpty {
+                return
+            }
+        }
+        Issue.record("LogViewModel.deinit disabled log buffering on the shared CommandClient after detach()")
     }
 
     private func scrollView(in view: UIView) -> UIScrollView? {
