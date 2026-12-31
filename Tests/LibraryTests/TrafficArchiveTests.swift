@@ -274,13 +274,14 @@ import Testing
             Issue.record("Expected CancellationError")
         } catch is CancellationError {}
 
-        // Expiration racing right after begin: body must not run AND background activity must still unblock.
+        // Expiration racing right after begin: onExpire fires and background activity still unblocks.
         let raceFinished = DispatchSemaphore(value: 0)
+        let expiredCallbackFired = OSAllocatedUnfairLock(initialState: false)
         let raceGate = ExpiringActivityGate()
         do {
             try raceGate.run(using: { handler in
                 DispatchQueue.global().async {
-                    // Signal expired first on another thread right as begin runs.
+                    // Signal expired on another thread right as begin runs.
                     let beganLock = DispatchSemaphore(value: 0)
                     DispatchQueue.global().async {
                         handler(false)
@@ -292,6 +293,8 @@ import Testing
                     }
                     _ = beganLock.wait(timeout: .now() + .seconds(1))
                 }
+            }, onExpire: {
+                expiredCallbackFired.withLock { $0 = true }
             }) {
                 // If body entered before expiry, wait briefly for expiration flag to flip.
                 let limit = ContinuousClock.now + .milliseconds(200)
@@ -305,5 +308,6 @@ import Testing
             Issue.record("Expected CancellationError")
         } catch is CancellationError {}
         #expect(raceFinished.wait(timeout: .now() + .seconds(2)) == .success)
+        #expect(expiredCallbackFired.withLock { $0 })
     }
 }

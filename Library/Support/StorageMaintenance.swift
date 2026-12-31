@@ -59,8 +59,7 @@ public enum StorageMaintenance {
     /// Enforce the saved-log retention policy for unified session files.
     /// Files the extension is currently writing to are always
     /// preserved — deleting an open inode silently keeps growing it.
-    /// This performs synchronous file I/O. UI callers use scheduleLogPruning.
-    public static func pruneSavedLogs(
+    private static func pruneSavedLogs(
         policy: LogRetention,
         activePaths: Set<String> = FilePath.activeLogFilePaths()
     ) {
@@ -70,7 +69,7 @@ public enum StorageMaintenance {
     }
 
     private static func readSavedLogs(in directory: URL, activePaths: Set<String>) -> [SavedLogFileInfo] {
-        let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey]
+        let keys: Set<URLResourceKey> = [.fileSizeKey, .isRegularFileKey]
         guard let urls = try? FileManager.default.contentsOfDirectory(
             at: directory,
             includingPropertiesForKeys: Array(keys),
@@ -89,7 +88,6 @@ public enum StorageMaintenance {
             return SavedLogFileInfo.parse(
                 url: url,
                 size: Int64(values.fileSize ?? 0),
-                modifiedAt: values.contentModificationDate ?? .distantPast,
                 isActive: live.contains(canonical.appendingPathComponent(url.lastPathComponent).path)
             )
         }
@@ -109,20 +107,13 @@ public enum StorageMaintenance {
         return attemptedRemoval
     }
 
-    /// Shared comparator used by both `pruneSavedLogs` and the
-    /// SavedLogsView listing so the on-disk file the user sees at
-    /// position N is exactly the file that survives at position N
-    /// after a retention sweep. Newer session → earlier in the list;
-    /// fileName breaks ties so same-second collisions stay stable.
-    public static func orderByStartedAtDesc(_ lhs: SavedLogFileInfo, _ rhs: SavedLogFileInfo) -> Bool {
+    /// Newer session first; `fileName` breaks same-second ties so retention
+    /// and display order match.
+    private static func orderByStartedAtDesc(_ lhs: SavedLogFileInfo, _ rhs: SavedLogFileInfo) -> Bool {
         if lhs.startedAt != rhs.startedAt {
             return lhs.startedAt > rhs.startedAt
         }
         return lhs.fileName < rhs.fileName
-    }
-
-    public static func isManagedSavedLogFile(_ url: URL) -> Bool {
-        SavedLogFileInfo.isSessionFile(url.lastPathComponent)
     }
 
     /// Authority, module grants and profile YAML are outside Working.
@@ -164,7 +155,6 @@ public enum StorageMaintenance {
         BundledAssets.protectedTopLevelNames
             .union([
                 "capture", "selector-cache.json",
-                BundledAssets.legacyUIBackup,
                 BundledAssets.installFifoName,
             ])
     }

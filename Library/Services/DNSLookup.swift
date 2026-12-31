@@ -61,8 +61,6 @@ public struct DNSResponse: Decodable, Sendable {
 }
 
 public struct DNSMapping: Decodable, Sendable {
-    public let enabled: Bool
-    public let fake: Bool
     public let host: String
 }
 
@@ -137,12 +135,11 @@ public enum DNSLookup {
         guard getaddrinfo(host, nil, &hints, &first) == 0, let first else { return [] }
         defer { freeaddrinfo(first) }
         var addresses = [String]()
-        var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
         for node in sequence(first: first, next: { $0.pointee.ai_next }) {
             let info = node.pointee
-            guard getnameinfo(info.ai_addr, info.ai_addrlen, &buffer, socklen_t(buffer.count),
-                              nil, 0, NI_NUMERICHOST) == 0 else { continue }
-            let address = String(decoding: buffer.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
+            guard let rawAddress = info.ai_addr,
+                  let address = numericHostAddress(from: rawAddress, length: info.ai_addrlen)
+            else { continue }
             if !addresses.contains(address) { addresses.append(address) }
         }
         return addresses
@@ -170,10 +167,5 @@ extension MeowController {
     @MainActor
     public func flushDNSCache() async throws {
         _ = try await perform(method: "POST", path: "/cache/dns/flush", timeout: 5)
-    }
-
-    @MainActor
-    public func flushFakeIP() async throws {
-        _ = try await perform(method: "POST", path: "/cache/fakeip/flush", timeout: 5)
     }
 }

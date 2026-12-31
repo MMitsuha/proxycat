@@ -9,9 +9,8 @@ import WidgetKit
 // the resulting Sendable diagnostics to warnings.
 @preconcurrency import NetworkExtension
 
-/// Wraps NEVPNManager so the rest of the app never imports
-/// NetworkExtension directly. Mirrors sing-box-for-apple's
-/// ExtensionProfile.
+/// Wraps `NETunnelProviderManager` so the rest of the app never imports
+/// NetworkExtension directly.
 ///
 /// Starts and stops the tunnel and manages on-demand rules. The command
 /// socket signals the extension to read updated runtime settings.
@@ -81,13 +80,13 @@ public final class ExtensionProfile {
 
     public var statusDescription: String {
         switch status {
-        case .connected: return String(localized: "Connected")
-        case .connecting: return String(localized: "Connecting")
-        case .disconnecting: return String(localized: "Disconnecting")
-        case .disconnected: return String(localized: "Disconnected")
-        case .reasserting: return String(localized: "Reasserting")
-        case .invalid: return String(localized: "Not configured")
-        @unknown default: return String(localized: "Unknown")
+        case .connected: return String(localized: "Connected", bundle: .main)
+        case .connecting: return String(localized: "Connecting", bundle: .main)
+        case .disconnecting: return String(localized: "Disconnecting", bundle: .main)
+        case .disconnected: return String(localized: "Disconnected", bundle: .main)
+        case .reasserting: return String(localized: "Reasserting", bundle: .main)
+        case .invalid: return String(localized: "Not configured", bundle: .main)
+        @unknown default: return String(localized: "Unknown", bundle: .main)
         }
     }
 
@@ -100,10 +99,7 @@ public final class ExtensionProfile {
 
     /// The tunnel's status read directly from the connection, without
     /// going through the asynchronously-updated `status` mirror.
-    /// Callers that just observed a status transition (e.g. the widget
-    /// toggle action after `setControlEnabled` returns) need the value
-    /// the transition was detected on, not a possibly-lagging observer.
-    public var currentStatus: NEVPNStatus {
+    var currentStatus: NEVPNStatus {
         manager?.connection.status ?? .invalid
     }
 
@@ -245,9 +241,9 @@ public final class ExtensionProfile {
         let autoConnect = autoConnectConfig()
         switch existing?.connection.status {
         case .connecting, .connected, .reasserting:
-            if let existing, autoConnect.enabled, !Self.matchesAutoConnect(autoConnect, on: existing) {
+            if let existing, autoConnect.enabled, !AutoConnectRules.matches(autoConnect, on: existing) {
                 existing.isEnabled = true
-                Self.configureAutoConnect(autoConnect, on: existing)
+                AutoConnectRules.configure(autoConnect, on: existing)
                 try await persist(existing)
                 try checkConnectionRequest(request)
                 observe(existing)
@@ -259,10 +255,10 @@ public final class ExtensionProfile {
             break
         }
         let manager = existing ?? Self.newManager()
-        let needsAutoConnectRestore = autoConnect.enabled && !Self.matchesAutoConnect(autoConnect, on: manager)
+        let needsAutoConnectRestore = autoConnect.enabled && !AutoConnectRules.matches(autoConnect, on: manager)
         if existing == nil || !manager.isEnabled || needsAutoConnectRestore {
             if existing == nil || needsAutoConnectRestore {
-                Self.configureAutoConnect(autoConnect, on: manager)
+                AutoConnectRules.configure(autoConnect, on: manager)
             }
             manager.isEnabled = true
             try await persist(manager)
@@ -282,9 +278,9 @@ public final class ExtensionProfile {
             // The Connect button is the only entry point for first installation.
             // Local edits and iCloud restores remain in HostSettings until then.
             guard let manager = try await refreshManager() else { return }
-            guard !Self.matchesAutoConnect(config, on: manager) else { return }
+            guard !AutoConnectRules.matches(config, on: manager) else { return }
             if config.enabled { manager.isEnabled = true }
-            Self.configureAutoConnect(config, on: manager)
+            AutoConnectRules.configure(config, on: manager)
             try await persist(manager)
             observe(manager)
         }
@@ -299,29 +295,6 @@ public final class ExtensionProfile {
         manager.localizedDescription = "ProxyCat"
         manager.isEnabled = true
         return manager
-    }
-
-    private static func matchesAutoConnect(
-        _ config: AutoConnectConfig,
-        on manager: NETunnelProviderManager
-    ) -> Bool {
-        if !config.enabled {
-            return !manager.isOnDemandEnabled
-        }
-        guard manager.isEnabled, manager.isOnDemandEnabled else { return false }
-        let current = manager.onDemandRules ?? []
-        let expected = buildOnDemandRules(from: config)
-        guard current.count == expected.count else { return false }
-        return zip(current, expected).allSatisfy { lhs, rhs in
-            lhs.action == rhs.action
-                && lhs.interfaceTypeMatch == rhs.interfaceTypeMatch
-                && (lhs.ssidMatch ?? []) == (rhs.ssidMatch ?? [])
-        }
-    }
-
-    private static func configureAutoConnect(_ config: AutoConnectConfig, on manager: NETunnelProviderManager) {
-        manager.isOnDemandEnabled = config.enabled
-        manager.onDemandRules = buildOnDemandRules(from: config)
     }
 
     private func performInOrder(
@@ -344,41 +317,6 @@ public final class ExtensionProfile {
             try await task.value
         } onCancel: {
             if cancelWithCaller { task.cancel() }
-        }
-    }
-
-    private static func buildOnDemandRules(from c: AutoConnectConfig) -> [NEOnDemandRule] {
-        var rules: [NEOnDemandRule] = []
-
-        // SSID-specific rules first; first-match wins, so they always
-        // override the cellular and fallback rules below.
-        for r in c.ssidRules where !r.ssid.isEmpty {
-            let rule = makeOnDemandRule(for: r.action)
-            rule.interfaceTypeMatch = .wiFi
-            rule.ssidMatch = [r.ssid]
-            rules.append(rule)
-        }
-
-        #if os(iOS)
-        let cell = makeOnDemandRule(for: c.cellular)
-        cell.interfaceTypeMatch = .cellular
-        rules.append(cell)
-        #endif
-
-        // Final fallback — `.any` matches anything not yet matched,
-        // including Wi-Fi networks the user has not named.
-        let fallback = makeOnDemandRule(for: c.fallback)
-        fallback.interfaceTypeMatch = .any
-        rules.append(fallback)
-
-        return rules
-    }
-
-    private static func makeOnDemandRule(for action: AutoConnectAction) -> NEOnDemandRule {
-        switch action {
-        case .connect:    return NEOnDemandRuleConnect()
-        case .disconnect: return NEOnDemandRuleDisconnect()
-        case .ignore:     return NEOnDemandRuleIgnore()
         }
     }
 
@@ -429,17 +367,15 @@ public final class ExtensionProfile {
 }
 
 public enum ExtensionProfileError: LocalizedError {
-    case notLoaded
     case setupRequired
     case transitionTimedOut
     case noProfile
 
     public var errorDescription: String? {
         switch self {
-        case .transitionTimedOut: return String(localized: "The VPN did not reach the requested state in time.")
-        case .setupRequired: return String(localized: "Open ProxyCat and connect once to set up the VPN.")
-        case .noProfile: return String(localized: "Pick a profile first.")
-        case .notLoaded: return String(localized: "VPN configuration not loaded", bundle: .main)
+        case .transitionTimedOut: return String(localized: "The VPN did not reach the requested state in time.", bundle: .main)
+        case .setupRequired: return String(localized: "Open ProxyCat and connect once to set up the VPN.", bundle: .main)
+        case .noProfile: return String(localized: "Pick a profile first.", bundle: .main)
         }
     }
 }

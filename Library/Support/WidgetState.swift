@@ -41,8 +41,8 @@ public struct WidgetStateSnapshot: Codable, Equatable, Sendable {
     /// when the host app has not republished since. `nil` in snapshots
     /// published before this field existed.
     public var day: String?
-    /// Time of the VPN state change. Older snapshots only have `updatedAt`.
-    public var stateChangedAt: Date?
+    /// Time of the most recent VPN state change.
+    public var stateChangedAt: Date
     public var updatedAt: Date
 
     public init(
@@ -56,7 +56,7 @@ public struct WidgetStateSnapshot: Codable, Equatable, Sendable {
         sessionUpTotal: Int64,
         sessionDownTotal: Int64,
         day: String? = nil,
-        stateChangedAt: Date? = nil,
+        stateChangedAt: Date = .distantPast,
         updatedAt: Date
     ) {
         self.state = state
@@ -73,16 +73,7 @@ public struct WidgetStateSnapshot: Codable, Equatable, Sendable {
         self.updatedAt = updatedAt
     }
 
-    public static func dayKey(for date: Date, calendar: Calendar = .current) -> String {
-        DailyUsage.dayKey(for: date, calendar: calendar)
-    }
-
-    public var todayTotal: Int64 { Self.addBytes(todayUp, todayDown) }
-    public var sessionTotal: Int64 { Self.addBytes(sessionUpTotal, sessionDownTotal) }
-
-    public static func addBytes(_ lhs: Int64, _ rhs: Int64) -> Int64 {
-        TrafficSnapshot.addBytes(lhs, rhs)
-    }
+    public var todayTotal: Int64 { TrafficSnapshot.addBytes(todayUp, todayDown) }
 
     /// True when the host has not published anything yet (fresh install,
     /// or the widget was added before the app ever ran).
@@ -96,6 +87,7 @@ public struct WidgetStateSnapshot: Codable, Equatable, Sendable {
         todayDown: 0,
         sessionUpTotal: 0,
         sessionDownTotal: 0,
+        stateChangedAt: .distantPast,
         updatedAt: .distantPast
     )
 
@@ -109,11 +101,6 @@ public struct WidgetStateSnapshot: Codable, Equatable, Sendable {
             self.snapshot = snapshot
         }
     }
-
-    /// Live values render in primary color only while the tunnel is
-    /// connected and the snapshot is recent enough to still describe
-    /// the running session.
-    public var isLive: Bool { isLive(at: Date()) }
 
     /// Live values at a specific timeline entry date so pre-scheduled
     /// entries render stale styling without reading wall-clock `Date()`.
@@ -134,7 +121,7 @@ public struct WidgetStateSnapshot: Codable, Equatable, Sendable {
 
     public var transitionDeadline: Date? {
         guard state == .connecting || state == .disconnecting else { return nil }
-        return (stateChangedAt ?? updatedAt).addingTimeInterval(60)
+        return stateChangedAt.addingTimeInterval(60)
     }
 
     public func hasRecentTransition(now: Date = Date()) -> Bool {
@@ -144,8 +131,6 @@ public struct WidgetStateSnapshot: Codable, Equatable, Sendable {
     /// The activity probe settles a transition as soon as it reaches its requested state.
     /// In the opposite direction the host may still be starting or stopping.
     public mutating func reconcile(activity: TunnelActivity.Status, now: Date) {
-        // Legacy snapshots used the same timestamp for state and traffic.
-        if stateChangedAt == nil { stateChangedAt = updatedAt }
         switch activity {
         case .stopped:
             if state != .connecting || !hasRecentTransition(now: now) { state = .disconnected }
@@ -174,7 +159,7 @@ public struct WidgetStateSnapshot: Codable, Equatable, Sendable {
         if let activity {
             copy.reconcile(activity: activity, now: date)
         }
-        if let day = copy.day, day != Self.dayKey(for: date, calendar: calendar) {
+        if let day = copy.day, day != DailyUsage.dayKey(for: date, calendar: calendar) {
             copy.todayUp = 0
             copy.todayDown = 0
         }

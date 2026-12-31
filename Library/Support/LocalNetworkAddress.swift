@@ -19,20 +19,8 @@ public enum LocalNetworkAddress {
                   address.pointee.sa_family == UInt8(AF_INET)
             else { continue }
 
-            var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-            let result = getnameinfo(
-                address,
-                socklen_t(address.pointee.sa_len),
-                &host,
-                socklen_t(host.count),
-                nil,
-                0,
-                NI_NUMERICHOST
-            )
-            guard result == 0 else { continue }
-
-            let ip = String(decoding: host.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
-            guard !ip.isEmpty, !ip.hasPrefix("169.254."),
+            guard let ip = numericHostAddress(from: address, length: socklen_t(address.pointee.sa_len)),
+                  !ip.isEmpty, !ip.hasPrefix("169.254."),
                   let rawName = pointer.pointee.ifa_name,
                   let rank = interfaceRank(for: String(cString: rawName))
             else { continue }

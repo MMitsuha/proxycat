@@ -1,71 +1,21 @@
 import Foundation
 
-// MARK: - Native REST models
+// MARK: - Wire envelopes
 
-public struct ProxyDelayPoint: Codable, Hashable, Sendable {
-    public let time: String
-    public let delay: Int
-}
-
-public struct ProxyHealth: Codable, Hashable, Sendable {
-    public let history: [ProxyDelayPoint]?
-}
-
-public struct Proxy: Codable, Hashable, Sendable {
-    public let name: String
-    /// "Selector", "URLTest", "Direct", "Reject", "Fallback", "LoadBalance", ...
-    public let type: String
-    /// Currently selected child name (groups only).
-    public let now: String?
-    /// Child names (groups only).
-    public let all: [String]?
-    public let history: [ProxyDelayPoint]
-    public let extra: [String: ProxyHealth]?
-    public let fixed: String?
-    public let testUrl: String?
-    /// HTTP status range string (e.g. "200" or "200-299"). Optional — only
-    /// URLTest/Fallback/LoadBalance emit it; Selector and leaf nodes don't.
-    public let expectedStatus: String?
-    public let timeout: Int?
-    public let hidden: Bool?
-    public let udp: Bool?
-    public let xudp: Bool?
-    public let tfo: Bool?
-
-    public var isGroup: Bool { all?.isEmpty == false }
-    public var isSelector: Bool { type == "Selector" }
-    public var isPinned: Bool { isSelectable && !isSelector && fixed?.isEmpty == false }
-
-    /// Whether `PUT /proxies/{name}` will accept a manual selection. Mirrors
-    /// the backend's `outboundgroup.SelectAble` set (Selector, URLTest,
-    /// Fallback). LoadBalance and leaf proxies are not selectable.
-    public var isSelectable: Bool {
-        type == "Selector" || type == "URLTest" || type == "Fallback"
-    }
-}
-
-public struct ProxiesResponse: Codable, Sendable {
-    public let proxies: [String: Proxy]
-}
-
-public struct ProxyProvider: Decodable, Sendable {
-    public let name: String
-    public let vehicleType: String
-    public let proxies: [Proxy]?
-    public let testUrl: String?
-    public let expectedStatus: String?
-    public let timeout: Int?
-    public let updatedAt: Date?
-
-    public var nodes: [Proxy] { proxies ?? [] }
+private struct ProxiesResponse: Decodable, Sendable {
+    let proxies: [String: Proxy]
 }
 
 private struct ProxyProvidersResponse: Decodable, Sendable {
     let providers: [String: ProxyProvider]
 }
 
-public struct DelayResponse: Codable, Sendable {
-    public let delay: Int
+private struct DelayResponse: Decodable, Sendable {
+    let delay: Int
+}
+
+private struct ProxySelectionRequest: Encodable {
+    let name: String
 }
 
 // MARK: - Errors
@@ -75,7 +25,6 @@ public enum MeowControllerError: LocalizedError {
     case transport(Error)
     case encoding(Error)
     case decoding(Error)
-    case invalidResponse
 
     public var errorDescription: String? {
         switch self {
@@ -87,8 +36,6 @@ public enum MeowControllerError: LocalizedError {
             return "Could not encode controller request: \(err.localizedDescription)"
         case .decoding(let err):
             return "Could not decode controller response: \(err.localizedDescription)"
-        case .invalidResponse:
-            return "Controller returned a non-HTTP response"
         }
     }
 }
@@ -100,7 +47,6 @@ public enum MeowControllerError: LocalizedError {
 public struct MeowController: @unchecked Sendable {
     public static let defaultTestURL = "https://www.gstatic.com/generate_204"
     public static let defaultTimeoutMs = 5000
-    public static let connectionsPollIntervalMs = 1_000
 
     public let transport: any ControllerTransport
     private let decoder: JSONDecoder
@@ -136,13 +82,7 @@ public struct MeowController: @unchecked Sendable {
     func groupMemberSources(_ names: Set<String>) async throws(MeowControllerError) -> [String: [String: [String]]] {
         guard !names.isEmpty else { return [:] }
         let body = try encode(names)
-        let data: Data
-        do {
-            data = try await perform(method: "POST", path: "/proxycat/group-members", body: body, timeout: 5)
-        } catch .requestFailed(status: 404, body: _) {
-            // Without source evidence, leave ambiguous members unattributed.
-            return [:]
-        }
+        let data = try await perform(method: "POST", path: "/proxycat/group-members", body: body, timeout: 5)
         guard !data.isEmpty else { return [:] }
         return try await decode([String: [String: [String]]].self, from: data)
     }
@@ -152,13 +92,7 @@ public struct MeowController: @unchecked Sendable {
     public func select(group: String, name: String) async throws(MeowControllerError) {
         let body = try encode(ProxySelectionRequest(name: name))
         let path = Self.makePath("proxies/\(Self.percentEncodeSegment(group))")
-        _ = try await perform(
-            method: "PUT",
-            path: path,
-            contentType: "application/json",
-            body: body,
-            timeout: 5
-        )
+        _ = try await perform(method: "PUT", path: path, body: body, timeout: 5)
     }
 
     @MainActor
@@ -194,40 +128,15 @@ public struct MeowController: @unchecked Sendable {
         _ = try await perform(method: "PUT", path: path, timeout: 30)
     }
 
-    /// `GET /group/{name}/delay?url=&timeout=&expected=` → `{ name: delay }`
-    /// map. We re-fetch `/proxies` after this to pick up updated histories.
-    /// `url`/`timeoutMs` fall back to `defaultTestURL`/`defaultTimeoutMs`
-    /// when nil so callers can pass through the group's own settings
-    /// straight from the `/proxies` response (testUrl/timeout are optional
-    /// in the group response).
-    @MainActor
-    public func groupDelay(
-        name: String,
-        url: String? = nil,
-        timeoutMs: Int? = nil,
-        expectedStatus: String? = nil
-    ) async throws(MeowControllerError) -> [String: Int] {
-        let resolvedURL = url?.nonEmpty ?? Self.defaultTestURL
-        let resolvedTimeout = timeoutMs ?? Self.defaultTimeoutMs
-        let path = Self.makePath(
-            "group/\(Self.percentEncodeSegment(name))/delay",
-            queryItems: Self.delayQuery(url: resolvedURL, timeout: resolvedTimeout, expected: expectedStatus)
-        )
-        let timeout = max(30, TimeInterval(resolvedTimeout) / 500 + 10)
-        return try await get([String: Int].self, path: path, timeout: timeout)
-    }
-
-    /// `GET /connections?interval=1000` → the live connection snapshot.
-    /// The server also ignores the interval for non-upgraded requests, so
-    /// this is a plain poll; the `interval` query keeps the wire shape
-    /// identical to the WebSocket cadence the UI used previously.
+    /// `GET /connections` → the live connection snapshot.
     @MainActor
     public func connections(timeout: TimeInterval = 5) async throws(MeowControllerError) -> ConnectionsSnapshot {
-        let path = Self.makePath(
-            "connections",
-            queryItems: [URLQueryItem(name: "interval", value: String(Self.connectionsPollIntervalMs))]
+        try await get(
+            ConnectionsSnapshot.self,
+            path: Self.makePath("connections"),
+            timeout: timeout,
+            using: connectionsDecoder
         )
-        return try await get(ConnectionsSnapshot.self, path: path, timeout: timeout, using: connectionsDecoder)
     }
 
     /// `DELETE /connections/{id}`. 204 on success.
@@ -368,16 +277,10 @@ public struct MeowController: @unchecked Sendable {
     func perform(
         method: String,
         path: String,
-        contentType: String? = nil,
         body: Data? = nil,
         timeout: TimeInterval
     ) async throws(MeowControllerError) -> Data {
-        let request = ControllerHTTPRequest(
-            method: method,
-            path: path,
-            contentType: contentType,
-            body: body
-        )
+        let request = ControllerHTTPRequest(method: method, path: path, body: body)
         let response: ControllerHTTPResponse
         do {
             response = try await transport.sendControllerRequest(request, timeout: timeout)
@@ -390,8 +293,4 @@ public struct MeowController: @unchecked Sendable {
         }
         return response.body
     }
-}
-
-private struct ProxySelectionRequest: Encodable {
-    let name: String
 }

@@ -43,10 +43,6 @@ public enum CoreBridge {
         _ = try json("validate", ["yaml": text])
     }
 
-    public static func validateAsync(yaml: Data) async throws {
-        try await Task.detached(priority: .userInitiated) { try validate(yaml: yaml) }.value
-    }
-
     public static func prepare() throws -> TunnelNetworkPlan {
         var arguments: [String: Any] = [:]
         if let grant = try SurgeCertificate.verifiedGrant() { arguments["httpsGrant"] = grant }

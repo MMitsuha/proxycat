@@ -1,6 +1,5 @@
 import Darwin
 import Foundation
-import os
 
 /// Only the extension accumulates bytes. The host can change consent or
 /// reset the archive at any time, including while a day is still dirty.
@@ -18,8 +17,7 @@ struct TrafficArchive {
     mutating func record(_ status: CoreStatus, network: String, now: Date, force: Bool,
                          timeZone: TimeZone = .current) throws {
         guard status.upTotal >= 0, status.downTotal >= 0, let rows = status.rows else { return }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
+        let calendar = DailyUsage.gregorianCalendar(in: timeZone)
         let key = DailyUsage.dayKey(for: now, calendar: calendar)
         try Self.locked(directory, retry: force) {
             let policy = try Self.policy(in: directory)
@@ -103,13 +101,7 @@ struct TrafficArchive {
     }
 
     private static func readDay(_ url: URL, key: String, policy: TrafficAnalysis.Policy) throws -> TrafficAnalysis.Day? {
-        do {
-            guard let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 1 << 20 else { return nil }
-            let data = try Data(contentsOf: url)
-            guard let day = try? JSONDecoder().decode(TrafficAnalysis.Day.self, from: data),
-                  day.day == key, day.hours.count == 24, day.generation == policy.generation else { return nil }
-            return day
-        } catch where error.isFileNotFound { return nil }
+        try TrafficAnalysis.Day.loadValidated(from: url, expectedKey: key, generation: policy.generation)
     }
 
     private static func visitDays(_ directory: URL, visit: (URL, String) throws -> Void) throws {
@@ -149,13 +141,7 @@ struct TrafficArchive {
         operation: () throws -> Void
     ) throws {
         #if os(iOS)
-        let gate = ExpiringActivityGate()
-        try gate.run(using: { handler in
-            ProcessInfo.processInfo.performExpiringActivity(
-                withReason: "ProxyCat Traffic Archive",
-                using: handler
-            )
-        }) {
+        try ExpiringActivityGate.perform(reason: "ProxyCat Traffic Archive") { gate in
             try acquireAndRun(
                 in: directory,
                 retry: retry,
@@ -190,67 +176,6 @@ struct TrafficArchive {
         defer { flock(fd, LOCK_UN) }
         guard !isExpired() else { throw CancellationError() }
         try operation()
-    }
-}
-
-/// Bridges `ProcessInfo.performExpiringActivity` around synchronous critical
-/// sections so the expiring background assertion stays held until the lock fd
-/// has been closed, and expiration aborts lock acquisition immediately.
-final class ExpiringActivityGate: @unchecked Sendable {
-    private let state = OSAllocatedUnfairLock(initialState: State())
-    private let began = DispatchSemaphore(value: 0)
-    private let finished = DispatchSemaphore(value: 0)
-
-    private struct State {
-        var started = false
-        var expired = false
-        var waitingForCompletion = false
-    }
-
-    var isExpired: Bool {
-        state.withLock(\.expired)
-    }
-
-    func run(
-        using startActivity: (@escaping @Sendable (Bool) -> Void) -> Void,
-        body: () throws -> Void
-    ) throws {
-        startActivity { expired in
-            if expired {
-                let shouldSignalBegin = self.state.withLock { state -> Bool in
-                    state.expired = true
-                    guard !state.started else { return false }
-                    state.started = true
-                    return true
-                }
-                if shouldSignalBegin {
-                    self.began.signal()
-                }
-                return
-            }
-
-            let shouldRun = self.state.withLock { state -> Bool in
-                guard !state.started else { return false }
-                state.started = true
-                state.waitingForCompletion = true
-                return true
-            }
-            guard shouldRun else { return }
-            self.began.signal()
-            self.finished.wait()
-        }
-
-        began.wait()
-        let mustSignalFinished = state.withLock(\.waitingForCompletion)
-        defer {
-            if mustSignalFinished {
-                finished.signal()
-            }
-        }
-        guard !isExpired else {
-            throw CancellationError()
-        }
-        try body()
     }
 }
 

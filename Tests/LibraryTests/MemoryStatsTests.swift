@@ -52,16 +52,6 @@ import Testing
         #expect(MemoryMonitor.classify(availableBytes: 3 * 1024 * 1024 - 1) == .critical)
     }
 
-    @Test func snapshotLimitUsesResidentPlusAvailable() {
-        let snapshot = MemoryMonitor.Snapshot(resident: 5, available: 7, pressure: .normal)
-        #expect(snapshot.estimatedLimit == 12)
-    }
-
-    @Test func snapshotLimitIsUnknownWhenAvailableIsUnknown() {
-        let snapshot = MemoryMonitor.Snapshot(resident: 5, available: 0, pressure: .normal)
-        #expect(snapshot.estimatedLimit == 0)
-    }
-
     @Test func logsDistinguishAnUnsupportedAllowanceFromExhaustedMemory() {
         let snapshot = MemoryMonitor.Snapshot(resident: 42, available: 0, pressure: .warning)
         #if os(macOS)

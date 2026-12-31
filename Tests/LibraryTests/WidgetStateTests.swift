@@ -5,6 +5,7 @@ import Testing
 @Suite struct WidgetStateTests {
     private func makeSnapshot(
         state: WidgetVPNState = .connected,
+        stateChangedAt: Date? = nil,
         updatedAt: Date = Date(timeIntervalSince1970: 1_700_000_000)
     ) -> WidgetStateSnapshot {
         WidgetStateSnapshot(
@@ -17,6 +18,7 @@ import Testing
             todayDown: 200,
             sessionUpTotal: 300,
             sessionDownTotal: 400,
+            stateChangedAt: stateChangedAt ?? updatedAt,
             updatedAt: updatedAt
         )
     }
@@ -31,7 +33,8 @@ import Testing
         let loaded = WidgetState.load(from: url)
         #expect(loaded == snapshot)
         #expect(loaded?.todayTotal == 300)
-        #expect(loaded?.sessionTotal == 700)
+        #expect(loaded?.sessionUpTotal == 300)
+        #expect(loaded?.sessionDownTotal == 400)
     }
 
     @Test func loadReturnsNilForAMissingFile() {
@@ -52,15 +55,16 @@ import Testing
         let empty = WidgetStateSnapshot.empty
         #expect(empty.state == .disconnected)
         #expect(empty.profileName.isEmpty)
-        #expect(!empty.isLive)
+        #expect(empty.stateChangedAt == .distantPast)
+        #expect(!empty.isLive(at: Date()))
         #expect(empty.isStale())
     }
 
     @Test func livenessRequiresAFreshConnectedSnapshot() {
         let now = Date()
-        #expect(makeSnapshot(updatedAt: now).isLive)
-        #expect(!makeSnapshot(state: .disconnected, updatedAt: now).isLive)
-        #expect(!makeSnapshot(state: .connecting, updatedAt: now).isLive)
+        #expect(makeSnapshot(updatedAt: now).isLive(at: now))
+        #expect(!makeSnapshot(state: .disconnected, updatedAt: now).isLive(at: now))
+        #expect(!makeSnapshot(state: .connecting, updatedAt: now).isLive(at: now))
         let stale = now.addingTimeInterval(-WidgetStateSnapshot.staleTolerance - 1)
         #expect(makeSnapshot(updatedAt: stale).isStale(now: now))
         #expect(!makeSnapshot(updatedAt: stale.addingTimeInterval(1)).isStale(now: now))
@@ -75,16 +79,6 @@ import Testing
         #expect(loaded.isStale(now: tap))
         #expect(loaded.hasRecentTransition(now: tap.addingTimeInterval(59)))
         #expect(!loaded.hasRecentTransition(now: tap.addingTimeInterval(61)))
-    }
-
-    @Test func legacyTransitionUsesSnapshotTime() throws {
-        let original = makeSnapshot(state: .disconnecting)
-        let data = try JSONEncoder().encode(original)
-        var json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        json.removeValue(forKey: "stateChangedAt")
-        let legacy = try JSONDecoder().decode(WidgetStateSnapshot.self, from: JSONSerialization.data(withJSONObject: json))
-        #expect(legacy.hasRecentTransition(now: original.updatedAt))
-        #expect(!legacy.hasRecentTransition(now: original.updatedAt.addingTimeInterval(61)))
     }
 
     @Test func completedTransitionImmediatelyOffersTheOppositeAction() {
@@ -128,19 +122,19 @@ import Testing
         cached.recordState(.connected, at: start)
         cached.reconcile(activity: running, now: start)
         #expect(cached.state == .connected)
-        #expect(!cached.isLive)
+        #expect(!cached.isLive(at: start))
         #expect(cached.downloadSpeed == 0 && cached.uploadSpeed == 0)
-        #expect(cached.connections == 0 && cached.sessionTotal == 0)
+        #expect(cached.connections == 0 && cached.sessionUpTotal == 0 && cached.sessionDownTotal == 0)
         #expect(cached.todayTotal == 300 && cached.profileName == "Test Profile")
 
         var sampled = makeSnapshot(updatedAt: start)
         sampled.reconcile(activity: running, now: start)
-        #expect(sampled.isLive && sampled.connections == 7 && sampled.sessionTotal == 700)
+        #expect(sampled.isLive(at: start) && sampled.connections == 7 && sampled.sessionUpTotal == 300 && sampled.sessionDownTotal == 400)
     }
 
     @Test func byteTotalsClampNegatives() {
-        #expect(WidgetStateSnapshot.addBytes(-5, 3) == 3)
-        #expect(WidgetStateSnapshot.addBytes(Int64.max, 1) == Int64.max)
+        #expect(TrafficSnapshot.addBytes(-5, 3) == 3)
+        #expect(TrafficSnapshot.addBytes(Int64.max, 1) == Int64.max)
         let snapshot = makeSnapshot()
         #expect(snapshot.todayTotal == 300)
     }
@@ -150,14 +144,6 @@ import Testing
         #expect(WidgetVPNState.connecting.isActive)
         #expect(WidgetVPNState.connected.isActive)
         #expect(WidgetVPNState.disconnecting.isActive)
-    }
-
-    /// The widget extension compiles its own copy of the day-key
-    /// formatter; both copies must agree or the rollover gate would
-    /// compare different key spaces.
-    @Test func widgetDayKeyMatchesDailyUsage() {
-        let date = Date(timeIntervalSince1970: 1_767_225_600) // 2026-01-01T04:00:00Z
-        #expect(WidgetStateSnapshot.dayKey(for: date) == DailyUsage.dayKey(for: date))
     }
 
     @Test func isLiveEvaluatesAgainstEntryDate() {
@@ -184,7 +170,7 @@ import Testing
             todayDown: 200,
             sessionUpTotal: 300,
             sessionDownTotal: 400,
-            day: WidgetStateSnapshot.dayKey(for: now, calendar: calendar),
+            day: DailyUsage.dayKey(for: now, calendar: calendar),
             stateChangedAt: updatedAt,
             updatedAt: updatedAt
         )
@@ -227,7 +213,7 @@ import Testing
             todayDown: 200,
             sessionUpTotal: 300,
             sessionDownTotal: 400,
-            day: WidgetStateSnapshot.dayKey(for: now, calendar: calendar),
+            day: DailyUsage.dayKey(for: now, calendar: calendar),
             stateChangedAt: stateChangedAt,
             updatedAt: updatedAt
         )

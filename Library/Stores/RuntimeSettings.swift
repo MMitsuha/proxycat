@@ -116,8 +116,7 @@ public final class RuntimeSettings {
     private func notifyLogLevelChange() {
         NotificationCenter.default.post(
             name: AppConfiguration.runtimeLogLevelDidChange,
-            object: nil,
-            userInfo: ["level": logLevel.rawValue]
+            object: nil
         )
     }
 

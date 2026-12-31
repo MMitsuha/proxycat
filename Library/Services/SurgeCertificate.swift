@@ -42,10 +42,10 @@ public enum SurgeCertificate {
 
         // The native generator atomically publishes a new inode. Protect its
         // parent before generation and verify the actual file afterwards.
-        try protect(directory, mode: 0o700)
+        try fm.protectPrivateItem(at: directory, mode: 0o700, verify: true)
         let ca = try identity(existing == nil)
         guard try itemType(file) == .typeRegular else { throw CocoaError(.fileReadNoPermission) }
-        try protect(file, mode: 0o600)
+        try fm.protectPrivateItem(at: file, mode: 0o600, verify: true)
 
         guard ca.self_signed, let certificates = decodePEM(ca.pem), certificates.count == 1,
               (SecCertificateCopyData(certificates[0]) as Data).sha256Hex == ca.sha256 else {
@@ -69,32 +69,6 @@ public enum SurgeCertificate {
         } catch where error.isFileNotFound {
             return nil
         }
-    }
-
-    private static func protect(_ url: URL, mode: Int) throws {
-        var attributes: [FileAttributeKey: Any] = [.posixPermissions: mode]
-        #if os(iOS)
-        attributes[.protectionKey] = FileProtectionType.completeUntilFirstUserAuthentication
-        #endif
-        let fm = FileManager.default
-        try fm.setAttributes(attributes, ofItemAtPath: url.path)
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        var target = url
-        try target.setResourceValues(values)
-        let actual = try fm.attributesOfItem(atPath: url.path)
-        guard actual[.posixPermissions] as? Int == mode,
-              try target.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true else {
-            throw CocoaError(.fileWriteNoPermission)
-        }
-        // Simulator volumes accept the protection attribute but do not
-        // report the iOS device protection class on readback. Always set
-        // it above and require a matching class on actual iOS devices.
-        #if os(iOS) && !targetEnvironment(simulator)
-        guard actual[.protectionKey] as? FileProtectionType == .completeUntilFirstUserAuthentication else {
-            throw CocoaError(.fileWriteNoPermission)
-        }
-        #endif
     }
 
     private static func decodePEM(_ pem: String) -> [SecCertificate]? {
@@ -122,10 +96,6 @@ public enum SurgeCertificate {
               SecTrustEvaluateWithError(trust, nil),
               let evaluated = SecTrustCopyCertificateChain(trust) as? [SecCertificate] else { return false }
         return evaluated.elementsEqual(chain, by: { CFEqual($0, $1) })
-    }
-
-    public static func requireTrustIfNeeded() throws {
-        _ = try verifiedGrant()
     }
 
     static func verifiedGrant() throws -> String? {

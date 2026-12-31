@@ -110,7 +110,7 @@ import Testing
         defer { client.disconnect() }
         try await wait { client.isConnected }
         fixture.interrupt()
-        try await wait { client.lastDisconnectMessage != nil }
+        try await wait { client.connectionState == .connecting }
         #expect(client.traffic == .zero)
         #expect(client.memory == .zero)
         try await wait { client.isConnected }

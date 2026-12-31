@@ -71,43 +71,4 @@ public struct HostSettings: Codable, Equatable, Sendable {
         copy.automaticallyUpdatesProfiles = false
         return copy
     }
-
-    // Backwards-compatible decode for host_settings.json files written
-    // before newer fields existed. Without this, an absent key would
-    // throw and HostSettingsStore.load would fall back to defaults,
-    // wiping the user's autoConnect config on first launch with the
-    // new build.
-    private enum CodingKeys: String, CodingKey {
-        case autoConnect
-        case logRetention
-        case webEditor
-        case automaticallyUpdatesProfiles
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        autoConnect = try container.decode(AutoConnectConfig.self, forKey: .autoConnect)
-        logRetention = try container.decodeIfPresent(LogRetention.self, forKey: .logRetention) ?? .keepAll
-        webEditor = try container.decodeIfPresent(WebEditorSettings.self, forKey: .webEditor) ?? .defaults
-        automaticallyUpdatesProfiles = try container.decodeIfPresent(Bool.self, forKey: .automaticallyUpdatesProfiles) ?? false
-    }
-
-    /// Omits newer device-local settings from the encoded JSON while
-    /// they hold defaults.
-    ///
-    /// `ICloudBackupSnapshot.checksum(for:)` hashes the canonical JSON of
-    /// the backup content, so an added-but-defaulted key would change
-    /// the checksum and could create a conflict against the previously
-    /// stored `lastSyncedChecksum` on first launch after upgrading.
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(autoConnect, forKey: .autoConnect)
-        try container.encode(logRetention, forKey: .logRetention)
-        if webEditor != .defaults {
-            try container.encode(webEditor, forKey: .webEditor)
-        }
-        if automaticallyUpdatesProfiles {
-            try container.encode(automaticallyUpdatesProfiles, forKey: .automaticallyUpdatesProfiles)
-        }
-    }
 }

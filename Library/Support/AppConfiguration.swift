@@ -6,10 +6,17 @@ public enum AppConfiguration {
     public static let extensionBundleID = "io.proxycat.Pcat.PcatExtension"
     public static let iCloudContainerID = "iCloud.io.proxycat.Pcat"
 
-    // Keep the system tunnel interface in sync with V4 in libmeow/src/packet_flow.rs.
+    // Keep the system tunnel interface in sync with V4/V6 in libmeow/src/packet_flow.rs.
     public static let tunnelIPv4Address = "198.18.0.1"
     public static let tunnelIPv4SubnetMask = "255.255.0.0"
     public static let tunnelIPv4CIDR = "\(tunnelIPv4Address)/\(inet_addr(tunnelIPv4SubnetMask).nonzeroBitCount)"
+    public static let tunnelIPv6Address = "fd00:7f::1"
+    public static let tunnelIPv4DNS = "198.18.0.2"
+    public static let tunnelIPv6DNS = "fd00:7f::2"
+    public static let tunnelIPv4HideVPNSubnet = "0.0.0.0"
+    public static let tunnelIPv4HideVPNMask = "255.255.255.254"
+    public static let tunnelIPv6HideVPNPrefix = "::"
+    public static let tunnelIPv6HideVPNPrefixLength = 127
 
     public static var supportsVPN: Bool {
         #if os(macOS)

@@ -15,10 +15,10 @@ public struct RuleTestCase: Codable, Equatable, Identifiable, Sendable {
 
     public enum Field: String, CaseIterable, Sendable {
         case destinationIP, sourceIP, sourcePort, process, processPath, uid
-        case inboundType, inboundName, inboundIP, inboundPort, inboundUser, dscp, rematchName, sniffHost
+        case inboundType, inboundName, inboundPort, inboundUser, dscp, rematchName, sniffHost
     }
 
-    // Optional so cases saved before simulation metadata was introduced still decode.
+    // Persisted only when non-empty to keep encoded test cases compact.
     private var metadata: [String: String]?
     public subscript(_ field: Field) -> String {
         get { metadata?[field.rawValue] ?? "" }
@@ -33,7 +33,7 @@ public struct RuleTestCase: Codable, Equatable, Identifiable, Sendable {
     public var id: String {
         let endpoint = "\(network.rawValue)|\(port)|\(destination)"
         guard let metadata else { return endpoint }
-        // Identifiers can be exposed by SwiftUI. Keep paths and users out of them.
+        // Keep local paths and usernames out of the public identifier.
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         let data = (try? encoder.encode(metadata)) ?? Data()
@@ -188,8 +188,8 @@ public enum RuleTester {
         var results = try await simulate(cases, yaml: yaml, modules: modules, profileID: profile.id,
                                          trace: trace, resolveDNS: resolveDNS) { name in
             guard let controller else { return try await DNSLookup.system(name) }
-            // Use the running core when connected, avoiding synthetic Fake-IP
-            // results. Never silently send a failed VPN lookup to another resolver.
+            // Use the running core when connected, and never silently send a
+            // failed VPN lookup to another resolver.
             var addresses = [String]()
             for type in [DNSRecordType.a, .aaaa] {
                 try Task.checkCancellation()

@@ -6,8 +6,8 @@ public struct Profile: Identifiable, Equatable, Hashable, Codable, Sendable {
     public var fileName: String
     public var remoteURL: URL?
     public var lastUpdated: Date?
-    // Both keys are absent from legacy profiles. Keep user entries separate
-    // from the provider snapshot so a refresh never destroys local edits.
+    // Keep user entries separate from the provider snapshot so a refresh
+    // never destroys local edits.
     public internal(set) var subscriptionUsage: SubscriptionUsage?
     public internal(set) var subscriptionDefaults: SubscriptionValues?
 
@@ -27,14 +27,7 @@ public struct Profile: Identifiable, Equatable, Hashable, Codable, Sendable {
         )
     }
 
-    // Omit the default from the index and backups so old profiles decode
-    // as eligible without changing their backup checksum.
-    private var automaticUpdatesOverride: Bool?
-
-    public var automaticallyUpdates: Bool {
-        get { automaticUpdatesOverride ?? true }
-        set { automaticUpdatesOverride = newValue ? nil : false }
-    }
+    public var automaticallyUpdates: Bool = true
 
     public init(
         id: UUID = .init(), name: String, fileName: String, remoteURL: URL? = nil,
@@ -45,7 +38,7 @@ public struct Profile: Identifiable, Equatable, Hashable, Codable, Sendable {
         self.fileName = fileName
         self.remoteURL = remoteURL
         self.lastUpdated = lastUpdated
-        automaticUpdatesOverride = automaticallyUpdates ? nil : false
+        self.automaticallyUpdates = automaticallyUpdates
     }
 }
 

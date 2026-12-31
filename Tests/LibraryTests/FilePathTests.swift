@@ -29,7 +29,7 @@ import Testing
         #expect(try Data(contentsOf: liveScript) == Data("custom".utf8))
     }
 
-    @Test func migratesOnlyRecognizableLegacyPanelAndKeepsOriginal() throws {
+    @Test func preservesUnmanagedCustomPanelWithoutMarker() throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? fm.removeItem(at: root) }
@@ -44,12 +44,6 @@ import Testing
         try Data("custom".utf8).write(to: index)
         #expect(try !BundledAssets.installDirectory(asset, at: dest, fm: fm))
         #expect(try Data(contentsOf: index) == Data("custom".utf8))
-        let legacy = Data("<title>MetaCubeXD</title>".utf8)
-        try Data().write(to: dest.appendingPathComponent(".gitkeep"))
-        try legacy.write(to: index)
-        #expect(try BundledAssets.installDirectory(asset, at: dest, fm: fm))
-        #expect(try Data(contentsOf: index) == Data("new".utf8))
-        #expect(try Data(contentsOf: root.appendingPathComponent(".ui-before-upgrade/index.html")) == legacy)
     }
 
     @Test func usesPrecomputedBundleFingerprintAndProtectsCustomizations() throws {
@@ -259,7 +253,6 @@ import Testing
         let totalInstalled = results.flatMap { $0 }
         #expect(totalInstalled == ["geoip.dat"])
         #expect(try Data(contentsOf: working.appendingPathComponent("geoip.dat")) == payload)
-        #expect(!fm.fileExists(atPath: working.appendingPathComponent(".bundled-assets.lock").path))
 
         var info = stat()
         let fifoPath = working.appendingPathComponent(BundledAssets.installFifoName).path
@@ -299,12 +292,8 @@ import Testing
         // Verify staging filename detection.
         let stagingFile = BundledAssets.temporaryInstallURL(for: working.appendingPathComponent("Country.mmdb"))
         let stagingDir = BundledAssets.temporaryInstallURL(for: working.appendingPathComponent("ui"))
-        let backupStaging = BundledAssets.temporaryInstallURL(
-            for: working.appendingPathComponent(BundledAssets.legacyUIBackup)
-        )
         #expect(BundledAssets.isInstallStagingFileName(stagingFile.lastPathComponent))
         #expect(BundledAssets.isInstallStagingFileName(stagingDir.lastPathComponent))
-        #expect(BundledAssets.isInstallStagingFileName(backupStaging.lastPathComponent))
         #expect(!BundledAssets.isInstallStagingFileName("provider_cache.tmp"))
         #expect(!BundledAssets.isInstallStagingFileName(".not-a-uuid.tmp"))
         #expect(!BundledAssets.isInstallStagingFileName(".\(UUID().uuidString).tmp"))

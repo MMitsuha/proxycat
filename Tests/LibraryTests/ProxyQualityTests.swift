@@ -44,7 +44,7 @@ struct ProxyQualityTests {
         var onProbe: (@MainActor () async -> Void)?
         var probeCount = 0
         var snapshotCount = 0
-        var supportsMemberLookup = true
+        var ambiguousMemberLookup = false
         var includeProviderB = true
         var observedProbeCancellation = false
 
@@ -58,7 +58,7 @@ struct ProxyQualityTests {
                 {"proxies":{
                   "Choice":{"name":"Choice","type":"Selector","all":["Node","Other","Nested"],"history":[]},
                   "Custom":{"name":"Custom","type":"Selector","all":["Node"],"history":[],
-                    "testUrl":"https://test.example/secret-parameter","timeout":1500},
+                    "testUrl":"https://test.example/secret-parameter"},
                   "Nested":{"name":"Nested","type":"Selector","all":["Node"],"now":"Node","history":[]},
                   "Other":{"name":"Other","type":"ss","history":[]}
                 }}
@@ -74,8 +74,10 @@ struct ProxyQualityTests {
                 }}
                 """.utf8))
             case "/proxycat/group-members":
-                guard supportsMemberLookup else { return .init(status: 404, body: Data()) }
-                return .init(status: 200, body: Data(#"{"Choice":{"Node":["B"]},"Custom":{"Node":["B"]},"Nested":{"Node":["B"]}}"#.utf8))
+                let body = ambiguousMemberLookup
+                    ? #"{"Choice":{"Node":["A","B"]}}"#
+                    : #"{"Choice":{"Node":["B"]},"Custom":{"Node":["B"]},"Nested":{"Node":["B"]}}"#
+                return .init(status: 200, body: Data(body.utf8))
             default:
                 guard request.path.contains("/delay?") || request.path.contains("/healthcheck?") else {
                     throw ControllerIPCError.notConnected
@@ -198,9 +200,9 @@ struct ProxyQualityTests {
         await history.pendingWrite?.value
     }
 
-    @Test func ambiguousGroupOnOlderTunnelDoesNotShowAnArbitraryProvidersHistory() async throws {
+    @Test func ambiguousGroupMemberDoesNotShowAnArbitraryProvidersHistory() async throws {
         defer { try? FileManager.default.removeItem(atPath: path) }
-        transport.supportsMemberLookup = false
+        transport.ambiguousMemberLookup = true
         let history = ProxyQualityHistory(path: path)
         let store = await store(using: history)
         await store.testNode("Node", in: store.providers[0])

@@ -544,16 +544,13 @@ import Testing
         #expect(decoded.content.hostSettings == host)
     }
 
-    @Test func defaultWebEditorIsOmittedFromEncodedHostSettings() throws {
+    @Test func defaultHostSettingsEncodeAllFieldsCanonically() throws {
         let data = try ICloudBackupSnapshot.canonicalEncoder.encode(HostSettings.defaults)
         let object = try #require(
             JSONSerialization.jsonObject(with: data) as? [String: Any]
         )
-        // Older builds hashed this exact shape; emitting an extra
-        // "webEditor" key would change every backup checksum.
-        #expect(object["webEditor"] == nil)
-        #expect(object["autoConnect"] != nil)
-        #expect(object["logRetention"] != nil)
+        #expect(Set(object.keys) == ["autoConnect", "automaticallyUpdatesProfiles", "logRetention", "webEditor"])
+        #expect(try JSONDecoder().decode(HostSettings.self, from: data) == .defaults)
     }
 
     @Test func enabledWebEditorIsPersistedInHostSettings() throws {

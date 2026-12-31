@@ -62,22 +62,9 @@ public enum FilePath {
             throw CocoaError(.fileWriteNoPermission)
         }
         try fm.createPrivateDirectory(at: url)
-        var attributes: [FileAttributeKey: Any] = [.posixPermissions: 0o700]
-        #if os(iOS)
-        attributes[.protectionKey] = FileProtectionType.completeUntilFirstUserAuthentication
-        #endif
-        try fm.setAttributes(attributes, ofItemAtPath: url.path)
     }
 
     public static var logsDirectory: URL { directory("Logs", in: sharedDirectory) }
-
-    public static var activeProxyCatLogMarkerFile: URL {
-        logsDirectory.appendingPathComponent(AppConfiguration.activeProxyCatLogMarkerFileName)
-    }
-
-    public static var activeProxyCatLogLivenessFile: URL {
-        logsDirectory.appendingPathComponent(AppConfiguration.activeProxyCatLogLivenessFileName)
-    }
 
     public static func activeLogFilePaths() -> Set<String> {
         activeLogFilePaths(in: logsDirectory)

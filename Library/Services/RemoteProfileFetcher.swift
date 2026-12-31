@@ -30,16 +30,12 @@ public enum RemoteProfileFetcher {
         }
     }
 
-    public static func fetch(_ url: URL) async throws -> String {
-        try await download(url).yaml
-    }
-
     static func download(
         _ url: URL,
         maxBytes: Int = maxResponseBytes,
         configuration: URLSessionConfiguration? = nil
     ) async throws -> (yaml: String, usage: SubscriptionUsage) {
-        let scheme = try validatedScheme(for: url)
+        let scheme = try url.validatedHTTPScheme()
 
         var request = URLRequest(url: url)
         request.setValue("clash.meta", forHTTPHeaderField: "User-Agent")
@@ -97,16 +93,6 @@ public enum RemoteProfileFetcher {
         return (yaml, SubscriptionUsage(header: header))
     }
 
-    static func validatedScheme(for url: URL) throws -> String {
-        guard let scheme = url.scheme?.lowercased(),
-              scheme == "http" || scheme == "https",
-              let host = url.host, !host.isEmpty
-        else {
-            throw ProfileError.invalidURL
-        }
-        return scheme
-    }
-
     private static func makeConfiguration() -> URLSessionConfiguration {
         let configuration = URLSessionConfiguration.ephemeralNoStorage(
             requestTimeout: 30,
@@ -143,7 +129,7 @@ private final class RedirectPolicyDelegate: NSObject, URLSessionTaskDelegate, @u
         newRequest request: URLRequest
     ) async -> URLRequest? {
         guard let target = request.url,
-              let targetScheme = try? RemoteProfileFetcher.validatedScheme(for: target)
+              let targetScheme = try? target.validatedHTTPScheme()
         else {
             state.withLock { $0.rejectedRedirect = true }
             task.cancel()

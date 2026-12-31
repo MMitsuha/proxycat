@@ -87,7 +87,7 @@ final class PersistentLogFile: @unchecked Sendable {
     }
 
     private static func fileTimestamp(_ date: Date) -> String {
-        fileTimestampFormatter.string(from: date)
+        SavedLogFileInfo.filenameTimestampFormatter.string(from: date)
     }
 
     private static func lineTimestamp(_ date: Date) -> String {
@@ -102,15 +102,6 @@ final class PersistentLogFile: @unchecked Sendable {
     // Apple platforms; these are read-only after initialization. Sharing
     // them avoids allocating a formatter for every appended log line —
     // the proxy can emit hundreds of lines per second while streaming.
-    private static let fileTimestampFormatter = makeFormatter("yyyyMMdd-HHmmss")
-    private static let lineTimestampFormatter = makeFormatter("yyyy-MM-dd'T'HH:mm:ss.SSS")
-    private static let rfc3339Formatter = makeFormatter("yyyy-MM-dd'T'HH:mm:ssZZZZZ")
-
-    private static func makeFormatter(_ pattern: String) -> DateFormatter {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = .autoupdatingCurrent
-        formatter.dateFormat = pattern
-        return formatter
-    }
+    private static let lineTimestampFormatter = DateFormatter.posixLocal("yyyy-MM-dd'T'HH:mm:ss.SSS")
+    private static let rfc3339Formatter = DateFormatter.posixLocal("yyyy-MM-dd'T'HH:mm:ssZZZZZ")
 }

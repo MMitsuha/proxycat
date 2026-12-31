@@ -48,8 +48,7 @@ public struct TrafficAnalysis: Sendable, Equatable {
         let policyURL = directory.appendingPathComponent("policy.json")
         let policy = manager.fileExists(atPath: policyURL.path)
             ? try decoder.decode(Policy.self, from: Data(contentsOf: policyURL)) : Policy()
-        var gregorian = Calendar(identifier: .gregorian)
-        gregorian.timeZone = calendar.timeZone
+        let gregorian = DailyUsage.gregorianCalendar(in: calendar.timeZone)
         var days: [Day] = []
         for offset in (0..<DailyUsage.maxRetainedDays).reversed() {
             guard let date = gregorian.date(byAdding: .day, value: -offset, to: now) else { continue }
@@ -57,10 +56,9 @@ public struct TrafficAnalysis: Sendable, Equatable {
             let url = directory.appendingPathComponent(key + ".json")
             // A single corrupt or concurrently removed day must not make
             // the other days unreadable or prevent the user from clearing.
-            guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 1 << 20,
-                  let data = try? Data(contentsOf: url),
-                  var day = try? decoder.decode(Day.self, from: data),
-                  day.day == key, day.generation == policy.generation, day.hours.count == 24 else { continue }
+            guard var day = try? Day.loadValidated(
+                from: url, expectedKey: key, generation: policy.generation, decoder: decoder
+            ) else { continue }
             if policy.consent.isEmpty || day.consent != policy.consent {
                 day.breakdown.removeValue(forKey: TrafficDimension.domain.rawValue)
             }
@@ -134,5 +132,36 @@ public struct TrafficAnalysis: Sendable, Equatable {
         let first = value.trimmed.first
         let prefix = first.map { "=+-@".contains($0) } == true ? "'" : ""
         return "\"" + prefix + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+    }
+}
+
+extension TrafficAnalysis.Day {
+    private static let maximumFileBytes = 1 << 20
+
+    static func loadValidated(
+        from url: URL,
+        expectedKey: String,
+        generation: String,
+        decoder: JSONDecoder = JSONDecoder()
+    ) throws -> Self? {
+        let size: Int?
+        do {
+            size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize
+        } catch where error.isFileNotFound {
+            return nil
+        }
+        guard let size, size <= maximumFileBytes else { return nil }
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch where error.isFileNotFound {
+            return nil
+        }
+        guard let day = try? decoder.decode(Self.self, from: data),
+              day.day == expectedKey,
+              day.generation == generation,
+              day.hours.count == 24
+        else { return nil }
+        return day
     }
 }

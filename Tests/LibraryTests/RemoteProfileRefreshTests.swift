@@ -12,11 +12,8 @@ import Testing
         root.appendingPathComponent("Profiles").appendingPathComponent(profile.fileName)
     }
 
-    @Test func legacySettingsLeaveAutomaticUpdatesOff() throws {
-        let legacy = Data("""
-        {"autoConnect":{"enabled":true,"ssidRules":[],"cellular":1,"fallback":0},"logRetention":50}
-        """.utf8)
-        var settings = try JSONDecoder().decode(HostSettings.self, from: legacy)
+    @Test func automaticUpdatesDefaultOffAndStayExcludedFromBackup() throws {
+        var settings = HostSettings(autoConnect: .defaults, logRetention: .last50)
         #expect(!settings.automaticallyUpdatesProfiles)
         #expect(settings.logRetention == .last50)
 
@@ -75,6 +72,35 @@ import Testing
             #expect(try String(contentsOf: fileURL(for: profile), encoding: .utf8) == originalYAML)
             #expect(store.profiles.first { $0.id == profile.id }?.lastUpdated == profile.lastUpdated)
         }
+    }
+
+    @MainActor @Test func refreshRemoteProfilesReportsCountsFirstErrorAndRespectsPredicate() async throws {
+        RemoteProfileFetcher.registerProtocolClass(SubscriptionProtocol.self)
+        defer { RemoteProfileFetcher.unregisterProtocolClass(SubscriptionProtocol.self) }
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = makeStore()
+        let url = try #require(URL(string: "https://refresh-test.invalid/subscription"))
+        let badURL = url.appendingPathComponent("unavailable")
+        let originalYAML = "mixed-port: 7891\n"
+        let okA = Profile(name: "A", fileName: "a.yaml", remoteURL: url)
+        let bad = Profile(name: "Bad", fileName: "bad.yaml", remoteURL: badURL)
+        let okB = Profile(name: "B", fileName: "b.yaml", remoteURL: url, automaticallyUpdates: false)
+        let local = Profile(name: "Local", fileName: "local.yaml")
+        let profiles = [okA, bad, okB, local]
+        let contents = Dictionary(uniqueKeysWithValues: profiles.map { ($0.id, originalYAML) })
+        try await store.replaceAll(with: profiles, contentsByID: contents, activeProfileID: okA.id)
+
+        let filtered = await store.refreshRemoteProfiles { $0.name == "A" }
+        #expect(filtered == ProfileStore.RemoteRefreshResult(updated: 1, failed: 0, firstError: nil))
+        #expect(try String(contentsOf: fileURL(for: okA), encoding: .utf8) == SubscriptionProtocol.yaml)
+        #expect(try String(contentsOf: fileURL(for: okB), encoding: .utf8) == originalYAML)
+
+        let all = await store.refreshRemoteProfiles()
+        #expect(all.updated == 2)
+        #expect(all.failed == 1)
+        #expect(all.firstError == ProfileError.httpStatus(503).localizedDescription)
+        #expect(try String(contentsOf: fileURL(for: okB), encoding: .utf8) == SubscriptionProtocol.yaml)
+        #expect(try String(contentsOf: fileURL(for: local), encoding: .utf8) == originalYAML)
     }
 
     @MainActor @Test func staleSubscriptionCannotOverwriteReassignedYAML() async throws {

@@ -67,13 +67,20 @@ public enum DailyUsage {
     /// the most recent slice; older entries are dropped on every persist.
     public static let maxRetainedDays = 30
 
+    /// Gregorian calendar with POSIX locale pinned to `timeZone` so day keys
+    /// and date arithmetic never depend on the user's calendar or region.
+    public static func gregorianCalendar(in timeZone: TimeZone = .current) -> Calendar {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = timeZone
+        cal.locale = Locale(identifier: "en_US_POSIX")
+        return cal
+    }
+
     /// `YYYY-MM-DD` for `date` in `calendar`'s time zone, normalized to the
     /// Gregorian calendar and POSIX locale so persisted day keys always sort
     /// chronologically and never depend on the user's calendar or region.
     public static func dayKey(for date: Date, calendar: Calendar = .current) -> String {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = calendar.timeZone
-        cal.locale = Locale(identifier: "en_US_POSIX")
+        let cal = gregorianCalendar(in: calendar.timeZone)
         let components = cal.dateComponents([.year, .month, .day], from: date)
         let y = components.year ?? 1970
         let m = components.month ?? 1
@@ -127,9 +134,7 @@ public enum DailyUsage {
         calendar: Calendar = .current
     ) -> [DailyUsageEntry] {
         guard days > 0 else { return [] }
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = calendar.timeZone
-        cal.locale = Locale(identifier: "en_US_POSIX")
+        let cal = gregorianCalendar(in: calendar.timeZone)
         let cutoff = cal.date(byAdding: .day, value: -(days - 1), to: endingAt) ?? endingAt
         let cutoffKey = dayKey(for: cutoff, calendar: cal)
         let endKey = dayKey(for: endingAt, calendar: cal)

@@ -27,12 +27,11 @@ public actor TunnelActivityPublisher {
         } catch {
             Self.logger.warning("Could not publish tunnel activity, retrying: \(error.localizedDescription)")
             retry = Task { [weak self] in
-                var delay = 1
+                var backoff = ExponentialBackoff(initialMs: 1_000, maxMs: 60_000)
                 while !Task.isCancelled {
-                    do { try await Task.sleep(for: .seconds(delay)) } catch { return }
-                    guard let self else { return }
+                    await backoff.sleep()
+                    guard !Task.isCancelled, let self else { return }
                     if await self.retryPublication(onPublished) { return }
-                    delay = min(delay * 2, 60)
                 }
             }
         }

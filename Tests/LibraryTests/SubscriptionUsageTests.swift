@@ -123,11 +123,16 @@ import Testing
         #expect(SubscriptionAlerts.expiryReminders(for: expiry, now: expiry).isEmpty)
     }
 
-    @Test func backupChecksOnlyUserEntriesAndLegacyCatalogDoesNotGainKeys() throws {
-        let legacy = Data(#"{"id":"0D2288A9-D0D4-4ADF-AA58-0148A93A96DA","name":"A","fileName":"a.yaml","remoteURL":"https://example.invalid"}"#.utf8)
-        let profile = try JSONDecoder().decode(Profile.self, from: legacy)
+    @Test func backupChecksOnlyUserEntriesAndOmitsUnsetSubscriptionMetadata() throws {
+        let profile = Profile(
+            id: try #require(UUID(uuidString: "0D2288A9-D0D4-4ADF-AA58-0148A93A96DA")),
+            name: "A",
+            fileName: "a.yaml",
+            remoteURL: URL(string: "https://example.invalid")
+        )
         let encoded = try JSONEncoder().encode(profile)
         #expect(!String(decoding: encoded, as: UTF8.self).contains("subscription"))
+        #expect(try JSONDecoder().decode(Profile.self, from: encoded) == profile)
         var content = ICloudBackupContent(runtimeSettings: .defaults, hostSettings: .defaults,
                                           profiles: [.init(profile: profile, yaml: "mixed-port: 7890\n")])
         let original = try ICloudBackupSnapshot.checksum(for: content)

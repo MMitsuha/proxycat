@@ -83,16 +83,15 @@ import Testing
             "First": ["all": ["A", "A", "B"]],
             "Second": ["all": ["A", "C"], "expectedStatus": "*"],
             "OtherURL": ["all": ["A"], "testUrl": "https://other.example/"],
-            "OtherTimeout": ["all": ["A"], "timeout": 2300],
             "Auto/Group": ["all": ["A"], "type": "URLTest", "fixed": "A", "expectedStatus": "204"],
             "Hidden": ["all": ["D"], "hidden": true]
         ]
-        transport.fail = { $0.contains("timeout=2300") }
+        transport.fail = { $0.contains("expected=204") }
         let store = await transport.loadedStore()
         await store.testAll(providers: false)
 
-        #expect(transport.probes.count == 6)
-        #expect(transport.probes.filter { $0.hasPrefix("/proxies/A/delay?") }.count == 4)
+        #expect(transport.probes.count == 5)
+        #expect(transport.probes.filter { $0.hasPrefix("/proxies/A/delay?") }.count == 3)
         #expect(transport.probes.contains { $0.contains("expected=204") })
         #expect(transport.probes.contains { $0.contains("url=https://other.example/") })
         #expect(transport.requests.first == "DELETE /proxies/Auto%2FGroup")
@@ -100,7 +99,7 @@ import Testing
         #expect(transport.requests.filter { $0 == "GET /providers/proxies" }.count == 1)
         for group in store.groups {
             let member = store.members(in: group, search: "A", groupSearch: "", order: .configuration, hideUnavailable: false).first
-            #expect(member?.delay == (group.name == "OtherTimeout" ? nil : 23))
+            #expect(member?.delay == (group.name == "Auto/Group" ? nil : 23))
         }
         #expect(!store.isBatchTesting && store.groupTesting.isEmpty)
     }
@@ -194,10 +193,11 @@ import Testing
         #expect(transport.probes.last?.hasPrefix("/providers/proxies/P2/Shared%2FNode/healthcheck?") == true)
     }
 
-    @Test func olderTunnelWithoutMemberLookupStillLoadsTheProviders() async {
+    @Test func emptyMemberLookupStillLoadsTheProviders() async {
         let transport = Transport()
         transport.groups = ["Group": ["all": ["Shared"]]]
         transport.providers = ["P1": ["Shared"], "P2": ["Shared"]]
+        transport.groupSources = [:]
         let store = await transport.loadedStore()
         #expect(store.hasLoaded)
         #expect(store.providers.count == 2)

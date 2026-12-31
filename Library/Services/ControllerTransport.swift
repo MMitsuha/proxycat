@@ -14,18 +14,15 @@ public protocol ControllerTransport: AnyObject {
 public struct ControllerHTTPRequest: Sendable {
     public var method: String
     public var path: String
-    public var contentType: String?
     public var body: Data?
 
     public init(
         method: String,
         path: String,
-        contentType: String? = nil,
         body: Data? = nil
     ) {
         self.method = method
         self.path = path
-        self.contentType = contentType
         self.body = body
     }
 }

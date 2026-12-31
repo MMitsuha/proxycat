@@ -83,7 +83,7 @@ struct RuleTesterTests {
 }
 
 extension RuleTesterTests {
-    @Test func simulationFieldsAndLegacyCases() throws {
+    @Test func simulationFieldsAndMinimalCases() throws {
         let json = #"{"destination":"example.org","network":"TCP","port":"443","expectedPolicy":"DIRECT"}"#
         var input = try JSONDecoder().decode(RuleTestCase.self, from: Data(json.utf8))
         let previous = input.id

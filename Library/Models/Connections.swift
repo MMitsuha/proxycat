@@ -10,34 +10,24 @@ public struct ConnectionMetadata: Codable, Hashable, Sendable {
     public let host: String
     public let process: String
     public let processPath: String
-    public let dnsMode: String?
     public let sniffHost: String?
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        func port(_ key: CodingKeys) throws -> String {
-            if let number = try? values.decode(UInt16.self, forKey: key) { return String(number) }
-            return try values.decode(String.self, forKey: key)
-        }
         network = try values.decode(String.self, forKey: .network)
         type = try values.decode(String.self, forKey: .type)
         sourceIP = try values.decodeIfPresent(String.self, forKey: .sourceIP) ?? ""
         destinationIP = try values.decodeIfPresent(String.self, forKey: .destinationIP) ?? ""
-        sourcePort = try port(.sourcePort)
-        destinationPort = try port(.destinationPort)
+        sourcePort = String(try values.decode(UInt16.self, forKey: .sourcePort))
+        destinationPort = String(try values.decode(UInt16.self, forKey: .destinationPort))
         host = try values.decode(String.self, forKey: .host)
         process = try values.decode(String.self, forKey: .process)
         processPath = try values.decode(String.self, forKey: .processPath)
-        dnsMode = try values.decodeIfPresent(String.self, forKey: .dnsMode)
         sniffHost = try values.decodeIfPresent(String.self, forKey: .sniffHost)
     }
 
-    public var displayHost: String {
+    private var displayHost: String {
         host.nonEmpty ?? sniffHost?.nonEmpty ?? destinationIP
-    }
-
-    public var displayPort: String {
-        destinationPort
     }
 
     public var targetAddress: String { Self.endpoint(displayHost, port: destinationPort) }
@@ -79,5 +69,4 @@ public struct ConnectionsSnapshot: Codable, Sendable {
     public let downloadTotal: Int64
     public let uploadTotal: Int64
     public let connections: [Connection]?
-    public let memory: UInt64?
 }

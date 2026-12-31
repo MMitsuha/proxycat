@@ -25,7 +25,7 @@ public final class ExtensionEnvironment {
     }
 
     /// Persisted across log view appearances so the user's search term
-    /// survives navigation. Mirrors sing-box-for-apple's logSearchText.
+    /// survives navigation.
     public var logSearchText: String = ""
 
     /// Surfaces the most recent reload error to the UI so taps on a
@@ -189,12 +189,11 @@ public final class ExtensionEnvironment {
         }
     }
 
-    // The host app process gets memory warnings from iOS too — not just
-    // the NE — and used to ignore them entirely. Wire MemoryMonitor here
-    // so we can drop the largest reclaimable host-side buffer (logs)
-    // before jetsam fires. ConnectionsStore / ProxiesStore live as
-    // @StateObject of their views and disappear when the user navigates
-    // away, so they don't need a hook here.
+    // The host app process receives memory warnings from iOS too — not just
+    // the NE. Wire MemoryMonitor here so we can drop the largest reclaimable
+    // host-side buffer (logs) before jetsam fires. ConnectionsStore and
+    // ProxiesStore are view-scoped and release when the user navigates away,
+    // so they don't need a hook here.
     private func startMemoryPressureWatch() {
         guard memoryObserverToken == nil else { return }
         MemoryMonitor.shared.start()

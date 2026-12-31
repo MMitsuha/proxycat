@@ -13,11 +13,6 @@ public struct SavedLogFileInfo: Identifiable, Equatable, Hashable, Sendable {
     public let size: Int64
     /// The writer uses device-local time in the session filename.
     public let startedAt: Date
-    /// File mtime at the moment this struct was built. Kept as
-    /// secondary info — the LIVE file's mtime drifts every line so we
-    /// never sort by it, but a non-LIVE file's mtime is a useful "how
-    /// long did the session run" hint.
-    public let modifiedAt: Date
     public let isActive: Bool
 
     public var id: String { url.path }
@@ -28,32 +23,22 @@ public struct SavedLogFileInfo: Identifiable, Equatable, Hashable, Sendable {
     public static func parse(
         url: URL,
         size: Int64,
-        modifiedAt: Date,
         isActive: Bool
     ) -> SavedLogFileInfo? {
         guard isSessionFile(url.lastPathComponent) else { return nil }
         let name = url.deletingPathExtension().lastPathComponent
         let rest = name.dropFirst(AppConfiguration.proxyCatLogFilePrefix.count)
         guard let match = rest.wholeMatch(of: /([0-9]{8}-[0-9]{6})(?:-[1-9][0-9]?)?/),
-              let startedAt = localFilenameFormatter.date(from: String(match.1)) else { return nil }
+              let startedAt = filenameTimestampFormatter.date(from: String(match.1)) else { return nil }
         return SavedLogFileInfo(
             url: url,
             size: size,
             startedAt: startedAt,
-            modifiedAt: modifiedAt,
             isActive: isActive
         )
     }
 
-    private static let localFilenameFormatter = filenameFormatter("yyyyMMdd-HHmmss")
-
-    private static func filenameFormatter(_ pattern: String) -> DateFormatter {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = .autoupdatingCurrent
-        formatter.dateFormat = pattern
-        return formatter
-    }
+    static let filenameTimestampFormatter = DateFormatter.posixLocal("yyyyMMdd-HHmmss")
 }
 
 public struct SavedLogLine: Identifiable, Equatable, Sendable {

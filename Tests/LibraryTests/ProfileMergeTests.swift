@@ -54,9 +54,9 @@ import Testing
         #expect(merged.contains("proxies: [Alpha, DIRECT, Beta]"))
     }
 
-    @Test func mergedOutputPassesCoreValidation() async throws {
+    @Test func mergedOutputPassesCoreValidation() throws {
         let merged = try ProfileMerge.merge(sources: [proxyA, proxyB])
-        try await CoreBridge.validateAsync(yaml: Data(merged.utf8))
+        try CoreBridge.validate(yaml: Data(merged.utf8))
     }
 
     @Test func specificRulesPrecedeFallback() throws {

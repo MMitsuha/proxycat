@@ -50,7 +50,6 @@ struct CoreStatus: Decodable, Sendable {
 @MainActor @Observable
 public final class CommandClient: ControllerTransport {
     public private(set) var connectionState: CommandConnectionState = .disconnected
-    public private(set) var lastDisconnectMessage: String?
     public private(set) var logs: [LogEntry] = []
     public private(set) var traffic: TrafficSnapshot = .zero
     public private(set) var memory: MemoryStats = .zero
@@ -88,7 +87,6 @@ public final class CommandClient: ControllerTransport {
     public func connect() {
         guard polling == nil else { return }
         connectionState = .connecting
-        lastDisconnectMessage = nil
         polling = Task { [weak self, interval, send] in
             var backoff = ExponentialBackoff()
             while !Task.isCancelled {
@@ -108,7 +106,7 @@ public final class CommandClient: ControllerTransport {
                     try? await Task.sleep(until: deadline, clock: .continuous)
                 } catch {
                     guard !Task.isCancelled else { return }
-                    self?.reset(state: .connecting, message: error.localizedDescription)
+                    self?.reset(state: .connecting)
                     await backoff.sleep()
                 }
             }
@@ -118,13 +116,12 @@ public final class CommandClient: ControllerTransport {
     public func disconnect() {
         polling?.cancel()
         polling = nil
-        reset(state: .disconnected, message: nil)
+        reset(state: .disconnected)
     }
 
-    private func reset(state: CommandConnectionState, message: String?) {
+    private func reset(state: CommandConnectionState) {
         session = UUID()
         connectionState = state
-        lastDisconnectMessage = message
         logCursor = nil
         // These display-only zeros must never enter daily usage accounting.
         trafficSampleDate = .distantPast
@@ -167,7 +164,6 @@ public final class CommandClient: ControllerTransport {
             logCursor = nil
         }
         connectionState = .connected
-        lastDisconnectMessage = nil
         memory = MemoryStats(resident: status.resident, available: status.available)
         receiveTraffic(status.traffic, at: .now)
         guard logBufferingEnabled, appIsActive, revision == logRevision else { return }
@@ -234,7 +230,7 @@ public final class CommandClient: ControllerTransport {
 
     /// The Rust client and server bound both frames and enforce the native
     /// route allowlist. JSONDecoder decodes the base64 response directly.
-    nonisolated static func ipc(_ request: ControllerHTTPRequest, timeoutMs: Int) throws -> ControllerHTTPResponse {
+    private nonisolated static func ipc(_ request: ControllerHTTPRequest, timeoutMs: Int) throws -> ControllerHTTPResponse {
         try CoreBridge.call("ipc", [
             "method": request.method, "path": request.path,
             "body": request.body?.base64EncodedString() ?? "", "timeoutMs": timeoutMs,

@@ -34,14 +34,6 @@ public final class MemoryMonitor: @unchecked Sendable {
             self.pressure = pressure
         }
 
-        /// Best-effort per-process budget. iOS exposes "available before
-        /// jetsam" rather than the limit itself, so resident + available is
-        /// the closest public estimate.
-        public var estimatedLimit: Int {
-            guard available > 0 else { return 0 }
-            return resident + available
-        }
-
         public var logFields: String {
             #if os(macOS)
             return "resident=\(resident) available=N/A"
@@ -98,13 +90,6 @@ public final class MemoryMonitor: @unchecked Sendable {
 
     public func remove(_ id: UUID) {
         listenersLock.withLock { listeners[id] = nil }
-    }
-
-    /// Current process memory snapshot. On platforms where
-    /// `os_proc_available_memory()` is unavailable, `available` is 0 and
-    /// pressure is `.normal`.
-    public static func snapshot(systemPressure: Pressure? = nil) -> Snapshot {
-        snapshot(systemPressure: systemPressure, hasMeasuredHeadroom: false)
     }
 
     private static func snapshot(systemPressure: Pressure?, hasMeasuredHeadroom: Bool) -> Snapshot {

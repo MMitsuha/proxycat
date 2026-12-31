@@ -32,11 +32,7 @@ public struct ICloudBackupProfile: Codable, Equatable, Sendable {
     /// tampered cloud snapshot cannot inject local URLs into `RemoteProfileFetcher`.
     nonisolated static func validateRemoteURL(_ url: URL?) throws {
         guard let url else { return }
-        guard let scheme = url.scheme?.lowercased(),
-              scheme == "http" || scheme == "https",
-              let host = url.host, !host.isEmpty else {
-            throw ProfileError.invalidURL
-        }
+        _ = try url.validatedHTTPScheme()
     }
 }
 

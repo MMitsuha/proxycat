@@ -90,10 +90,6 @@ public final class HostSettingsStore {
         return true
     }
 
-    public func replace(with snapshot: HostSettings) throws {
-        try replace(with: snapshot, commit: {})
-    }
-
     func replace(with snapshot: HostSettings, commit: () throws -> Void) throws {
         guard self.snapshot != snapshot else {
             try commit()
@@ -103,7 +99,7 @@ public final class HostSettingsStore {
         let destination = URL(fileURLWithPath: path)
         let staging = destination.deletingLastPathComponent()
             .appendingPathComponent(".host-settings-\(UUID().uuidString).json")
-        var item = ProfileStore.StagedItem(at: staging)
+        var item = StagedFile(at: staging)
         defer { item.cleanUp() }
         try JSONFileStore.save(snapshot, to: staging.path)
         try item.install(at: destination, commit: commit)

@@ -48,7 +48,7 @@ struct NetworkDiagnosticsTests {
         #expect(failure.authority?.first?.ttl == 0)
     }
 
-    @Test func invalidQueryNeverLeavesHostAndFlushUsesSeparateCommands() async throws {
+    @Test func invalidQueryNeverLeavesHostAndFlushUsesDNSCommand() async throws {
         let transport = Transport()
         let controller = MeowController(transport: transport)
         do {
@@ -56,15 +56,13 @@ struct NetworkDiagnosticsTests {
             Issue.record("invalid name passed")
         } catch {}
         #expect(transport.requests.isEmpty)
-        transport.body = #"{"host":"site.test","enabled":true,"fake":true}"#
+        transport.body = #"{"host":"site.test"}"#
         let mapping = try await controller.dnsMapping(address: "198.18.0.1")
-        #expect(mapping.fake && mapping.enabled)
         #expect(mapping.host == "site.test")
         #expect(transport.requests.first?.body == Data("198.18.0.1".utf8))
         transport.status = 204
         try await controller.flushDNSCache()
-        try await controller.flushFakeIP()
-        #expect(transport.requests.map(\.path) == ["/proxycat/dns-mapping", "/cache/dns/flush", "/cache/fakeip/flush"])
+        #expect(transport.requests.map(\.path) == ["/proxycat/dns-mapping", "/cache/dns/flush"])
         #expect(transport.requests.allSatisfy { $0.method == "POST" })
         transport.status = 503
         do {

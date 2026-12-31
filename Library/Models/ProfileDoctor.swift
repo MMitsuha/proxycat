@@ -10,7 +10,7 @@ public enum ProfileDoctor {
         public enum Code: String, Decodable, Sendable {
             case invalidYAML, invalidDefinition, duplicateName, missingTarget, missingProvider, missingSubRule
             case invalidRule, duplicateRule, shadowedRule, unusedNode, unusedGroup
-            case override, controller, managedTunnel, invalidRoutes, scopedRoutes, ignoredRoute
+            case override, controller, managedTunnel, invalidRoutes, scopedRoutes
         }
 
         public let code: Code
@@ -25,7 +25,7 @@ public enum ProfileDoctor {
             case .invalidYAML, .invalidDefinition, .duplicateName, .missingTarget, .missingProvider,
                  .missingSubRule, .invalidRule, .invalidRoutes:
                 .error
-            case .duplicateRule, .shadowedRule, .ignoredRoute:
+            case .duplicateRule, .shadowedRule:
                 .warning
             case .scopedRoutes:
                 #if os(macOS)

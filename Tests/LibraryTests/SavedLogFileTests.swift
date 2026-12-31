@@ -60,12 +60,6 @@ import Testing
         ])
     }
 
-    @Test func managedLogFilePrefixesIncludeProxyCatOnly() {
-        #expect(StorageMaintenance.isManagedSavedLogFile(URL(fileURLWithPath: "/tmp/proxycat-20260511-120000.log")))
-        #expect(!StorageMaintenance.isManagedSavedLogFile(URL(fileURLWithPath: "/tmp/other-20260511-120000.log")))
-        #expect(!StorageMaintenance.isManagedSavedLogFile(URL(fileURLWithPath: "/tmp/proxycat-20260511-120000.txt")))
-    }
-
     @Test func loadsSmallFile() throws {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("proxycat-log-\(UUID().uuidString).log")
@@ -96,15 +90,14 @@ import Testing
 @Suite struct SavedLogFileInfoTests {
     @Test func leavesForeignLogsUntouched() {
         let url = URL(fileURLWithPath: "/tmp/legacy-20260511-141233+0000.log")
-        #expect(!StorageMaintenance.isManagedSavedLogFile(url))
-        #expect(SavedLogFileInfo.parse(url: url, size: 1024, modifiedAt: .distantPast, isActive: false) == nil)
+        #expect(!SavedLogFileInfo.isSessionFile(url.lastPathComponent))
+        #expect(SavedLogFileInfo.parse(url: url, size: 1024, isActive: false) == nil)
     }
 
     @Test func parsesProxyCatFilename() {
         let info = SavedLogFileInfo.parse(
             url: URL(fileURLWithPath: "/tmp/proxycat-20260511-141233.log"),
             size: 0,
-            modifiedAt: .distantPast,
             isActive: true
         )
         #expect(info?.startedAt == makeLocalDate(year: 2026, month: 5, day: 11, hour: 14, minute: 12, second: 33))
@@ -118,13 +111,11 @@ import Testing
         let suffixed = SavedLogFileInfo.parse(
             url: URL(fileURLWithPath: "/tmp/proxycat-20260511-141233-2.log"),
             size: 0,
-            modifiedAt: .distantPast,
             isActive: false
         )
         let plain = SavedLogFileInfo.parse(
             url: URL(fileURLWithPath: "/tmp/proxycat-20260511-141233.log"),
             size: 0,
-            modifiedAt: .distantPast,
             isActive: false
         )
         #expect(suffixed?.startedAt == plain?.startedAt)
@@ -134,7 +125,6 @@ import Testing
         #expect(SavedLogFileInfo.parse(
             url: URL(fileURLWithPath: "/tmp/other-20260511-120000.log"),
             size: 0,
-            modifiedAt: .distantPast,
             isActive: false
         ) == nil)
     }
@@ -146,7 +136,6 @@ import Testing
         #expect(SavedLogFileInfo.parse(
             url: URL(fileURLWithPath: "/tmp/proxycat-not-a-date.log"),
             size: 0,
-            modifiedAt: .distantPast,
             isActive: false
         ) == nil)
     }
@@ -155,7 +144,6 @@ import Testing
         #expect(SavedLogFileInfo.parse(
             url: URL(fileURLWithPath: "/tmp/proxycat-20260511.log"),
             size: 0,
-            modifiedAt: .distantPast,
             isActive: false
         ) == nil)
     }
@@ -164,7 +152,6 @@ import Testing
         #expect(SavedLogFileInfo.parse(
             url: URL(fileURLWithPath: "/tmp/proxycat-20260511-120000.txt"),
             size: 0,
-            modifiedAt: .distantPast,
             isActive: false
         ) == nil)
     }

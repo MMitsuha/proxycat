@@ -41,10 +41,6 @@ public final class ConnectionsStore {
     /// Visible connections in display order, updated before rendering.
     public private(set) var filteredConnections: [Connection] = []
 
-    /// `chain → bytes/sec` aggregate, mirroring metacubexd's
-    /// `speedGroupByName`. Useful for color-coding rows by outbound.
-    public private(set) var speedByChain: [String: Int64] = [:]
-
     @ObservationIgnored private let controller: MeowController
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     @ObservationIgnored private var filterDebounceTask: Task<Void, Never>?
@@ -58,8 +54,7 @@ public final class ConnectionsStore {
     @ObservationIgnored private var prevByID: [String: (upload: Int64, download: Int64)] = [:]
     @ObservationIgnored private var lastSnapshotTime: ContinuousClock.Instant?
 
-    /// Polling interval. Matches the WebSocket cadence the server-side
-    /// /connections endpoint pushes at, so the UI feels identical.
+    /// Polling interval for active connection snapshots.
     private static let pollInterval: Duration = .milliseconds(1_000)
 
     public init(transport: any ControllerTransport) {
@@ -138,7 +133,6 @@ public final class ConnectionsStore {
         filteredConnections = []
         uploadTotal = 0
         downloadTotal = 0
-        speedByChain = [:]
         loadError = nil
         actionError = nil
         prevByID.removeAll(keepingCapacity: true)
@@ -223,8 +217,6 @@ public final class ConnectionsStore {
         let incoming = snapshot.connections ?? []
         var next: [Connection] = []
         next.reserveCapacity(incoming.count)
-        var chainSpeeds: [String: Int64] = [:]
-        chainSpeeds.reserveCapacity(prevByID.count)
 
         // A negative cumulative count cannot establish a baseline. Once the
         // row returns with valid totals, its first rate starts at zero.
@@ -237,9 +229,6 @@ public final class ConnectionsStore {
                 c.downloadSpeed = 0
             }
             next.append(c)
-            for chain in c.chains {
-                chainSpeeds[chain] = TrafficSnapshot.addBytes(chainSpeeds[chain, default: 0], c.downloadSpeed)
-            }
         }
 
         // Most-recent first by start time. Stable to keep the table from
@@ -252,7 +241,6 @@ public final class ConnectionsStore {
         connections = next
         uploadTotal = max(0, snapshot.uploadTotal)
         downloadTotal = max(0, snapshot.downloadTotal)
-        speedByChain = chainSpeeds
         recomputeFilter()
         hasSnapshot = true
     }

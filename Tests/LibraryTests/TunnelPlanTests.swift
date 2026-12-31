@@ -16,7 +16,6 @@ import Testing
         #expect(scoped.ipv6.first?.address == "2001:db8::")
         #expect(scoped.ipv6.first?.bits == 64)
         #expect(!scoped.hideBadge && !scoped.installDns)
-        #expect(TunnelNetworkPlan.full.installDns)
 
         let disabled = try decoder.decode(TunnelNetworkPlan.self, from: Data("""
             {"scoped":false,"ipv4":[{"address":"0.0.0.0","mask":"0.0.0.0"}],

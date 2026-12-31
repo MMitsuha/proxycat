@@ -20,8 +20,8 @@ import Testing
     }
 
     /// A slash inside a proxy group name is encoded as `%2F` and survives
-    /// path assembly as one segment, so chi's `{name}` route matches it
-    /// and `url.PathUnescape` round-trips it back to `JP/Tokyo` server-side.
+    /// path assembly as one segment so the controller matches it as one
+    /// parameter and decodes it back to `JP/Tokyo` server-side.
     @Test func makePathPreservesEscapedSlashInPath() {
         let segment = MeowController.percentEncodeSegment("JP/Tokyo")
         let path = MeowController.makePath("proxies/\(segment)")
@@ -120,10 +120,7 @@ import Testing
                             "fixed":"\(autoGroupPinned ? "Shared/Node" : "")","history":[]},
               "Hidden":{"name":"Hidden","type":"Selector","all":["A"],"now":"A","hidden":true,"history":[]},
               "A":{"name":"A","type":"Direct","history":[]},
-              "B":{"name":"B","type":"Shadowsocks","history":[],"extra":{
-                "https://check.example/204":{"history":\(probeHistory(delay: 31, failed: probeFailed))},
-                "https://other.example/204":{"history":\(probeHistory(delay: 72, failed: false))}
-              }}
+              "B":{"name":"B","type":"Shadowsocks","testUrl":"https://check.example/204","history":\(probeHistory(delay: 31, failed: probeFailed))}
             }}
             """.utf8)
     }
@@ -165,27 +162,22 @@ import Testing
             case ("GET", "/providers/proxies"):
                 return .init(status: 200, body: Data("""
                     {"providers":{
-                      "default":{"name":"default","vehicleType":"Compatible","proxies":null},
                       "Provider/One":{"name":"Provider/One","vehicleType":"HTTP","proxies":[
-                        {"name":"Shared/Node","type":"Shadowsocks","history":[],"extra":{
-                          "https://check.example/204":{"history":[{"time":"2026-05-11T14:00:00Z","delay":37}]}
-                        }}
+                        {"name":"Shared/Node","type":"Shadowsocks","history":[{"time":"2026-05-11T14:00:00Z","delay":37}]}
                       ]},
                       "Provider/Two":{"name":"Provider/Two","vehicleType":"HTTP","proxies":[
                         {"name":"Shared/Node","type":"Shadowsocks","history":\(ProxiesStoreTests.probeHistory(
                             delay: 81, failed: providerProbeFailed
-                        )),"extra":{
-                          "https://other.example/204":{"history":\(ProxiesStoreTests.probeHistory(delay: 62, failed: false))}
-                        }}
+                        ))}
                       ]}
                     }}
                     """.utf8))
-            case ("GET", "/connections?interval=1000"):
+            case ("GET", "/connections"):
                 return .init(status: 200, body: Data("""
                     {"downloadTotal":0,"uploadTotal":0,"connections":[
-                      {"id":"matching","metadata":{"network":"tcp","type":"","sourceIP":"","destinationIP":"","sourcePort":"","destinationPort":"","host":"","process":"","processPath":""},"upload":0,"download":0,
+                      {"id":"matching","metadata":{"network":"tcp","type":"","sourceIP":"","destinationIP":"","sourcePort":0,"destinationPort":0,"host":"","process":"","processPath":""},"upload":0,"download":0,
                        "start":"2026-05-11T14:00:00Z","chains":["B","Choice"],"rule":"","rulePayload":""},
-                      {"id":"other","metadata":{"network":"tcp","type":"","sourceIP":"","destinationIP":"","sourcePort":"","destinationPort":"","host":"","process":"","processPath":""},"upload":0,"download":0,
+                      {"id":"other","metadata":{"network":"tcp","type":"","sourceIP":"","destinationIP":"","sourcePort":0,"destinationPort":0,"host":"","process":"","processPath":""},"upload":0,"download":0,
                        "start":"2026-05-11T14:00:00Z","chains":["B"],"rule":"","rulePayload":""}
                     ]}
                     """.utf8))
@@ -311,7 +303,7 @@ import Testing
         #expect(members(hideUnavailable: true).isEmpty)
     }
 
-    @Test func failedProviderNodeProbeDoesNotUseLatencyFromAnotherURL() async throws {
+    @Test func failedProviderNodeProbeClearsDelayAfterRefresh() async throws {
         let transport = Transport()
         let store = ProxiesStore(transport: transport)
         await store.refresh()
@@ -426,8 +418,8 @@ import Testing
                 "type": "HTTP",
                 "sourceIP": "192.0.2.10",
                 "destinationIP": "198.51.100.7",
-                "sourcePort": "54321",
-                "destinationPort": "443",
+                "sourcePort": 54321,
+                "destinationPort": 443,
                 "host": "example.com",
                 "process": "Safari",
                 "processPath": "/Applications/Safari"
@@ -439,18 +431,17 @@ import Testing
               "rule": "DomainSuffix",
               "rulePayload": "example.com"
             }
-          ],
-          "memory": 0
+          ]
         }
         """.data(using: .utf8)!
     }
 
     @Test func nativeConnectionAllowsNumericPortsAndMissingAddresses() async throws {
         let json = """
-        {"downloadTotal":0,"uploadTotal":0,"memory":123,"connections":[{
+        {"downloadTotal":0,"uploadTotal":0,"connections":[{
           "id":"abc","metadata":{"network":"tcp","type":"Tun","sourceIP":null,"destinationIP":null,
             "sourcePort":54321,"destinationPort":443,"host":"example.org","process":"","processPath":"",
-            "dnsMode":"fake-ip","sniffHost":""},
+            "sniffHost":""},
           "upload":0,"download":0,"start":"2026-12-01T14:00:00Z","chains":["DIRECT","组/一"],
           "rule":"DOMAIN-SUFFIX","rulePayload":"example.org"}]}
         """
@@ -473,7 +464,7 @@ import Testing
 
         #expect(transport.requests.count == 1)
         #expect(transport.requests.first?.method == "GET")
-        #expect(transport.requests.first?.path == "/connections?interval=1000")
+        #expect(transport.requests.first?.path == "/connections")
         #expect(snapshot.uploadTotal == 1024)
         #expect(snapshot.downloadTotal == 4096)
 
@@ -514,25 +505,6 @@ import Testing
         #expect(store.connections.isEmpty)
         store.apply(next, at: start + .seconds(1))
         #expect(store.connections.first?.uploadSpeed == 0)
-    }
-
-    @Test func chainRateSaturatesWhenConnectionsShareAnOutbound() async throws {
-        let transport = RecordingTransport(response: .init(status: 200, body: Data()))
-        let store = ConnectionsStore(transport: transport)
-        let sample = try await snapshot(upload: 0, download: 0)
-        let template = try #require(sample.connections?.first)
-        func frame(download: Int64) -> ConnectionsSnapshot {
-            let connections = ["a", "b"].map { id in
-                Connection(id: id, metadata: template.metadata, upload: 0, download: download,
-                           start: template.start, chains: ["Proxy"], rule: template.rule,
-                           rulePayload: template.rulePayload)
-            }
-            return ConnectionsSnapshot(downloadTotal: .max, uploadTotal: 0, connections: connections, memory: nil)
-        }
-        let start = ContinuousClock.now
-        store.apply(frame(download: 0), at: start)
-        store.apply(frame(download: Int64.max / 2 + 1), at: start + .seconds(1))
-        #expect(store.speedByChain["Proxy"] == .max)
     }
 
     @Test(arguments: [true, false]) func oldCloseErrorDoesNotSurviveStop(closeAll: Bool) async {
@@ -582,7 +554,7 @@ import Testing
                     start: template.start, chains: [], rule: "", rulePayload: ""
                 )
             }
-            return ConnectionsSnapshot(downloadTotal: 0, uploadTotal: 0, connections: connections, memory: nil)
+            return ConnectionsSnapshot(downloadTotal: 0, uploadTotal: 0, connections: connections)
         }
         let start = ContinuousClock.now
         store.apply(frame(increment: 0), at: start)
@@ -635,7 +607,6 @@ import Testing
         store.apply(next, at: start + .milliseconds(2500))
         #expect(store.connections.first?.uploadSpeed == 20)
         #expect(store.connections.first?.downloadSpeed == 80)
-        #expect(store.speedByChain["Proxy"] == 80)
         store.stop()
         store.apply(next, at: start + .seconds(5))
         #expect(store.connections.first?.uploadSpeed == 0)

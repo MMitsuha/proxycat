@@ -511,10 +511,10 @@ import Testing
         #expect(makeStore().activeProfileID == second.id)
     }
 
-    @Test func stagedItemUsesHiddenNonYAMLPathInsideTargetDirectory() throws {
+    @Test func stagedFileUsesHiddenNonYAMLPathInsideTargetDirectory() throws {
         defer { try? fm.removeItem(at: root) }
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
-        var item = ProfileStore.StagedItem(in: directory)
+        var item = StagedFile(in: directory)
         #expect(item.url.deletingLastPathComponent().standardizedFileURL == directory.standardizedFileURL)
         #expect(item.url.lastPathComponent.hasPrefix("."))
         #expect(!item.url.isYAMLFile)

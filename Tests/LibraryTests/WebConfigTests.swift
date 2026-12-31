@@ -54,23 +54,6 @@ import Testing
         #expect(decoded.webEditor.isEnabled)
         #expect(decoded.webEditor.port == 9_090)
     }
-
-    @Test func hostSettingsDecodesPreWebEditorJSON() throws {
-        let legacy = """
-        {
-          "autoConnect": {
-            "enabled": true,
-            "ssidRules": [],
-            "cellular": 1,
-            "fallback": 0
-          },
-          "logRetention": 50
-        }
-        """.data(using: .utf8)!
-        let decoded = try JSONDecoder().decode(HostSettings.self, from: legacy)
-        #expect(decoded.logRetention == .last50)
-        #expect(decoded.webEditor == .defaults)
-    }
 }
 
 /// Isolated App Group stand-in for settings tests.

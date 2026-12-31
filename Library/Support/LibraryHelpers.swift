@@ -1,7 +1,6 @@
 import CryptoKit
 import Darwin
 import Foundation
-import os
 
 extension Error {
     var isFileNotFound: Bool {
@@ -25,74 +24,73 @@ extension POSIXError {
     }
 }
 
+func numericHostAddress(from address: UnsafePointer<sockaddr>, length: socklen_t) -> String? {
+    var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+    guard getnameinfo(address, length, &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 else {
+        return nil
+    }
+    return String(decoding: host.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
+}
+
+extension DateFormatter {
+    static func posixLocal(_ pattern: String) -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .autoupdatingCurrent
+        formatter.dateFormat = pattern
+        return formatter
+    }
+}
+
 extension FileManager {
     func createPrivateDirectory(at url: URL) throws {
-        var directory = url
         try createDirectory(
-            at: directory,
+            at: url,
             withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o700]
         )
+        try protectPrivateItem(at: url, mode: 0o700, verify: false)
+    }
+
+    func protectPrivateItem(at url: URL, mode: Int, verify: Bool = false) throws {
+        var attributes: [FileAttributeKey: Any] = [.posixPermissions: mode]
+        #if os(iOS)
+        attributes[.protectionKey] = FileProtectionType.completeUntilFirstUserAuthentication
+        #endif
+        try setAttributes(attributes, ofItemAtPath: url.path)
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
-        try directory.setResourceValues(values)
+        var target = url
+        try target.setResourceValues(values)
+        guard verify else { return }
+        let actual = try attributesOfItem(atPath: url.path)
+        guard actual[.posixPermissions] as? Int == mode,
+              try target.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        // Simulator volumes accept the protection attribute but do not
+        // report the iOS device protection class on readback. Always set
+        // it above and require a matching class on actual iOS devices.
+        #if os(iOS) && !targetEnvironment(simulator)
+        guard actual[.protectionKey] as? FileProtectionType == .completeUntilFirstUserAuthentication else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        #endif
     }
 }
 
 #if os(iOS)
-private final class FileCoordinationBox<T: Sendable>: @unchecked Sendable {
-    let coordinator = NSFileCoordinator()
-    private let state = OSAllocatedUnfairLock(initialState: State())
-
-    private struct State {
-        var started = false
-        var finished = false
-        var result: Result<T, Error> = .failure(CancellationError())
-    }
-
-    func tryBegin() -> Bool {
-        state.withLock { s in
-            guard !s.started else { return false }
-            s.started = true
-            return true
-        }
-    }
-
-    func finish(_ result: Result<T, Error>) {
-        state.withLock { s in
-            s.result = result
-            s.finished = true
-        }
-    }
-
-    func expire() -> Bool {
-        let action: Int = state.withLock { s in
-            if !s.started {
-                s.started = true
-                s.finished = true
-                s.result = .failure(CancellationError())
-                return 1
-            }
-            return s.finished ? 0 : 2
-        }
-        if action == 2 {
-            coordinator.cancel()
-        }
-        return action == 1
-    }
-
-    func takeResult() -> Result<T, Error> {
-        state.withLock(\.result)
-    }
+private struct UncheckedFileCoordinator: @unchecked Sendable {
+    let value: NSFileCoordinator
 }
 #endif
 
 extension NSFileCoordinator {
-    static func coordinateRead<T: Sendable>(at url: URL, _ body: @escaping @Sendable (URL) throws -> T) throws -> T {
+    static func coordinateRead<T>(at url: URL, _ body: (URL) throws -> T) throws -> T {
         try coordinate(writing: false, at: url, body)
     }
 
-    static func coordinateWrite<T: Sendable>(at url: URL, _ body: @escaping @Sendable (URL) throws -> T) throws -> T {
+    static func coordinateWrite<T>(at url: URL, _ body: (URL) throws -> T) throws -> T {
         try coordinate(writing: true, at: url, body)
     }
 
@@ -100,29 +98,22 @@ extension NSFileCoordinator {
     /// assertion and cancels the coordinator immediately if the OS signals
     /// suspension, preventing `0xdead10cc` kills on shared App Group or
     /// iCloud files.
-    private static func coordinate<T: Sendable>(
+    private static func coordinate<T>(
         writing: Bool,
         at url: URL,
-        _ body: @escaping @Sendable (URL) throws -> T
+        _ body: (URL) throws -> T
     ) throws -> T {
+        let coordinator = NSFileCoordinator()
         #if os(iOS)
-        let box = FileCoordinationBox<T>()
-        let done = DispatchSemaphore(value: 0)
-        ProcessInfo.processInfo.performExpiringActivity(withReason: "ProxyCat File Coordination") { expired in
-            if expired {
-                if box.expire() {
-                    done.signal()
-                }
-                return
-            }
-            guard box.tryBegin() else { return }
-            box.finish(Result { try perform(coordinator: box.coordinator, writing: writing, at: url, body) })
-            done.signal()
+        let cancellable = UncheckedFileCoordinator(value: coordinator)
+        return try ExpiringActivityGate.perform(
+            reason: "ProxyCat File Coordination",
+            onExpire: { cancellable.value.cancel() }
+        ) { _ in
+            try perform(coordinator: coordinator, writing: writing, at: url, body)
         }
-        done.wait()
-        return try box.takeResult().get()
         #else
-        return try perform(coordinator: NSFileCoordinator(), writing: writing, at: url, body)
+        return try perform(coordinator: coordinator, writing: writing, at: url, body)
         #endif
     }
 
@@ -177,6 +168,18 @@ extension URLSessionConfiguration {
 
 extension URL {
     var isYAMLFile: Bool { ["yaml", "yml"].contains(pathExtension.lowercased()) }
+
+    /// Validates that the URL uses `http` or `https` and has a non-empty host,
+    /// returning the lowercased scheme or throwing `ProfileError.invalidURL`.
+    func validatedHTTPScheme() throws -> String {
+        guard let scheme = scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host, !host.isEmpty
+        else {
+            throw ProfileError.invalidURL
+        }
+        return scheme
+    }
 }
 
 extension StringProtocol {

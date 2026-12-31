@@ -1,6 +1,6 @@
 import Foundation
 
-/// Tiny one-shot async signal used to await the bridge's disconnect.
+/// One-shot async signal that resumes all waiting tasks once fired.
 actor AsyncOneShot {
     private var fired = false
     private var continuations: [CheckedContinuation<Void, Never>] = []

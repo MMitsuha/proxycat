@@ -10,7 +10,6 @@ public struct HTTPSDiagnostic: Decodable, Identifiable, Sendable {
 
 public struct CaptureSession: Decodable, Identifiable, Sendable {
     public let id: UUID
-    public let startedMs: UInt64
     public let stopped: String?
     public let entries: [CaptureSummary]
     public let bytes: Int64
@@ -19,7 +18,6 @@ public struct CaptureSession: Decodable, Identifiable, Sendable {
 public struct SavedCapture: Decodable, Identifiable, Sendable {
     public let id: UUID
     public let startedMs: UInt64
-    public let count: Int
     public let bytes: Int64
     public var date: Date { Date(timeIntervalSince1970: Double(startedMs) / 1_000) }
 }
@@ -44,7 +42,6 @@ public struct CaptureRecord: Decodable, Sendable {
     public struct Message: Decodable, Sendable {
         public let headers: [[String]]
         public let bodyBase64: Data
-        public let bytes: UInt64
         public let truncated: Bool
         public var preview: String {
             var lines = headers.compactMap { $0.count == 2 ? $0[0] + ": " + $0[1] : nil }
@@ -69,7 +66,7 @@ public struct MitmCaptureStore {
     }
 
     private func send(_ method: String, _ path: String, body: Data? = nil) async throws -> Data {
-        let request = ControllerHTTPRequest(method: method, path: path, contentType: "application/json", body: body)
+        let request = ControllerHTTPRequest(method: method, path: path, body: body)
         let response = try await transport.sendControllerRequest(request, timeout: 8)
         guard response.isSuccess else { throw ProfileError.httpStatus(response.status) }
         return response.body

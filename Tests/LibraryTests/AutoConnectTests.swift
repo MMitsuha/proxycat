@@ -44,27 +44,6 @@ import Testing
         #expect(a.id != b.id, "Each SSIDRule must mint its own UUID so List/ForEach can distinguish duplicate-name rules")
     }
 
-    @Test func hostSettingsDecodesPreLogRetentionJSON() throws {
-        // Old host_settings.json files predate logRetention. Decoding
-        // must succeed and default the new field to .keepAll, instead
-        // of throwing and forcing HostSettingsStore to fall back to
-        // .defaults — which would wipe the user's autoConnect config.
-        let legacy = """
-        {
-          "autoConnect": {
-            "enabled": true,
-            "ssidRules": [],
-            "cellular": 1,
-            "fallback": 0
-          }
-        }
-        """.data(using: .utf8)!
-        let decoded = try JSONDecoder().decode(HostSettings.self, from: legacy)
-        #expect(decoded.autoConnect.enabled)
-        #expect(decoded.autoConnect.cellular == .connect)
-        #expect(decoded.logRetention == .keepAll)
-    }
-
     @Test func logRetentionRawValuesMatchPersistedSchema() {
         // Persisted as Int — bumping these silently invalidates every
         // user's stored selection.
@@ -478,10 +457,10 @@ import Testing
         coordinator = VPNLifecycleCoordinator(profile: profile, commandClient: client)
         try await profile.load()
         let deadline = ContinuousClock.now + .seconds(1)
-        while client.connectionState == .disconnected, client.lastDisconnectMessage == nil, ContinuousClock.now < deadline {
+        while client.connectionState == .disconnected, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(5))
         }
-        #expect(client.connectionState != .disconnected || client.lastDisconnectMessage != nil)
+        #expect(client.connectionState != .disconnected)
         coordinator = nil
     }
 
