@@ -235,7 +235,14 @@ struct ModuleMitmWorkflowE2ETests {
                 return ""
             })
         }
-        #expect(throws: Error.self) { try inspect() }
+        #expect(throws: CocoaError(.fileReadCorruptFile)) { try inspect() }
+        try #require(requests == [true])
+        #if os(iOS) && !targetEnvironment(simulator)
+        for item in [directory, identity] {
+            let attributes = try fm.attributesOfItem(atPath: item.path)
+            #expect(attributes[.protectionKey] as? FileProtectionType == .completeUntilFirstUserAuthentication)
+        }
+        #endif
         #expect(try fm.attributesOfItem(atPath: identity.path)[.posixPermissions] as? Int == 0o600)
         #expect(try identity.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
         #expect(throws: Error.self) { try inspect() }

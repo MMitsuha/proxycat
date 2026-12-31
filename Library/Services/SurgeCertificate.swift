@@ -87,7 +87,10 @@ public enum SurgeCertificate {
               try target.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true else {
             throw CocoaError(.fileWriteNoPermission)
         }
-        #if os(iOS)
+        // Simulator volumes accept the protection attribute but do not
+        // report the iOS device protection class on readback. Always set
+        // it above and require a matching class on actual iOS devices.
+        #if os(iOS) && !targetEnvironment(simulator)
         guard actual[.protectionKey] as? FileProtectionType == .completeUntilFirstUserAuthentication else {
             throw CocoaError(.fileWriteNoPermission)
         }
