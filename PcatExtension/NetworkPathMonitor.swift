@@ -117,6 +117,11 @@ final class NetworkPathMonitor {
         self.logger = logger
     }
 
+    deinit {
+        pendingWorkItem?.cancel()
+        monitor?.cancel()
+    }
+
     #if os(macOS)
     private var uplink = TunnelUplink()
 
@@ -154,6 +159,16 @@ final class NetworkPathMonitor {
             self.monitor = monitor
             monitor.start(queue: queue)
             logger.info("started NWPathMonitor generation=\(capturedGeneration)")
+        }
+    }
+
+    /// Resets the post-start grace window once tunnel routes are installed.
+    /// On macOS `startAndWaitForPath()` runs before `CoreBridge.prepare()`,
+    /// which can exceed the initial 1.5s window.
+    func beginStartupSettleWindow() {
+        queue.sync {
+            guard monitor != nil else { return }
+            startupSettleDeadline = .now() + Self.startupSettleWindow
         }
     }
 

@@ -17,6 +17,7 @@ struct VPNMenuBarLabel: View {
             .accessibilityLabel(Text("ProxyCat"))
             .accessibilityValue(Text(verbatim: accessibilityValue(traffic)))
             .accessibilityIdentifier("vpnMenu.statusItem")
+            .task { await environment.bootstrap() }
     }
 
     private func accessibilityValue(_ traffic: TrafficSnapshot?) -> String {

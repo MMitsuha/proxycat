@@ -179,6 +179,9 @@ targets:
     deploymentTarget: "16.1"
     sources:
       - path: PcatControl
+        excludes: ["PrivacyInfo.xcprivacy"]
+      - path: PcatControl/PrivacyInfo.xcprivacy
+        buildPhase: resources
       - path: Library/Support/TunnelActivity.swift
       - path: Library/Support/AppConfiguration.swift
       - path: Localizable.xcstrings
@@ -198,6 +201,9 @@ targets:
     deploymentTarget: "16.1"
     sources:
       - path: PcatWidget
+        excludes: ["PrivacyInfo.xcprivacy"]
+      - path: PcatWidget/PrivacyInfo.xcprivacy
+        buildPhase: resources
       - path: PcatControl/Assets.xcassets
       # The extension does not link the Library framework; compile the
       # dependency-free shared sources directly, like PcatControl does.

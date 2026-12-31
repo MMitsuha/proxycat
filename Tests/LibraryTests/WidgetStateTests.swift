@@ -159,4 +159,111 @@ import Testing
         let date = Date(timeIntervalSince1970: 1_767_225_600) // 2026-01-01T04:00:00Z
         #expect(WidgetStateSnapshot.dayKey(for: date) == DailyUsage.dayKey(for: date))
     }
+
+    @Test func isLiveEvaluatesAgainstEntryDate() {
+        let updatedAt = Date(timeIntervalSince1970: 1_700_000_000)
+        let snapshot = makeSnapshot(state: .connected, updatedAt: updatedAt)
+        #expect(snapshot.isLive(at: updatedAt))
+        #expect(snapshot.isLive(at: updatedAt.addingTimeInterval(WidgetStateSnapshot.staleTolerance)))
+        #expect(!snapshot.isLive(at: updatedAt.addingTimeInterval(WidgetStateSnapshot.staleTolerance + 1)))
+        #expect(!makeSnapshot(state: .disconnected, updatedAt: updatedAt).isLive(at: updatedAt))
+    }
+
+    @Test func timelineEmitsStaleAndMidnightEntriesForConnectedSnapshot() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(secondsFromGMT: 0))
+        let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 6, day: 15, hour: 12, minute: 0, second: 0)))
+        let updatedAt = now.addingTimeInterval(-10)
+        let snapshot = WidgetStateSnapshot(
+            state: .connected,
+            profileName: "Test Profile",
+            downloadSpeed: 1_048_576,
+            uploadSpeed: 512,
+            connections: 7,
+            todayUp: 100,
+            todayDown: 200,
+            sessionUpTotal: 300,
+            sessionDownTotal: 400,
+            day: WidgetStateSnapshot.dayKey(for: now, calendar: calendar),
+            stateChangedAt: updatedAt,
+            updatedAt: updatedAt
+        )
+
+        let entries = snapshot.timelineEntries(
+            at: now,
+            activity: .running(since: updatedAt.addingTimeInterval(-60)),
+            calendar: calendar
+        )
+        let expectedStaleAt = updatedAt.addingTimeInterval(WidgetStateSnapshot.staleTolerance + 1)
+        let expectedMidnight = try #require(calendar.date(from: DateComponents(year: 2026, month: 6, day: 16, hour: 0, minute: 0, second: 0)))
+
+        #expect(entries.map(\.date) == [now, expectedStaleAt, expectedMidnight])
+        #expect(entries[0].snapshot.isLive(at: entries[0].date))
+        #expect(entries[0].snapshot.todayTotal == 300)
+        #expect(!entries[1].snapshot.isLive(at: entries[1].date))
+        #expect(entries[1].snapshot.todayTotal == 300)
+        #expect(!entries[2].snapshot.isLive(at: entries[2].date))
+        #expect(entries[2].snapshot.todayUp == 0 && entries[2].snapshot.todayDown == 0)
+    }
+
+    @Test func timelineEmitsTransitionSettlementStaleAndMidnightInChronologicalOrder() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(secondsFromGMT: 0))
+        let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 6, day: 15, hour: 23, minute: 58, second: 0)))
+        let startedAt = now.addingTimeInterval(-600)
+        let updatedAt = now.addingTimeInterval(-20)
+        let stateChangedAt = now.addingTimeInterval(-5)
+
+        // Disconnecting while the pipe is still running settles back to connected
+        // at transitionDeadline (23:58:55), zeroes daily totals at midnight (00:00:00),
+        // then becomes stale at updatedAt + staleTolerance + 1 (00:02:41).
+        let disconnecting = WidgetStateSnapshot(
+            state: .disconnecting,
+            profileName: "Test Profile",
+            downloadSpeed: 1_024,
+            uploadSpeed: 512,
+            connections: 3,
+            todayUp: 100,
+            todayDown: 200,
+            sessionUpTotal: 300,
+            sessionDownTotal: 400,
+            day: WidgetStateSnapshot.dayKey(for: now, calendar: calendar),
+            stateChangedAt: stateChangedAt,
+            updatedAt: updatedAt
+        )
+        let entries = disconnecting.timelineEntries(
+            at: now,
+            activity: .running(since: startedAt),
+            calendar: calendar
+        )
+        let expectedDeadline = stateChangedAt.addingTimeInterval(60)
+        let expectedMidnight = try #require(calendar.date(from: DateComponents(year: 2026, month: 6, day: 16, hour: 0, minute: 0, second: 0)))
+        let expectedStaleAt = updatedAt.addingTimeInterval(WidgetStateSnapshot.staleTolerance + 1)
+
+        #expect(entries.map(\.date) == [now, expectedDeadline, expectedMidnight, expectedStaleAt])
+        #expect(entries[0].snapshot.state == .disconnecting && !entries[0].snapshot.isLive(at: entries[0].date))
+        #expect(entries[1].snapshot.state == .connected && entries[1].snapshot.isLive(at: entries[1].date))
+        #expect(entries[1].snapshot.todayTotal == 300)
+        #expect(entries[2].snapshot.state == .connected && entries[2].snapshot.isLive(at: entries[2].date))
+        #expect(entries[2].snapshot.todayUp == 0 && entries[2].snapshot.todayDown == 0)
+        #expect(entries[3].snapshot.state == .connected && !entries[3].snapshot.isLive(at: entries[3].date))
+        #expect(entries[3].snapshot.todayUp == 0 && entries[3].snapshot.todayDown == 0)
+
+        // Connecting while stopped settles to disconnected at transitionDeadline with no stale entry.
+        var connecting = disconnecting
+        connecting.state = .connecting
+        let connectingEntries = connecting.timelineEntries(at: now, activity: .stopped, calendar: calendar)
+        #expect(connectingEntries.map(\.date) == [now, expectedDeadline, expectedMidnight])
+        #expect(connectingEntries[0].snapshot.state == .connecting)
+        #expect(connectingEntries[1].snapshot.state == .disconnected)
+        #expect(connectingEntries[2].snapshot.todayTotal == 0)
+    }
+
+    @Test func timelineEmitsSingleEntryForEmptySnapshot() {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let entries = WidgetStateSnapshot.empty.timelineEntries(at: now, activity: .stopped)
+        #expect(entries.count == 1)
+        #expect(entries[0].date == now)
+        #expect(!entries[0].snapshot.isLive(at: now))
+    }
 }

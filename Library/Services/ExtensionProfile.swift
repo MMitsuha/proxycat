@@ -185,7 +185,14 @@ public final class ExtensionProfile {
                             return
                         }
                         try await start(using: manager, request: request)
-                    } else if let connection = manager?.connection {
+                    } else if let manager {
+                        if manager.isOnDemandEnabled {
+                            manager.isOnDemandEnabled = false
+                            try await persist(manager)
+                            try checkConnectionRequest(request)
+                            observe(manager)
+                        }
+                        let connection = manager.connection
                         switch connection.status {
                         case .invalid, .disconnecting: break
                         case .disconnected where !hasPendingStart: break
@@ -235,8 +242,16 @@ public final class ExtensionProfile {
     }
 
     private func start(using existing: NETunnelProviderManager?, request: UUID) async throws {
+        let autoConnect = autoConnectConfig()
         switch existing?.connection.status {
         case .connecting, .connected, .reasserting:
+            if let existing, autoConnect.enabled, !Self.matchesAutoConnect(autoConnect, on: existing) {
+                existing.isEnabled = true
+                Self.configureAutoConnect(autoConnect, on: existing)
+                try await persist(existing)
+                try checkConnectionRequest(request)
+                observe(existing)
+            }
             return
         case .disconnected where hasPendingStart:
             return
@@ -244,9 +259,10 @@ public final class ExtensionProfile {
             break
         }
         let manager = existing ?? Self.newManager()
-        if existing == nil || !manager.isEnabled {
-            if existing == nil {
-                Self.configureAutoConnect(autoConnectConfig(), on: manager)
+        let needsAutoConnectRestore = autoConnect.enabled && !Self.matchesAutoConnect(autoConnect, on: manager)
+        if existing == nil || !manager.isEnabled || needsAutoConnectRestore {
+            if existing == nil || needsAutoConnectRestore {
+                Self.configureAutoConnect(autoConnect, on: manager)
             }
             manager.isEnabled = true
             try await persist(manager)

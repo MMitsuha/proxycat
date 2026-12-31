@@ -24,27 +24,36 @@ struct ProxyCatApp: App {
 
     #if os(macOS)
     static let mainWindowID = "main"
-    @State private var environment = ExtensionEnvironment()
+    @State private var environment: ExtensionEnvironment
     @State private var menuHistory = VPNMenuHistory()
     #endif
 
     init() {
         UNUserNotificationCenter.current().delegate = ForegroundNotificationDelegate.shared
-        #if os(iOS)
-        // Both the ControlWidget toggle (SetVPNConnectionIntent) and the
-        // Home Screen widget button (ProxyCatToggleVPNIntent) resolve this
-        // dependency in the app process. Run the toggle there because
-        // NetworkExtension preferences belong to the containing app.
-        let action: ProxyCatToggleVPNIntent.Action = { enabled in
-            do {
-                try await ExtensionProfile.shared.setControlEnabled(enabled) { status in
-                    WidgetStateCoordinator.publishInterim(state: WidgetVPNState(status))
-                }
-            } catch is CancellationError {
-                return
-            }
+        #if os(macOS)
+        let environment = ExtensionEnvironment()
+        _environment = State(initialValue: environment)
+        Task { @MainActor in
+            await environment.bootstrap()
         }
-        AppDependencyManager.shared.add(key: "setVPNConnection", dependency: action)
+        #endif
+        #if os(iOS)
+        if #available(iOS 18.0, *) {
+            // Both the ControlWidget toggle (SetVPNConnectionIntent) and the
+            // Home Screen widget button (ProxyCatToggleVPNIntent) resolve this
+            // dependency in the app process. Run the toggle there because
+            // NetworkExtension preferences belong to the containing app.
+            let action: ProxyCatToggleVPNIntent.Action = { enabled in
+                do {
+                    try await ExtensionProfile.shared.setControlEnabled(enabled) { status in
+                        WidgetStateCoordinator.publishInterim(state: WidgetVPNState(status))
+                    }
+                } catch is CancellationError {
+                    return
+                }
+            }
+            AppDependencyManager.shared.add(key: "setVPNConnection", dependency: action)
+        }
         #endif
     }
 

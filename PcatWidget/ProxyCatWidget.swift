@@ -52,22 +52,24 @@ struct ProxyCatWidgetProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<ProxyCatWidgetEntry>) -> Void) {
-        let current = entry(at: .now)
-        let regularRefresh = current.date.addingTimeInterval(Self.refreshInterval)
-        let refresh = current.snapshot.transitionDeadline.flatMap { $0 > current.date ? $0 : nil } ?? regularRefresh
-        completion(Timeline(entries: [current], policy: .after(min(refresh, regularRefresh))))
+        let now = Date.now
+        let snapshot = WidgetState.load() ?? .empty
+        let activity = TunnelActivity.fileURL.flatMap { try? TunnelActivity.status(at: $0) }
+        let entries = snapshot
+            .timelineEntries(at: now, activity: activity)
+            .map { ProxyCatWidgetEntry(date: $0.date, snapshot: $0.snapshot) }
+        let regularRefresh = now.addingTimeInterval(Self.refreshInterval)
+        let transitionRefresh = entries.first?.snapshot.transitionDeadline.flatMap { $0 > now ? $0 : nil } ?? regularRefresh
+        completion(Timeline(entries: entries, policy: .after(min(transitionRefresh, regularRefresh))))
     }
 
     private func entry(at date: Date) -> ProxyCatWidgetEntry {
-        var snapshot = WidgetState.load() ?? .empty
-        if let url = TunnelActivity.fileURL, let activity = try? TunnelActivity.status(at: url) {
-            snapshot.reconcile(activity: activity, now: date)
-        }
-        if let day = snapshot.day, day != WidgetStateSnapshot.dayKey(for: date) {
-            snapshot.todayUp = 0
-            snapshot.todayDown = 0
-        }
-        return ProxyCatWidgetEntry(date: date, snapshot: snapshot)
+        let snapshot = WidgetState.load() ?? .empty
+        let activity = TunnelActivity.fileURL.flatMap { try? TunnelActivity.status(at: $0) }
+        return ProxyCatWidgetEntry(
+            date: date,
+            snapshot: snapshot.resolved(at: date, activity: activity)
+        )
     }
 }
 
@@ -79,6 +81,7 @@ struct ProxyCatWidgetView: View {
     let entry: ProxyCatWidgetEntry
 
     private var snapshot: WidgetStateSnapshot { entry.snapshot }
+    private var isLive: Bool { snapshot.isLive(at: entry.date) }
     private var isSmall: Bool { family == .systemSmall }
     private var isLarge: Bool { family == .systemLarge }
 
@@ -193,7 +196,7 @@ struct ProxyCatWidgetView: View {
             .foregroundStyle(.secondary)
             Text(ByteFormatter.rate(rate))
                 .font((isLarge ? Font.subheadline : Font.footnote).weight(.semibold).monospacedDigit())
-                .foregroundStyle(snapshot.isLive ? Color.primary : Color.secondary)
+                .foregroundStyle(isLive ? Color.primary : Color.secondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
             if let total {
@@ -213,7 +216,7 @@ struct ProxyCatWidgetView: View {
             statCell(
                 value: "\(snapshot.connections)",
                 label: "Connections",
-                valueColor: snapshot.isLive ? .primary : .secondary
+                valueColor: isLive ? .primary : .secondary
             )
             statCell(
                 value: ByteFormatter.string(snapshot.todayTotal),
@@ -257,7 +260,7 @@ struct ProxyCatWidgetView: View {
                 .foregroundStyle(tint)
                 .accessibilityHidden(true)
             Text(ByteFormatter.rate(rate))
-                .foregroundStyle(snapshot.isLive ? .primary : .secondary)
+                .foregroundStyle(isLive ? .primary : .secondary)
         }
     }
 
@@ -266,7 +269,7 @@ struct ProxyCatWidgetView: View {
             Image(systemName: "network")
                 .accessibilityHidden(true)
             Text("\(snapshot.connections)")
-                .foregroundStyle(snapshot.isLive ? .primary : .secondary)
+                .foregroundStyle(isLive ? .primary : .secondary)
             Spacer(minLength: 6)
             Text("Today")
                 .foregroundStyle(.secondary)

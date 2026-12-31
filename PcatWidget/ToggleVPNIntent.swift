@@ -9,7 +9,7 @@ import AppIntents
 /// the intent inside the widget extension, where resolving the
 /// dependency fails silently — the same routing the Control widget's
 /// `SetVPNConnectionIntent` gets via ForegroundContinuableIntent.
-@available(iOS 17.0, *)
+@available(iOS 18.0, *)
 struct ProxyCatToggleVPNIntent: AppIntent {
     static let title: LocalizedStringResource = "ProxyCat VPN"
     static let description = IntentDescription("Connect or disconnect using the selected profile.")

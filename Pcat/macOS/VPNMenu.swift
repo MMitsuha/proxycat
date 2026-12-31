@@ -92,8 +92,8 @@ struct VPNMenu: View {
                 if !isUpdating { feedback = nil }
             }
         }
-        .onChange(of: environment.reloadError) { _, error in
-            if error != nil, isApplying { reloadFailed = true }
+        .onChange(of: environment.reloadErrorRevision) { _, _ in
+            if isApplying { reloadFailed = true }
         }
         .onChange(of: environment.configurationRevision) { _, _ in
             if pendingRevision != nil {

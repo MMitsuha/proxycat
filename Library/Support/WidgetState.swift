@@ -99,10 +99,27 @@ public struct WidgetStateSnapshot: Codable, Equatable, Sendable {
         updatedAt: .distantPast
     )
 
+    /// One scheduled entry in a WidgetKit timeline.
+    public struct TimelinePoint: Equatable, Sendable {
+        public let date: Date
+        public let snapshot: WidgetStateSnapshot
+
+        public init(date: Date, snapshot: WidgetStateSnapshot) {
+            self.date = date
+            self.snapshot = snapshot
+        }
+    }
+
     /// Live values render in primary color only while the tunnel is
     /// connected and the snapshot is recent enough to still describe
     /// the running session.
-    public var isLive: Bool { state == .connected && !isStale() }
+    public var isLive: Bool { isLive(at: Date()) }
+
+    /// Live values at a specific timeline entry date so pre-scheduled
+    /// entries render stale styling without reading wall-clock `Date()`.
+    public func isLive(at date: Date, tolerance: TimeInterval = staleTolerance) -> Bool {
+        state == .connected && !isStale(now: date, tolerance: tolerance)
+    }
 
     /// How long a published snapshot may age before the widget treats
     /// its rates as stale. Longer than any refresh interval the host
@@ -143,6 +160,73 @@ public struct WidgetStateSnapshot: Codable, Equatable, Sendable {
         sessionUpTotal = 0
         sessionDownTotal = 0
         updatedAt = .distantPast
+    }
+
+    /// Returns a copy of this snapshot reconciled for display at `date`:
+    /// settles transitions against `activity` and zeroes yesterday's
+    /// daily totals once local midnight passes.
+    public func resolved(
+        at date: Date,
+        activity: TunnelActivity.Status?,
+        calendar: Calendar = .current
+    ) -> WidgetStateSnapshot {
+        var copy = self
+        if let activity {
+            copy.reconcile(activity: activity, now: date)
+        }
+        if let day = copy.day, day != Self.dayKey(for: date, calendar: calendar) {
+            copy.todayUp = 0
+            copy.todayDown = 0
+        }
+        return copy
+    }
+
+    /// Builds deterministic timeline entries starting at `now`, plus future
+    /// entries for transition settlement, staleness rollover, and next local
+    /// midnight so WidgetKit updates on time without waking the extension.
+    public func timelineEntries(
+        at now: Date,
+        activity: TunnelActivity.Status?,
+        calendar: Calendar = .current
+    ) -> [TimelinePoint] {
+        let current = resolved(at: now, activity: activity, calendar: calendar)
+        var futureDates = Set<Date>()
+
+        let settled: WidgetStateSnapshot
+        let settledAt: Date
+        if let activity, let deadline = current.transitionDeadline, deadline > now {
+            futureDates.insert(deadline)
+            settled = resolved(at: deadline, activity: activity, calendar: calendar)
+            settledAt = deadline
+        } else {
+            settled = current
+            settledAt = now
+        }
+
+        if settled.isLive(at: settledAt) {
+            // `isStale(now:)` uses strict `>`, so schedule 1s past `staleTolerance`.
+            let staleAt = settled.updatedAt.addingTimeInterval(Self.staleTolerance + 1)
+            if staleAt > settledAt {
+                futureDates.insert(staleAt)
+            }
+        }
+
+        if current.day != nil, current.todayUp != 0 || current.todayDown != 0,
+           let nextDay = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) {
+            let nextMidnight = calendar.startOfDay(for: nextDay)
+            if nextMidnight > now {
+                futureDates.insert(nextMidnight)
+            }
+        }
+
+        var entries = [TimelinePoint(date: now, snapshot: current)]
+        for date in futureDates.sorted() {
+            entries.append(TimelinePoint(
+                date: date,
+                snapshot: resolved(at: date, activity: activity, calendar: calendar)
+            ))
+        }
+        return entries
     }
 
     public func isStale(now: Date = Date(), tolerance: TimeInterval = staleTolerance) -> Bool {

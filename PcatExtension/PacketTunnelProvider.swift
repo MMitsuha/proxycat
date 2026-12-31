@@ -11,6 +11,10 @@ import WidgetKit
 final class PacketTunnelProvider: NEPacketTunnelProvider {
     private static let logger = ProxyCatLogger(subsystem: "io.proxycat.Pcat.PcatExtension", category: "PTP")
 
+    private struct LoggedStartError: Error {
+        let underlying: Error
+    }
+
     #if os(iOS)
     private let activity = TunnelActivityPublisher()
     #endif
@@ -26,17 +30,29 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         do {
             try await lifecycle.start { [self] session in
                 startProxyCatLogFile()
-                try await startTunnelImpl(session)
-                #if os(iOS)
-                if #available(iOS 18.0, *) {
-                    try await session.step { await activity.start { Self.reloadWidgets() } }
+                do {
+                    try await startTunnelImpl(session)
+                    #if os(iOS)
+                    if #available(iOS 18.0, *) {
+                        try await session.step { await activity.start { Self.reloadWidgets() } }
+                    }
+                    #endif
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    // Persist startup failures before lifecycle.start runs
+                    // cleanup and closes ProxyCatLogPersistence.
+                    NetworkEventStore.shared.record(.tunnelStartFailed)
+                    Self.logger.error("startTunnel failed: \(error.localizedDescription)")
+                    throw LoggedStartError(underlying: error)
                 }
-                #endif
             } cleanup: { [self] in
                 await tearDownTunnelResources()
             }
         } catch is CancellationError {
             throw CancellationError()
+        } catch let logged as LoggedStartError {
+            throw logged.underlying
         } catch {
             NetworkEventStore.shared.record(.tunnelStartFailed)
             Self.logger.error("startTunnel failed: \(error.localizedDescription)")
@@ -77,6 +93,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             try pathMonitor.requireUplink()
             #endif
             try await configureNetworkSettings(plan)
+            #if os(macOS)
+            pathMonitor.beginStartupSettleWindow()
+            #endif
         }
         try await session.step {
             let pump = PacketFlowPump(packetFlow, session: session)
@@ -91,8 +110,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 while !Task.isCancelled {
                     do { try await Task.sleep(for: .seconds(3)) } catch { return }
                     guard CoreBridge.approvalsAreCurrent() else {
-                        guard !Task.isCancelled else { return }
-                        self?.cancelTunnelWithError(URLError(.cancelled))
+                        guard !Task.isCancelled, session.ifActive({}) else { return }
+                        self?.revokeTunnelForOutdatedApprovals(session: session)
                         return
                     }
                 }
@@ -109,18 +128,31 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         await lifecycle.stop()
     }
 
+    /// Provider-initiated `cancelTunnelWithError` does not invoke `stopTunnel`.
+    /// Run teardown from a separate detached task so `tearDownTunnelResources()`
+    /// can join `approvalWatch` without deadlocking on itself.
+    private func revokeTunnelForOutdatedApprovals(session: TunnelLifecycle.Session) {
+        Task.detached(priority: .utility) { [weak self] in
+            guard let self, session.ifActive({}) else { return }
+            Self.logger.warning("Core approvals changed; tearing down tunnel")
+            await self.lifecycle.stop()
+            self.cancelTunnelWithError(URLError(.cancelled))
+        }
+    }
+
     /// Single teardown path shared by `stopTunnel` and a failed
     /// `startTunnel`. Every step is idempotent, so calling it after a
     /// partial start is safe.
     private func tearDownTunnelResources() async {
         // The lifecycle has already revoked the packet gate and joined startup.
-        approvalWatch?.cancel()
-        await approvalWatch?.value
+        let watch = approvalWatch
         approvalWatch = nil
+        watch?.cancel()
+        await watch?.value
         pump?.stop()
         pump = nil
-        pathMonitor.stop()
         TrafficAnalysisCollector.stop()
+        pathMonitor.stop()
         await Task.detached { CoreBridge.stop() }.value
         #if os(iOS)
         if #available(iOS 18.0, *) {
