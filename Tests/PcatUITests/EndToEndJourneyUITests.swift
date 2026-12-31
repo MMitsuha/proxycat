@@ -437,6 +437,9 @@ final class EndToEndJourneyUITests: XCTestCase {
             NSPredicate(format: "label CONTAINS %@", scopedModuleName)
         ).firstMatch
         XCTAssertTrue(scopedSource.waitForExistence(timeout: 5))
+        // RuleTestView scrolls down to ruleTest.result; scroll back to the input field before re-testing.
+        scrollTo(destination, in: app, towardTop: true)
+        XCTAssertTrue(destination.waitForExistence(timeout: 5))
         replaceText(in: destination, with: "\(globalHost)\n")
         XCTAssertTrue(app.staticTexts[globalRule].waitForExistence(timeout: 10))
         let globalSource = app.buttons.matching(

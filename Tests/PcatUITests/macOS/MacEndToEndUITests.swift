@@ -568,9 +568,21 @@ final class MacEndToEndUITests: XCTestCase {
         file: StaticString = #filePath,
         line: UInt = #line
     ) {
-        let reviewSheet = window.sheets.containing(.button, identifier: "module.apply").firstMatch
+        let windowApply = window.buttons["module.apply"]
         XCTAssertTrue(
-            reviewSheet.waitForExistence(timeout: 10),
+            windowApply.waitForExistence(timeout: 10),
+            "Review sheet Apply button did not appear",
+            file: file,
+            line: line
+        )
+        let matchingSheets = window.sheets
+            .containing(.button, identifier: "module.apply")
+            .allElementsBoundByIndex
+        let reviewSheet = matchingSheets.last(where: { $0.exists && $0.sheets.count == 0 })
+            ?? matchingSheets.last
+            ?? window.sheets.containing(.button, identifier: "module.apply").firstMatch
+        XCTAssertTrue(
+            reviewSheet.waitForExistence(timeout: 5),
             "Review sheet did not appear",
             file: file,
             line: line
@@ -608,7 +620,8 @@ final class MacEndToEndUITests: XCTestCase {
         let deadline = Date().addingTimeInterval(10)
         var alertContainer: XCUIElement?
         while Date() < deadline {
-            let candidates = window.sheets.allElementsBoundByIndex + app.dialogs.allElementsBoundByIndex
+            let leafSheets = window.sheets.allElementsBoundByIndex.reversed().filter { $0.sheets.count == 0 }
+            let candidates = leafSheets + app.dialogs.allElementsBoundByIndex
             if let match = candidates.first(where: { container in
                 container.exists
                     && container.buttons["OK"].firstMatch.exists
