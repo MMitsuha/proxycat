@@ -284,6 +284,7 @@ public final class ICloudBackupStore {
     }
 
     private func runSync(retryOnLocalChange: Bool = false, _ operation: () async throws -> Void) async {
+        guard !Task.isCancelled else { return }
         guard isEnabled else {
             needsSync = false
             phase = .disabled
@@ -298,18 +299,26 @@ public final class ICloudBackupStore {
 
         isSyncing = true
         phase = .syncing
+        var handOffQueuedSync = false
         defer {
             isSyncing = false
             activeSyncGeneration = nil
+            needsSync = false
+            if handOffQueuedSync, isEnabled {
+                // A cancelled task cannot service another caller's request.
+                // Reconcile fresh data without replaying a manual backup or restore.
+                Task { await syncNow() }
+            }
         }
 
         var firstAttempt = true
         while true {
-            needsSync = false
             guard !Task.isCancelled else {
+                handOffQueuedSync = needsSync
                 phase = isEnabled ? .ready : .disabled
                 return
             }
+            needsSync = false
             activeSyncGeneration = syncGeneration
             var completed = false
             let canRetry = retryOnLocalChange || !firstAttempt
@@ -335,7 +344,8 @@ public final class ICloudBackupStore {
                     return
                 }
                 firstAttempt = false
-                needsSync = true
+                // A local-change retry belongs to this task, unlike a queued request.
+                continue
             } catch SyncInterruption.cloudBackupChanged(let current) {
                 guard isEnabled, activeSyncGeneration == syncGeneration else { return }
                 lastBackup = current.map(ICloudBackupSummary.init(snapshot:))

@@ -142,6 +142,48 @@ import Testing
     }
 
     @MainActor @Test(arguments: [false, true])
+    func cancelledWriterHandsOffQueuedSyncUnlessDisabled(disableSync: Bool) async throws {
+        let fixture = try SyncFixture()
+        defer { fixture.cleanUp() }
+        let profile = try await fixture.profiles.importYAML("mode: rule", name: "Local")
+        let store = fixture.makeStore()
+        await store.syncNow()
+        let baseline = try #require(store.lastSyncedAt)
+        let original = try Data(contentsOf: fixture.cloudURL)
+        try await fixture.profiles.updateContent(of: profile, yaml: "mode: direct")
+
+        let presenter = PausedWriter(url: fixture.cloudURL)
+        NSFileCoordinator.addFilePresenter(presenter)
+        defer { NSFileCoordinator.removeFilePresenter(presenter) }
+        let writer = Task { await store.syncNow() }
+        let paused = await presenter.gate.waitUntilPaused()
+        writer.cancel()
+        if paused {
+            fixture.runtime.hideVPNIcon.toggle()
+            // Queue the replacement before the cancelled writer can release coordination.
+            await store.syncNow()
+            #expect(store.isSyncing)
+            if disableSync { store.isEnabled = false }
+        }
+        await presenter.gate.resume()
+        await writer.value
+        try #require(paused)
+
+        if disableSync {
+            #expect(store.phase == .disabled)
+            #expect(store.lastSyncedAt == baseline)
+            #expect(try Data(contentsOf: fixture.cloudURL) == original)
+        } else {
+            try #require(await waitUntil { store.lastSyncedAt != baseline && !store.isSyncing })
+            #expect(store.phase == .ready)
+            let latest = try #require(try await ICloudBackupStore.readSnapshotIfExists(at: fixture.cloudURL))
+            #expect(latest.content.profiles.first?.yaml == "mode: direct")
+            #expect(latest.content.runtimeSettings.hideVPNIcon == fixture.runtime.hideVPNIcon)
+            #expect(fixture.makeStore().lastSyncedAt == store.lastSyncedAt)
+        }
+    }
+
+    @MainActor @Test(arguments: [false, true])
     func rejectedSnapshotFromReaderOrConcurrentWriterNeverBecomesAConflict(concurrent: Bool) async throws {
         let fixture = try SyncFixture()
         defer { fixture.cleanUp() }
