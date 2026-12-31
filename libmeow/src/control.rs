@@ -11,26 +11,31 @@ use axum::{
     response::IntoResponse,
 };
 use base64::{engine::general_purpose::STANDARD, Engine as _};
+use hyper_util::{rt::TokioIo, service::TowerToHyperService};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
+    future::Future,
     os::unix::fs::{FileTypeExt, PermissionsExt},
     path::Path,
+    pin::Pin,
     sync::{
         atomic::{AtomicU64, Ordering},
         Arc,
     },
+    task::{Context as TaskContext, Poll},
     time::Duration,
 };
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    net::{TcpListener, UnixListener, UnixStream},
-    sync::broadcast::error::RecvError,
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf},
+    net::{TcpListener, TcpStream, UnixListener, UnixStream},
+    sync::{broadcast::error::RecvError, mpsc},
     task::{JoinHandle, JoinSet},
     time::timeout,
 };
+use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 use tower::ServiceExt;
 
 const INPUT_LIMIT: usize = 128 * 1024;
@@ -90,23 +95,41 @@ impl History {
     }
 }
 
+#[derive(Clone, Copy, Default)]
+struct TrafficSample {
+    up: meow_common::atomic::Int,
+    down: meow_common::atomic::Int,
+    up_total: meow_common::atomic::Int,
+    down_total: meow_common::atomic::Int,
+}
+
 struct Endpoint {
     live: Arc<Live>,
     history: Mutex<History>,
+    traffic: Mutex<TrafficSample>,
     epoch: String,
     sample: AtomicU64,
 }
 
 impl Endpoint {
+    fn sample_traffic(&self) {
+        let (up_total, down_total) = self.live.tunnel.statistics().snapshot();
+        let mut traffic = self.traffic.lock();
+        traffic.up = up_total.saturating_sub(traffic.up_total);
+        traffic.down = down_total.saturating_sub(traffic.down_total);
+        traffic.up_total = up_total;
+        traffic.down_total = down_total;
+    }
+
     fn status(&self, since: Option<u64>, detail: bool) -> Value {
         let stats = self.live.tunnel.statistics();
-        let (up, down, tick_up, tick_down) = stats.traffic_snapshot();
+        let snap = *self.traffic.lock();
         // An extension shutdown can occur between rate ticks. The detailed
         // recorder must see all bytes, including that final partial second.
         let (up_total, down_total) = if detail {
             stats.snapshot()
         } else {
-            (tick_up, tick_down)
+            (snap.up_total, snap.down_total)
         };
         let (cursor, logs) = {
             let h = self.history.lock();
@@ -120,7 +143,7 @@ impl Endpoint {
             )
         };
         let mut result = json!({
-            "epoch": self.epoch, "up": up, "down": down,
+            "epoch": self.epoch, "up": snap.up, "down": snap.down,
             "upTotal": up_total, "downTotal": down_total,
             "connections": stats.active_connection_count(),
             "resident": RESIDENT.load(Ordering::Relaxed),
@@ -302,11 +325,33 @@ impl Endpoint {
     }
 }
 
+fn has_traversal(path: &str) -> bool {
+    if path.contains('\\') {
+        return true;
+    }
+    path.split('/').any(|segment| {
+        if matches!(segment, "." | "..") {
+            return true;
+        }
+        match urlencoding::decode(segment) {
+            Ok(decoded) => {
+                decoded.contains('\0')
+                    || decoded.contains('\\')
+                    || decoded.split('/').any(|part| matches!(part, "." | ".."))
+            }
+            Err(_) => true,
+        }
+    })
+}
+
 fn allowed(method: &str, path: &str, native: bool) -> bool {
+    if has_traversal(path) {
+        return false;
+    }
     if path == "/capture" || path.starts_with("/capture/") {
         return native && matches!(method, "GET" | "POST" | "DELETE");
     }
-    if path.starts_with("/proxycat/") || path.contains("..") || path.contains('\\') {
+    if path.starts_with("/proxycat/") {
         return false;
     }
     match method {
@@ -390,10 +435,94 @@ fn client(root: &Path, args: &Value) -> Result<Value> {
     })
 }
 
+struct CancellableIo {
+    inner: TcpStream,
+    token: CancellationToken,
+    cancelled: Pin<Box<WaitForCancellationFutureOwned>>,
+    _guard: mpsc::Sender<()>,
+}
+
+impl CancellableIo {
+    fn new(inner: TcpStream, token: CancellationToken, guard: mpsc::Sender<()>) -> Self {
+        let cancelled = Box::pin(token.clone().cancelled_owned());
+        Self {
+            inner,
+            token,
+            cancelled,
+            _guard: guard,
+        }
+    }
+
+    fn check_cancelled(&mut self, cx: &mut TaskContext<'_>) -> std::io::Result<()> {
+        if self.token.is_cancelled() || self.cancelled.as_mut().poll(cx).is_ready() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::ConnectionAborted,
+                "Web controller stopped",
+            ));
+        }
+        Ok(())
+    }
+}
+
+impl AsyncRead for CancellableIo {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut TaskContext<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        if let Err(err) = self.check_cancelled(cx) {
+            return Poll::Ready(Err(err));
+        }
+        Pin::new(&mut self.inner).poll_read(cx, buf)
+    }
+}
+
+impl AsyncWrite for CancellableIo {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut TaskContext<'_>,
+        buf: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        if let Err(err) = self.check_cancelled(cx) {
+            return Poll::Ready(Err(err));
+        }
+        Pin::new(&mut self.inner).poll_write(cx, buf)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut TaskContext<'_>) -> Poll<std::io::Result<()>> {
+        if let Err(err) = self.check_cancelled(cx) {
+            return Poll::Ready(Err(err));
+        }
+        Pin::new(&mut self.inner).poll_flush(cx)
+    }
+
+    fn poll_shutdown(
+        mut self: Pin<&mut Self>,
+        cx: &mut TaskContext<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        if let Err(err) = self.check_cancelled(cx) {
+            return Poll::Ready(Err(err));
+        }
+        Pin::new(&mut self.inner).poll_shutdown(cx)
+    }
+}
+
+struct WebServer {
+    cancel: CancellationToken,
+    task: JoinHandle<()>,
+}
+
+impl WebServer {
+    async fn stop(self) {
+        self.cancel.cancel();
+        let _ = self.task.await;
+    }
+}
+
 struct Server {
     endpoint: Arc<Endpoint>,
     worker: JoinHandle<()>,
-    web: Option<JoinHandle<()>>,
+    web: Option<WebServer>,
 }
 static SERVER: Mutex<Option<Server>> = Mutex::new(None);
 
@@ -408,9 +537,16 @@ pub fn start(live: Arc<Live>) -> Result<()> {
     let _enter = runtime().enter();
     let listener = UnixListener::bind(&socket)?;
     std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))?;
+    let (up_total, down_total) = live.tunnel.statistics().snapshot();
     let endpoint = Arc::new(Endpoint {
         live,
         history: Mutex::new(History::default()),
+        traffic: Mutex::new(TrafficSample {
+            up: 0,
+            down: 0,
+            up_total,
+            down_total,
+        }),
         epoch: uuid::Uuid::new_v4().to_string(),
         sample: AtomicU64::new(0),
     });
@@ -422,29 +558,38 @@ pub fn start(live: Arc<Live>) -> Result<()> {
         Some(web_task(&endpoint.live, TcpListener::from_std(listener)?))
     };
     let ep = endpoint.clone();
-    let mut logs = session::subscribe();
+    let mut logs = endpoint.live.subscribe_logs();
     let worker = tokio::spawn(async move {
         let mut clients = JoinSet::new();
         let mut interval = tokio::time::interval(Duration::from_secs(1));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             tokio::select! {
-                _=interval.tick()=>{
-                    ep.live.tunnel.statistics().sample_traffic();
-                    if ep.live.revoked.load(Ordering::Acquire){break;}
+                biased;
+                _ = ep.live.shutdown.cancelled() => break,
+                _ = interval.tick() => {
+                    ep.sample_traffic();
+                    if ep.live.revoked.load(Ordering::Acquire) {
+                        break;
+                    }
                 },
-                event=logs.recv()=>match event{
-                    Ok(log)=>ep.history.lock().append(log),
-                    Err(RecvError::Closed)=>break,
-                    Err(RecvError::Lagged(_))=>{}
+                event = logs.recv() => match event {
+                    Ok(log) => ep.history.lock().append(log),
+                    Err(RecvError::Closed) => break,
+                    Err(RecvError::Lagged(_)) => {}
                 },
-                next=listener.accept(), if clients.len()<24=>{
-                    match next{
-                        Ok((socket,_))=>{let endpoint=ep.clone();clients.spawn(async move{let _=timeout(Duration::from_secs(125),serve_one(socket,endpoint)).await;});}
-                        Err(_)=>tokio::time::sleep(Duration::from_millis(200)).await,
+                next = listener.accept(), if clients.len() < 24 => {
+                    match next {
+                        Ok((socket, _)) => {
+                            let endpoint = ep.clone();
+                            clients.spawn(async move {
+                                let _ = timeout(Duration::from_secs(125), serve_one(socket, endpoint)).await;
+                            });
+                        }
+                        Err(_) => tokio::time::sleep(Duration::from_millis(200)).await,
                     }
                 }
-                _=clients.join_next(),if !clients.is_empty()=>{}
+                _ = clients.join_next(), if !clients.is_empty() => {}
             }
         }
     });
@@ -456,7 +601,7 @@ pub fn start(live: Arc<Live>) -> Result<()> {
     Ok(())
 }
 
-fn web_task(live: &Arc<Live>, listener: TcpListener) -> JoinHandle<()> {
+fn web_task(live: &Arc<Live>, listener: TcpListener) -> WebServer {
     let weak = Arc::downgrade(live);
     let app = live.router.clone().layer(axum::middleware::from_fn(
         move |req: Request<Body>, next: axum::middleware::Next| {
@@ -469,6 +614,7 @@ fn web_task(live: &Arc<Live>, listener: TcpListener) -> JoinHandle<()> {
                         && !live.settings.read().disable_external_controller
                 });
                 if !visible
+                    || has_traversal(path)
                     || !(allowed(req.method().as_str(), path, false)
                         || (req.method() == "GET" && (path == "/ui" || path.starts_with("/ui/"))))
                 {
@@ -478,9 +624,55 @@ fn web_task(live: &Arc<Live>, listener: TcpListener) -> JoinHandle<()> {
             }
         },
     ));
-    tokio::spawn(async move {
-        let _ = axum::serve(listener, app).await;
-    })
+    let cancel = live.shutdown.child_token();
+    let task_cancel = cancel.clone();
+    let task = tokio::spawn(async move {
+        let (guard_tx, mut guard_rx) = mpsc::channel::<()>(1);
+        let mut conns = JoinSet::new();
+        loop {
+            tokio::select! {
+                biased;
+                _ = task_cancel.cancelled() => break,
+                next = listener.accept() => {
+                    match next {
+                        Ok((stream, _)) => {
+                            let io = TokioIo::new(CancellableIo::new(
+                                stream,
+                                task_cancel.clone(),
+                                guard_tx.clone(),
+                            ));
+                            let service = TowerToHyperService::new(app.clone());
+                            let conn_cancel = task_cancel.clone();
+                            conns.spawn(async move {
+                                let conn = hyper::server::conn::http1::Builder::new()
+                                    .serve_connection(io, service)
+                                    .with_upgrades();
+                                tokio::select! {
+                                    biased;
+                                    _ = conn_cancel.cancelled() => {}
+                                    _ = conn => {}
+                                }
+                            });
+                        }
+                        Err(_) => {
+                            tokio::select! {
+                                biased;
+                                _ = task_cancel.cancelled() => break,
+                                _ = tokio::time::sleep(Duration::from_millis(200)) => {}
+                            }
+                        }
+                    }
+                }
+                _ = conns.join_next(), if !conns.is_empty() => {}
+            }
+        }
+        drop(listener);
+        drop(guard_tx);
+        conns.abort_all();
+        while conns.join_next().await.is_some() {}
+        let _ = timeout(Duration::from_secs(2), guard_rx.recv()).await;
+    });
+    WebServer { cancel, task }
 }
 
 /// Bind a replacement before publishing the change. The dispatcher only
@@ -493,12 +685,23 @@ pub async fn bind_web(enable: bool) -> Result<Option<TcpListener>> {
         TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 9090)).await?,
     ))
 }
-pub fn change_web(listener: Option<TcpListener>) {
-    if let Some(server) = SERVER.lock().as_mut() {
-        if let Some(task) = server.web.take() {
-            task.abort();
+pub async fn change_web(listener: Option<TcpListener>) {
+    let old = {
+        let mut server = SERVER.lock();
+        server.as_mut().and_then(|server| server.web.take())
+    };
+    if let Some(task) = old {
+        task.stop().await;
+    }
+    if let Some(listener) = listener {
+        let mut server = SERVER.lock();
+        if let Some(server) = server.as_mut() {
+            if !server.endpoint.live.stopped.load(Ordering::Acquire)
+                && !server.endpoint.live.revoked.load(Ordering::Acquire)
+            {
+                server.web = Some(web_task(&server.endpoint.live, listener));
+            }
         }
-        server.web = listener.map(|l| web_task(&server.endpoint.live, l));
     }
 }
 pub fn stop() {
@@ -508,8 +711,7 @@ pub fn stop() {
     let path = s.endpoint.live.root.join("m.sock");
     runtime().block_on(async move {
         if let Some(web) = s.web {
-            web.abort();
-            let _ = web.await;
+            web.stop().await;
         }
         s.worker.abort();
         let _ = s.worker.await;
@@ -564,5 +766,99 @@ mod tests {
         }
         assert!(allowed("POST", "/capture", true));
         assert!(!allowed("PUT", "/configs", true));
+    }
+
+    #[test]
+    fn allowed_permits_double_dot_names_and_blocks_traversal() {
+        for (method, path, native) in [
+            ("GET", "/proxies/HK..01", true),
+            ("PUT", "/proxies/HK..01", false),
+            ("GET", "/proxies/HK%2E%2E01", true),
+            ("GET", "/group/Auto..Select/delay", false),
+            ("GET", "/providers/proxies/Sub..1/HK..01/healthcheck", true),
+            ("PUT", "/providers/rules/Rules..v2", false),
+            ("GET", "/proxies/US%2FWest", true),
+        ] {
+            assert!(allowed(method, path, native), "{method} {path}");
+        }
+        for (method, path, native) in [
+            ("GET", "/proxies/../configs", true),
+            ("GET", "/proxies/./configs", false),
+            ("GET", "/proxies/%2e%2e/configs", true),
+            ("GET", "/proxies/%2E/configs", false),
+            ("GET", "/proxies/..%2fconfigs", true),
+            ("GET", "/proxies/%2e%2e%2fconfigs", false),
+            ("GET", "/proxies/a%5cb", true),
+            ("GET", "/proxies/a\\b", true),
+            ("GET", "/capture/../configs", true),
+            ("GET", "/proxies/%ff", true),
+        ] {
+            assert!(!allowed(method, path, native), "{method} {path}");
+        }
+        assert!(has_traversal("/ui/../configs"));
+        assert!(has_traversal("/ui/%2e%2e/configs"));
+        assert!(!has_traversal("/ui/assets/app..v2.js"));
+    }
+
+    #[test]
+    fn endpoint_traffic_sampling_is_independent_of_tunnel_sample_traffic() {
+        let _serial = crate::packet_flow::TEST_SERIAL.lock();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let id = "BB4BA329-3C2C-4F94-9FEE-E8BCDB7C1C3E";
+        std::fs::create_dir(root.join("Profiles")).unwrap();
+        std::fs::write(
+            root.join("runtime_settings.json"),
+            serde_json::json!({"activeProfileID": id, "disableExternalController": true})
+                .to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("Profiles/index.json"),
+            serde_json::json!([{"id": id, "fileName": "a.yaml"}]).to_string(),
+        )
+        .unwrap();
+        std::fs::write(root.join("Profiles/a.yaml"), "rules: ['MATCH,DIRECT']").unwrap();
+
+        session::prepare_session_for_test(root).unwrap();
+        let live = session::current().unwrap();
+        let stats = live.tunnel.statistics();
+        let ep = Endpoint {
+            live: live.clone(),
+            history: Mutex::new(History::default()),
+            traffic: Mutex::new(TrafficSample::default()),
+            epoch: "test".into(),
+            sample: AtomicU64::new(0),
+        };
+
+        stats.add_upload(1000);
+        stats.add_download(2500);
+        // Simulate Web UI `/traffic` ticking first.
+        stats.sample_traffic();
+        assert_eq!(stats.traffic_snapshot(), (1000, 2500, 1000, 2500));
+
+        // Endpoint's own 1s tick must still observe the full 1000/2500 window.
+        ep.sample_traffic();
+        let status = ep.status(None, false);
+        assert_eq!(status["up"], 1000);
+        assert_eq!(status["down"], 2500);
+        assert_eq!(status["upTotal"], 1000);
+        assert_eq!(status["downTotal"], 2500);
+
+        // Next window: Endpoint ticks first; `/traffic` window must not be split.
+        stats.add_upload(400);
+        stats.add_download(600);
+        ep.sample_traffic();
+        let status = ep.status(None, false);
+        assert_eq!(status["up"], 400);
+        assert_eq!(status["down"], 600);
+        assert_eq!(status["upTotal"], 1400);
+        assert_eq!(status["downTotal"], 3100);
+        assert_eq!(stats.traffic_snapshot(), (1000, 2500, 1000, 2500));
+
+        stats.sample_traffic();
+        assert_eq!(stats.traffic_snapshot(), (400, 600, 1400, 3100));
+
+        session::stop();
     }
 }

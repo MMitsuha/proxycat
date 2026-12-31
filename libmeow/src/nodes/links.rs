@@ -476,6 +476,7 @@ fn plugin_options(node: &mut Value, plugin: &str) -> Result<()> {
     };
     node["plugin"] = name.into();
     let mut opts = json!({});
+    let mut headers = serde_json::Map::new();
     if name == "v2ray-plugin" {
         opts["mode"] = "websocket".into();
     }
@@ -485,12 +486,16 @@ fn plugin_options(node: &mut Value, plugin: &str) -> Result<()> {
             ("obfs", "obfs-host") => "host",
             (_, key) => key,
         };
-        if key == "header" {
+        if key == "headers" {
+            bail!("Invalid plugin option");
+        } else if key == "header" {
             let (k, v) = value
                 .as_deref()
                 .and_then(|v| v.split_once(':'))
                 .context("Invalid header")?;
-            opts["headers"][k.trim()] = v.trim().into();
+            let k = k.trim();
+            ensure!(!k.is_empty(), "Invalid header");
+            headers.insert(k.to_owned(), v.trim().into());
         } else if name == "v2ray-plugin" && matches!(key, "tls" | "mux" | "skip-cert-verify") {
             opts[key] = match value.as_deref() {
                 None | Some("true" | "1") => true.into(),
@@ -501,6 +506,9 @@ fn plugin_options(node: &mut Value, plugin: &str) -> Result<()> {
         } else {
             opts[key] = value.map_or(Value::Bool(true), Value::String);
         }
+    }
+    if !headers.is_empty() {
+        opts["headers"] = Value::Object(headers);
     }
     node["plugin-opts"] = opts;
     Ok(())

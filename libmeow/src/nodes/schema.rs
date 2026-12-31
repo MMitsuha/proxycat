@@ -331,8 +331,6 @@ pub(super) static SCHEMA: LazyLock<BTreeMap<&'static str, Vec<Field>>> = LazyLoc
                 fields.push(text("dialer-proxy"));
             }
             fields.extend([
-                text("interface-name"),
-                int("routing-mark"),
                 flag("tfo"),
                 flag("mptcp"),
                 choice(

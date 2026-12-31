@@ -409,8 +409,43 @@ fn doctor(yaml: &str, args: &Value) -> Result<Value> {
             _ => {}
         }
     }
-    if crate::profile::parse(yaml, &Default::default(), true).is_err() {
-        out.push(finding("invalidRoutes", 0, "tun"));
+    if let Err(err) = crate::profile::parse(yaml, &Default::default(), cfg!(target_os = "ios")) {
+        let line_of = |key: &str| {
+            doc.keys
+                .iter()
+                .find(|item| item.value.eq_ignore_ascii_case(key))
+                .map_or(0, |item| item.referenced.line())
+        };
+        match err.downcast_ref::<crate::profile::ParseError>() {
+            Some(crate::profile::ParseError::ScopedRoutesUnsupported) => {
+                if !out.iter().any(|v| v["code"] == "scopedRoutes") {
+                    out.push(finding(
+                        "scopedRoutes",
+                        line_of("proxycat-ios-route-mode"),
+                        "proxycat-ios-route-mode",
+                    ));
+                }
+            }
+            Some(crate::profile::ParseError::InvalidRoutes(subject, _)) => {
+                out.push(finding("invalidRoutes", line_of(subject), subject));
+            }
+            Some(crate::profile::ParseError::ReservedKey(key)) => {
+                out.push(finding("invalidDefinition", line_of(key), key));
+            }
+            Some(crate::profile::ParseError::ProviderPath(section, _)) => {
+                out.push(finding("invalidDefinition", line_of(section), section));
+            }
+            Some(crate::profile::ParseError::Subscriptions) => {
+                out.push(finding(
+                    "invalidDefinition",
+                    line_of("subscriptions"),
+                    "subscriptions",
+                ));
+            }
+            Some(crate::profile::ParseError::Yaml(_)) | None => {
+                out.push(finding("invalidYAML", 0, ""));
+            }
+        }
     }
     out.sort_by_key(|v| v["line"].as_u64());
     Ok(json!(out))
@@ -1373,6 +1408,98 @@ rules: ['RULE-SET,sites,REJECT','MATCH,DIRECT']"#;
         )?;
         assert_eq!(loaded[0]["policy"], "REJECT");
         assert_eq!(loaded[0]["issues"], json!([]));
+        Ok(())
+    }
+
+    #[test]
+    fn doctor_classifies_parse_errors_and_platform_scoped_routes() -> Result<()> {
+        let valid_codes = [
+            "invalidYAML",
+            "invalidDefinition",
+            "duplicateName",
+            "missingTarget",
+            "missingProvider",
+            "missingSubRule",
+            "invalidRule",
+            "duplicateRule",
+            "shadowedRule",
+            "unusedNode",
+            "unusedGroup",
+            "override",
+            "controller",
+            "managedTunnel",
+            "invalidRoutes",
+            "scopedRoutes",
+            "ignoredRoute",
+        ];
+        for (yaml, expected_code, expected_subject) in [
+            ("mitm: null\nrules: ['MATCH,DIRECT']", "invalidDefinition", "mitm"),
+            ("module: []\nrules: ['MATCH,DIRECT']", "invalidDefinition", "module"),
+            ("script: []\nrules: ['MATCH,DIRECT']", "invalidDefinition", "script"),
+            (
+                "base: &b {mitm: null}\n<<: *b\nrules: ['MATCH,DIRECT']",
+                "invalidDefinition",
+                "mitm",
+            ),
+            (
+                "proxy-providers: {p: {type: http, url: 'https://example.test/p', path: '../escape'}}\nrules: ['MATCH,DIRECT']",
+                "invalidDefinition",
+                "proxy-providers",
+            ),
+            (
+                "rule-providers: {r: {type: http, behavior: domain, url: 'https://example.test/r', path: 'ui/x.js'}}\nrules: ['MATCH,DIRECT']",
+                "invalidDefinition",
+                "rule-providers",
+            ),
+            (
+                "geodata: {mmdb-path: ui/evil.js}\nrules: ['MATCH,DIRECT']",
+                "invalidDefinition",
+                "geodata",
+            ),
+            (
+                "subscriptions: [{name: s, url: 'https://example.test/s'}]\nrules: ['MATCH,DIRECT']",
+                "invalidDefinition",
+                "subscriptions",
+            ),
+            ("tun: {dns-mode: bogus}\nrules: ['MATCH,DIRECT']", "invalidRoutes", "tun"),
+            (
+                "proxycat-ios-route-mode: bogus\nrules: ['MATCH,DIRECT']",
+                "invalidRoutes",
+                "proxycat-ios-route-mode",
+            ),
+        ] {
+            let findings = doctor(yaml, &json!({}))?;
+            let list = findings.as_array().unwrap();
+            assert!(
+                list.iter()
+                    .all(|f| valid_codes.contains(&f["code"].as_str().unwrap_or_default())),
+                "{yaml}: {list:?}"
+            );
+            assert!(
+                list.iter()
+                    .any(|f| f["code"] == expected_code && f["subject"] == expected_subject),
+                "{yaml}: {list:?}"
+            );
+            if expected_code != "invalidRoutes" {
+                assert!(
+                    !list.iter().any(|f| f["code"] == "invalidRoutes"),
+                    "{yaml} misclassified as invalidRoutes: {list:?}"
+                );
+            }
+        }
+
+        // Valid scoped iOS routes should emit ONLY scopedRoutes (no duplicate or invalidRoutes).
+        let scoped = doctor(
+            "proxycat-ios-route-mode: profile\ntun: {route-address: [192.0.2.1/32]}",
+            &json!({}),
+        )?;
+        let codes: Vec<_> = scoped
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["code"].as_str().unwrap())
+            .collect();
+        assert_eq!(codes, vec!["scopedRoutes"]);
         Ok(())
     }
 }

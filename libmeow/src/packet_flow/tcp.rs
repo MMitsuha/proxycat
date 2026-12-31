@@ -114,6 +114,25 @@ fn inspect_many_headers(prefix: &[u8]) -> SniffResult {
     inspect_http(&probe)
 }
 
+const HTTP_METHODS: &[&[u8]] = &[
+    b"GET ",
+    b"POST ",
+    b"PUT ",
+    b"DELETE ",
+    b"HEAD ",
+    b"OPTIONS ",
+    b"PATCH ",
+    b"CONNECT ",
+    b"TRACE ",
+];
+
+fn is_http_method(method: &str) -> bool {
+    matches!(
+        method,
+        "GET" | "POST" | "PUT" | "DELETE" | "HEAD" | "OPTIONS" | "PATCH" | "CONNECT" | "TRACE"
+    )
+}
+
 // A reverse DNS hit is only a hint: two hosts can share an IP. Inspect
 // client-first protocols on any port and replay exactly the consumed bytes.
 // Use the kernel's parsers, including their split-record TLS handling.
@@ -143,17 +162,28 @@ pub(super) async fn first_payload(
                 let mut headers = [httparse::EMPTY_HEADER; 32];
                 let mut request = httparse::Request::new(&mut headers);
                 let parsed = request.parse(&prefix);
-                web |= request.method.is_some();
+                let http_method = request.method.is_some_and(is_http_method);
                 match parsed {
-                    Ok(httparse::Status::Complete(_)) => inspect_http(&prefix),
-                    Err(httparse::Error::TooManyHeaders) => inspect_many_headers(&prefix),
+                    Ok(httparse::Status::Complete(_)) if http_method => {
+                        web = true;
+                        inspect_http(&prefix)
+                    }
+                    Err(httparse::Error::TooManyHeaders) if http_method => {
+                        web = true;
+                        inspect_many_headers(&prefix)
+                    }
                     Ok(httparse::Status::Partial)
-                        if web || matches!(inspect_http(&prefix), SniffResult::NeedMore) =>
+                        if http_method
+                            || (request.method.is_none()
+                                && HTTP_METHODS.iter().any(|m| m.starts_with(&prefix))) =>
                     {
                         web = true;
                         SniffResult::NeedMore
                     }
-                    _ => SniffResult::NoMatch,
+                    _ => {
+                        web = false;
+                        SniffResult::NoMatch
+                    }
                 }
             };
             match result {

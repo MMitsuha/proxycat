@@ -7,8 +7,8 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::{
     fs,
-    io::Write,
-    os::unix::fs::PermissionsExt,
+    io::{Read, Write},
+    os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
@@ -36,10 +36,14 @@ pub fn identity(root: &Path, create: bool) -> Result<Value> {
         file.write_all(b"{}")?;
         file.sync_all()?;
         drop(file);
+        let mut backup = temporary.path().as_os_str().to_os_string();
+        backup.push(".bak");
         let result = meow_config::surge_modules::mitm_certificate(
             temporary.path().to_str().context("Invalid path")?,
             true,
-        )?;
+        );
+        let _ = fs::remove_file(&backup);
+        let result = result?;
         // Meow atomically replaced the inode, so publish the new *path*.
         fs::set_permissions(temporary.path(), fs::Permissions::from_mode(0o600))?;
         match fs::hard_link(temporary.path(), &path) {
@@ -68,12 +72,19 @@ struct Archive {
 }
 pub fn authority(root: &Path) -> Result<Arc<Authority>> {
     let path = location(root)?;
-    let meta = path.symlink_metadata()?;
+    let mut file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(&path)
+        .context("Invalid local identity")?;
+    let meta = file.metadata()?;
     ensure!(
         meta.is_file() && meta.len() <= 8 << 20 && meta.permissions().mode() & 0o077 == 0,
         "Invalid local identity"
     );
-    let bytes = Zeroizing::new(fs::read(path)?);
+    let mut bytes = Zeroizing::new(Vec::with_capacity(meta.len() as usize));
+    (&mut file).take((8 << 20) + 1).read_to_end(&mut bytes)?;
+    ensure!(bytes.len() <= 8 << 20, "Invalid local identity");
     let id: Credentials =
         serde_json::from_slice(&bytes).map_err(|_| anyhow::anyhow!("Invalid local identity"))?;
     let archive = Zeroizing::new(STANDARD.decode(id.mitm.ca_p12.as_bytes())?);
@@ -192,5 +203,31 @@ mod tests {
         fs::write(location(root).unwrap(), b"broken").unwrap();
         assert!(identity(root, true).is_err());
         assert_eq!(fs::read(location(root).unwrap()).unwrap(), b"broken");
+    }
+
+    #[test]
+    fn identity_leaves_no_backup_and_authority_rejects_symlinks_and_fifos() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let private = root.join("Private");
+        fs::create_dir(&private).unwrap();
+        let _ = identity(root, true).unwrap();
+        let entries: Vec<_> = fs::read_dir(&private)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(entries, vec!["identity.json"]);
+
+        let id_path = private.join("identity.json");
+        let saved = private.join("saved.json");
+        fs::rename(&id_path, &saved).unwrap();
+        std::os::unix::fs::symlink(&saved, &id_path).unwrap();
+        assert!(authority(root).is_err());
+        fs::remove_file(&id_path).unwrap();
+
+        let c_path = std::ffi::CString::new(id_path.as_os_str().as_encoded_bytes()).unwrap();
+        // SAFETY: c_path is a valid NUL-terminated path in our temporary directory.
+        assert_eq!(unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) }, 0);
+        assert!(authority(root).is_err());
     }
 }

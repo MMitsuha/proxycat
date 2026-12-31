@@ -256,7 +256,7 @@ fn manual_endpointless_nodes_and_nullable_sections_round_trip() -> Result<()> {
     ] {
         let out = apply(
             src,
-            &json!({"fields":{"name":"Local route","type":"direct","tfo":"false","interface-name":"en0"}}),
+            &json!({"fields":{"name":"Local route","type":"direct","tfo":"false","ip-version":"ipv4"}}),
         )?;
         assert!(out.contains("tfo: false"), "{out}");
         if src.contains("# keep") {
@@ -561,4 +561,105 @@ sub-rules:
     assert!(output.contains("src: ['SUB-RULE,(DOMAIN,src),nested,New']"));
     assert!(output.contains("DOMAIN-REGEX,^a{1,2}$,New"));
     validate(&output)
+}
+
+#[test]
+fn ss_plugin_rejects_headers_collision_without_panicking() -> Result<()> {
+    let cred = b64::URL_SAFE_NO_PAD.encode("aes-128-gcm:pass");
+    for bad_opts in [
+        "v2ray-plugin;headers=x;header=Host:a",
+        "v2ray-plugin;header=Host:a;headers=x",
+        "v2ray-plugin;headers=x",
+        "v2ray-plugin;header=:a",
+    ] {
+        let link = format!(
+            "ss://{cred}@edge.example:443/?plugin={}",
+            urlencoding::encode(bad_opts)
+        );
+        assert!(links::parse(&link).is_err(), "{bad_opts}");
+    }
+    let ok_opts = "v2ray-plugin;header=Host:front.example;header=X-Test:1";
+    let link = format!(
+        "ss://{cred}@edge.example:443/?plugin={}",
+        urlencoding::encode(ok_opts)
+    );
+    let parsed = links::parse(&link)?;
+    assert_eq!(
+        parsed["plugin-opts"]["headers"],
+        json!({"Host": "front.example", "X-Test": "1"})
+    );
+    let no_headers = links::parse(&format!(
+        "ss://{cred}@edge.example:443/?plugin={}",
+        urlencoding::encode("v2ray-plugin;tls;host=front.example")
+    ))?;
+    assert!(no_headers["plugin-opts"].get("headers").is_none());
+    Ok(())
+}
+
+#[test]
+fn schema_excludes_interface_name_and_routing_mark() -> Result<()> {
+    let schema = dispatch("nodes.schema", &json!({}))?;
+    for (kind, fields) in schema.as_object().context("Expected schema object")? {
+        for field in fields.as_array().context("Expected field array")? {
+            let key = field["key"].as_str().unwrap_or_default();
+            assert!(
+                key != "interface-name" && key != "routing-mark",
+                "{kind} unexpectedly exposes {key}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn remove_inline_first_and_following_keys_in_block_mapping() -> Result<()> {
+    let source = r#"proxies:
+  - alpn: [h2]
+    udp: true
+    tfo: true
+    name: Lab # keep name comment
+    type: direct
+rules:
+  - MATCH,DIRECT
+"#;
+    let out = apply(
+        source,
+        &json!({
+            "originalName": "Lab",
+            "fields": {
+                "alpn": null,
+                "udp": null,
+                "tfo": null,
+                "ip-version": "ipv4"
+            }
+        }),
+    )?;
+    assert!(out.contains("# keep name comment"), "{out}");
+    let doc = document::mapping(&out)?;
+    let node = &doc["proxies"][0];
+    assert_eq!(node["name"], "Lab");
+    assert_eq!(node["type"], "direct");
+    assert_eq!(node["ip-version"], "ipv4");
+    assert!(node.get("alpn").is_none());
+    assert!(node.get("udp").is_none());
+    assert!(node.get("tfo").is_none());
+    validate(&out)?;
+
+    // Also test removing first two keys while modifying the third key in the same save.
+    let edited = apply(
+        source,
+        &json!({
+            "originalName": "Lab",
+            "fields": {
+                "alpn": null,
+                "udp": null,
+                "tfo": "false"
+            }
+        }),
+    )?;
+    let doc2 = document::mapping(&edited)?;
+    assert!(doc2["proxies"][0].get("alpn").is_none());
+    assert!(doc2["proxies"][0].get("udp").is_none());
+    assert_eq!(doc2["proxies"][0]["tfo"], false);
+    validate(&edited)
 }

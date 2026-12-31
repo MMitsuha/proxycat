@@ -254,8 +254,18 @@ impl Writer<'_> {
             child.entry..end
         } else {
             let line = self.line_start(child.entry);
-            if child.key.is_some() && !self.source[line..child.entry].trim().is_empty() {
-                child.entry..next.context("Cannot remove the last mapping key")?.entry
+            if child.key.is_some() {
+                if !self.source[line..child.entry].trim().is_empty() {
+                    child.entry..next.context("Cannot remove the last mapping key")?.entry
+                } else if let Some((prev, text)) = self.edits.last_mut() {
+                    if text.is_empty() && prev.end == child.entry && line < child.entry {
+                        prev.end = next.context("Cannot remove the last mapping key")?.entry;
+                        return Ok(());
+                    }
+                    line..self.line_end(child.end)
+                } else {
+                    line..self.line_end(child.end)
+                }
             } else {
                 line..self.line_end(child.end)
             }

@@ -590,3 +590,69 @@ fn revoke_stops_ingress_and_allows_clean_stop_and_restart() {
     let output = peer.reply(dst, 17, |_| true);
     assert!(output.ends_with(&ANSWER));
 }
+
+#[test]
+fn non_http_text_protocols_preserve_reverse_dns_matching() {
+    let (tunnel, _) = fixture("'DOMAIN,echo.test,DIRECT','MATCH,REJECT'");
+    runtime().block_on(async {
+        for payload in [
+            b"PING\r\n".as_slice(),
+            b"AUTH secret\r\n",
+            b"GET mykey\r\n",
+            b"*1\r\n$4\r\nPING\r\n",
+            b"get mykey\r\n",
+            b"stats\r\n",
+            b"NICK alice\r\nUSER alice 0 * :Alice\r\n",
+            b"NICK alice",
+            b"EHLO client.example\r\n",
+            b"a001 LOGIN user pass\r\n",
+            b"USER alice\r\n",
+            b"FOO / HTTP/1.1\r\n\r\n",
+        ] {
+            let dst = SocketAddr::from((ANSWER, 6379));
+            let mut meta = metadata(Network::Tcp, SocketAddr::new(V4.into(), SPORT), dst);
+            let inner = tunnel.inner();
+            inner.prefill_inbound_host(&mut meta);
+            assert_eq!(meta.rule_host(), "echo.test");
+            let mut stream = payload;
+            let prefix = tcp::first_payload(&mut stream, &mut meta).await.unwrap();
+            assert_eq!(prefix, payload);
+            assert_eq!(
+                meta.rule_host(),
+                "echo.test",
+                "payload={:?}",
+                String::from_utf8_lossy(payload)
+            );
+            let target = inner.resolve_proxy_lazy(&mut meta).await.unwrap();
+            assert_eq!(target.adapter.name(), "DIRECT");
+        }
+
+        // Split non-HTTP command starting with an HTTP method name ("GET mykey" + "\r\n").
+        let dst = SocketAddr::from((ANSWER, 11211));
+        let mut meta = metadata(Network::Tcp, SocketAddr::new(V4.into(), SPORT), dst);
+        tunnel.inner().prefill_inbound_host(&mut meta);
+        let (mut client, mut stream) = tokio::io::duplex(64);
+        let writer = async {
+            client.write_all(b"GET mykey").await.unwrap();
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            client.write_all(b"\r\n").await.unwrap();
+            client.shutdown().await.unwrap();
+        };
+        let (_, prefix) = tokio::join!(writer, tcp::first_payload(&mut stream, &mut meta));
+        assert_eq!(prefix.unwrap(), b"GET mykey\r\n");
+        assert_eq!(meta.rule_host(), "echo.test");
+
+        // Actual HTTP methods without a Host header still clear reverse DNS.
+        for method in [
+            "GET", "POST", "PUT", "DELETE", "HEAD", "OPTIONS", "PATCH", "CONNECT", "TRACE",
+        ] {
+            let req = format!("{method} / HTTP/1.1\r\n\r\n");
+            let dst = SocketAddr::from((ANSWER, 80));
+            let mut meta = metadata(Network::Tcp, SocketAddr::new(V4.into(), SPORT), dst);
+            tunnel.inner().prefill_inbound_host(&mut meta);
+            let mut stream = req.as_bytes();
+            tcp::first_payload(&mut stream, &mut meta).await.unwrap();
+            assert_eq!(meta.rule_host(), dst.ip().to_string(), "{method}");
+        }
+    });
+}

@@ -162,10 +162,15 @@ struct Source {
 
 impl Source {
     fn open(path: &Path, max: u64) -> Result<Self> {
-        let file = File::open(path).context("Cannot open a configuration file")?;
+        use std::os::unix::fs::OpenOptionsExt;
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)
+            .context("Cannot open a configuration file")?;
         let info = file.metadata()?;
         ensure!(
-            info.is_file() && info.len() <= max && !path.is_symlink(),
+            info.is_file() && info.len() <= max,
             "Invalid configuration file"
         );
         Ok(Self {
@@ -328,18 +333,51 @@ pub fn unchanged(root: &Path, revision: &Revision) -> Result<()> {
     );
     Ok(())
 }
+#[derive(Debug)]
+pub(crate) enum ParseError {
+    Yaml(String),
+    ReservedKey(String),
+    ProviderPath(&'static str, String),
+    Subscriptions,
+    ScopedRoutesUnsupported,
+    InvalidRoutes(&'static str, String),
+}
+
+impl std::fmt::Display for ParseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Yaml(msg) | Self::ProviderPath(_, msg) | Self::InvalidRoutes(_, msg) => {
+                f.write_str(msg)
+            }
+            Self::ReservedKey(_) => f.write_str("Import HTTPS rules separately as Surge modules"),
+            Self::Subscriptions => f.write_str("Manage subscriptions in Profiles"),
+            Self::ScopedRoutesUnsupported => {
+                f.write_str("This profile requests scoped iOS tunnel routes")
+            }
+        }
+    }
+}
+
+impl std::error::Error for ParseError {}
+
+fn invalid_routes(subject: &'static str, msg: impl Into<String>) -> anyhow::Error {
+    ParseError::InvalidRoutes(subject, msg.into()).into()
+}
+
 fn dns_rule(input: &str) -> Result<DnsRule> {
     let (tcp, udp, raw) = match input.split_once("://") {
         Some(("tcp", addr)) => (true, false, addr),
         Some(("udp", addr)) => (false, true, addr),
-        Some(_) => bail!("Unknown tun.dns-hijack protocol"),
+        Some(_) => return Err(invalid_routes("tun", "Unknown tun.dns-hijack protocol")),
         None => (true, true, input),
     };
     let addr = raw
         .replacen("any:", "0.0.0.0:", 1)
         .parse::<SocketAddr>()
-        .context("Invalid tun.dns-hijack address")?;
-    ensure!(addr.port() != 0, "Invalid tun.dns-hijack port");
+        .map_err(|_| invalid_routes("tun", "Invalid tun.dns-hijack address"))?;
+    if addr.port() == 0 {
+        return Err(invalid_routes("tun", "Invalid tun.dns-hijack port"));
+    }
     Ok(DnsRule { addr, tcp, udp })
 }
 impl NetworkPlan {
@@ -355,9 +393,14 @@ fn network(raw: &mut RawConfig, settings: &Settings, ios: bool) -> Result<Networ
     let mode = raw.extra.remove("proxycat-ios-route-mode");
     let scoped = match mode.as_ref().map(|v| v.0.as_str()) {
         Some(Some("profile")) if ios => true,
-        Some(Some("profile")) => bail!("This profile requests scoped iOS tunnel routes"),
+        Some(Some("profile")) => return Err(ParseError::ScopedRoutesUnsupported.into()),
         None | Some(Some("full")) => false,
-        _ => bail!("Invalid proxycat-ios-route-mode"),
+        _ => {
+            return Err(invalid_routes(
+                "proxycat-ios-route-mode",
+                "Invalid proxycat-ios-route-mode",
+            ))
+        }
     };
     let tun = raw.tun.take().unwrap_or_default();
     let loopback: Vec<IpAddr> = tun
@@ -365,36 +408,41 @@ fn network(raw: &mut RawConfig, settings: &Settings, ios: bool) -> Result<Networ
         .get("loopback-address")
         .map(|v| serde_json::from_value(v.0.clone()))
         .transpose()
-        .context("Invalid tun.loopback-address")?
+        .map_err(|_| invalid_routes("tun", "Invalid tun.loopback-address"))?
         .unwrap_or_default();
-    ensure!(
-        loopback
-            .iter()
-            .all(|addr| !addr.is_unspecified() && !addr.is_multicast()),
-        "Invalid loopback address"
-    );
+    if !loopback
+        .iter()
+        .all(|addr| !addr.is_unspecified() && !addr.is_multicast())
+    {
+        return Err(invalid_routes("tun", "Invalid loopback address"));
+    }
     let mut routes = Vec::<IpNet>::new();
     if scoped {
-        ensure!(
-            tun.route_exclude_address.is_none()
-                && !tun
-                    .extra
-                    .keys()
-                    .any(|k| k.contains("route-address") || k.contains("route-exclude")),
-            "Scoped routes require explicit CIDRs only"
-        );
+        if !(tun.route_exclude_address.is_none()
+            && !tun
+                .extra
+                .keys()
+                .any(|k| k.contains("route-address") || k.contains("route-exclude")))
+        {
+            return Err(invalid_routes(
+                "tun",
+                "Scoped routes require explicit CIDRs only",
+            ));
+        }
         let rs = tun
             .route_address
             .as_ref()
             .and_then(Value::as_array)
-            .context("Scoped routes require tun.route-address")?;
-        ensure!(!rs.is_empty(), "Missing tun.route-address");
+            .ok_or_else(|| invalid_routes("tun", "Scoped routes require tun.route-address"))?;
+        if rs.is_empty() {
+            return Err(invalid_routes("tun", "Missing tun.route-address"));
+        }
         for v in rs {
             routes.push(
                 v.as_str()
-                    .context("Expected CIDR")?
+                    .ok_or_else(|| invalid_routes("tun", "Expected CIDR"))?
                     .parse()
-                    .context("Invalid tun.route-address CIDR")?,
+                    .map_err(|_| invalid_routes("tun", "Invalid tun.route-address CIDR"))?,
             );
         }
     } else {
@@ -419,20 +467,27 @@ fn network(raw: &mut RawConfig, settings: &Settings, ios: bool) -> Result<Networ
     let mode = tun
         .extra
         .get("dns-mode")
-        .map(|v| v.0.as_str().context("Invalid tun.dns-mode"))
+        .map(|v| {
+            v.0.as_str()
+                .ok_or_else(|| invalid_routes("tun", "Invalid tun.dns-mode"))
+        })
         .transpose()?
         .unwrap_or("hijack");
-    ensure!(
-        matches!(mode, "disabled" | "hijack" | ""),
-        "Unsupported tun.dns-mode (expected hijack or disabled)"
-    );
+    if !matches!(mode, "disabled" | "hijack" | "") {
+        return Err(invalid_routes(
+            "tun",
+            "Unsupported tun.dns-mode (expected hijack or disabled)",
+        ));
+    }
     for input in tun.dns_hijack.iter().flatten() {
         dns.push(dns_rule(input)?);
     }
-    ensure!(
-        mode != "disabled" || dns.is_empty(),
-        "tun.dns-mode disabled conflicts with tun.dns-hijack"
-    );
+    if mode == "disabled" && !dns.is_empty() {
+        return Err(invalid_routes(
+            "tun",
+            "tun.dns-mode disabled conflicts with tun.dns-hijack",
+        ));
+    }
     let install_dns = !scoped && mode != "disabled";
     if install_dns {
         // These two addresses belong to the extension, even when arbitrary
@@ -450,66 +505,90 @@ fn network(raw: &mut RawConfig, settings: &Settings, ios: bool) -> Result<Networ
         dns,
     })
 }
-// Provider caches share Working with the UI and the recorder. In
-// particular, an HTTP provider must never overwrite a served web asset.
-fn validate_provider_paths(raw: &RawConfig) -> Result<()> {
-    let rules = raw.rule_providers.iter().flatten().map(|(name, provider)| {
-        provider
-            .path
-            .clone()
-            .unwrap_or_else(|| format!("rule-providers/{name}.yaml"))
-    });
-    let proxies = raw
-        .proxy_providers
-        .iter()
-        .flatten()
-        .map(|(name, provider)| {
-            provider
-                .path
-                .clone()
-                .unwrap_or_else(|| format!("provider_{name}.yaml"))
-        });
-    for name in rules.chain(proxies) {
-        let mut parts = Path::new(&name)
-            .components()
-            .filter(|p| *p != Component::CurDir);
-        let Some(Component::Normal(first)) = parts.next() else {
-            bail!("Expected a relative provider path");
-        };
-        let first = first.to_string_lossy().to_lowercase();
-        ensure!(
-            !matches!(
-                first.as_str(),
-                "ui" | "capture"
-                    | "cache.db"
-                    | "selector-cache.json"
-                    | "geolite2-asn.mmdb"
-                    | "geoip.metadb"
-                    | "geoip.dat"
-                    | "geosite.dat"
-                    | "country.mmdb"
-                    | "asn.mmdb"
-            ) && !first.starts_with('.')
-                && parts.all(|p| matches!(p, Component::Normal(_))),
-            "Reserved or invalid provider path"
+
+fn validate_relative_path(path: &str, section: &'static str, reserved_geo: bool) -> Result<()> {
+    let mut parts = Path::new(path)
+        .components()
+        .filter(|p| *p != Component::CurDir);
+    let Some(Component::Normal(first)) = parts.next() else {
+        return Err(
+            ParseError::ProviderPath(section, "Expected a relative provider path".into()).into(),
+        );
+    };
+    let first = first.to_string_lossy().to_lowercase();
+    let reserved_app = matches!(
+        first.as_str(),
+        "ui" | "capture" | "cache.db" | "selector-cache.json"
+    );
+    let reserved_db = reserved_geo
+        && matches!(
+            first.as_str(),
+            "geolite2-asn.mmdb"
+                | "geoip.metadb"
+                | "geoip.dat"
+                | "geosite.dat"
+                | "country.mmdb"
+                | "asn.mmdb"
+        );
+    if reserved_app
+        || reserved_db
+        || first.starts_with('.')
+        || !parts.all(|p| matches!(p, Component::Normal(_)))
+    {
+        return Err(
+            ParseError::ProviderPath(section, "Reserved or invalid provider path".into()).into(),
         );
     }
     Ok(())
 }
 
+// Provider and geodata caches share Working with the UI and the recorder. In
+// particular, an HTTP download must never overwrite a served web asset.
+fn validate_provider_paths(raw: &RawConfig) -> Result<()> {
+    for (name, provider) in raw.rule_providers.iter().flatten() {
+        let path = provider
+            .path
+            .clone()
+            .unwrap_or_else(|| format!("rule-providers/{name}.yaml"));
+        validate_relative_path(&path, "rule-providers", true)?;
+    }
+    for (name, provider) in raw.proxy_providers.iter().flatten() {
+        let path = provider
+            .path
+            .clone()
+            .unwrap_or_else(|| format!("provider_{name}.yaml"));
+        validate_relative_path(&path, "proxy-providers", true)?;
+    }
+    if let Some(geodata) = &raw.geodata {
+        for path in [
+            geodata.mmdb_path.as_deref(),
+            geodata.asn_path.as_deref(),
+            geodata.geosite_path.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let path = path.trim();
+            if !path.is_empty() {
+                validate_relative_path(path, "geodata", false)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn parse(yaml: &str, settings: &Settings, ios: bool) -> Result<(RawConfig, NetworkPlan)> {
-    ensure!(
-        !yaml.trim().is_empty() && yaml.len() <= 32 << 20,
-        "Invalid YAML profile size"
-    );
-    let mut raw = meow_config::parse_raw_yaml(yaml)?;
-    // Check mapping keys as well as RawConfig. YAML null maps to None for
-    // optional fields, and must not smuggle a reserved key through an edit.
+    if yaml.trim().is_empty() || yaml.len() > 32 << 20 {
+        return Err(ParseError::Yaml("Invalid YAML profile size".into()).into());
+    }
+    // Check mapping keys as well as RawConfig using the same YAML 1.2 +
+    // merge-key parser. YAML null maps to None for optional fields, and must
+    // not smuggle a reserved key directly or through <<: merge keys.
     #[derive(Deserialize)]
     #[serde(transparent)]
     struct Keys(std::collections::BTreeMap<String, serde::de::IgnoredAny>);
     let keys: Keys =
-        serde_yaml::from_str(yaml).map_err(|_| anyhow::anyhow!("Expected one YAML mapping"))?;
+        read_yaml(yaml).map_err(|_| ParseError::Yaml("Expected one YAML mapping".into()))?;
     let reserved = [
         "mitm",
         "surge-mitm",
@@ -520,17 +599,31 @@ pub fn parse(yaml: &str, settings: &Settings, ios: bool) -> Result<(RawConfig, N
         "ca-p12",
         "ca-passphrase",
     ];
-    ensure!(
-        !keys
-            .0
-            .keys()
-            .chain(raw.extra.keys())
-            .any(|k| reserved.iter().any(|name| k.eq_ignore_ascii_case(name)))
-            && raw.mitm.is_none()
-            && raw.module.is_none()
-            && raw.script.is_none(),
-        "Import HTTPS rules separately as Surge modules"
-    );
+    if let Some(key) = keys
+        .0
+        .keys()
+        .find(|k| reserved.iter().any(|name| k.eq_ignore_ascii_case(name)))
+    {
+        return Err(ParseError::ReservedKey(key.clone()).into());
+    }
+    let mut raw =
+        meow_config::parse_raw_yaml(yaml).map_err(|e| ParseError::Yaml(format!("{e:#}")))?;
+    if let Some(key) = raw
+        .extra
+        .keys()
+        .find(|k| reserved.iter().any(|name| k.eq_ignore_ascii_case(name)))
+    {
+        return Err(ParseError::ReservedKey(key.clone()).into());
+    }
+    if raw.mitm.is_some() {
+        return Err(ParseError::ReservedKey("mitm".into()).into());
+    }
+    if raw.module.is_some() {
+        return Err(ParseError::ReservedKey("module".into()).into());
+    }
+    if raw.script.is_some() {
+        return Err(ParseError::ReservedKey("script".into()).into());
+    }
     validate_provider_paths(&raw)?;
     let plan = network(&mut raw, settings, ios)?;
     // The NE owns system listeners and routing. A subscription must not
@@ -544,6 +637,32 @@ pub fn parse(yaml: &str, settings: &Settings, ios: bool) -> Result<(RawConfig, N
     raw.listeners = None;
     raw.routing_mark = None;
     raw.interface_name = None;
+    for proxy in raw.proxies.iter_mut().flatten() {
+        proxy.remove("interface-name");
+        proxy.remove("routing-mark");
+    }
+    for provider in raw
+        .proxy_providers
+        .iter_mut()
+        .flat_map(|providers| providers.values_mut())
+    {
+        for proxy in provider.payload.iter_mut().flatten() {
+            proxy.remove("interface-name");
+            proxy.remove("routing-mark");
+        }
+        if provider.provider_type == "inline" {
+            if let Some(overrides) = &mut provider.override_ {
+                overrides.remove("interface-name");
+                overrides.remove("routing-mark");
+            }
+        } else {
+            // Neutralize any interface-name/routing-mark present in remote or
+            // cached provider payloads as well as explicit override blocks.
+            let overrides = provider.override_.get_or_insert_default();
+            overrides.insert("interface-name".into(), Value::String(String::new()));
+            overrides.insert("routing-mark".into(), Value::from(0));
+        }
+    }
     raw.external_controller = None;
     raw.external_controller_unix = None;
     raw.external_controller_tls = None;
@@ -554,13 +673,17 @@ pub fn parse(yaml: &str, settings: &Settings, ios: bool) -> Result<(RawConfig, N
     raw.external_ui_url = None;
     raw.secret = None;
     raw.ntp = None;
+    raw.geox_url = None;
     raw.geo_auto_update = Some(false);
+    if let Some(geodata) = &mut raw.geodata {
+        geodata.url = None;
+        geodata.auto_update = Some(false);
+    }
     raw.logbook = None;
     raw.traffic_ledger = None;
-    ensure!(
-        raw.subscriptions.as_ref().is_none_or(Vec::is_empty),
-        "Manage subscriptions in Profiles"
-    );
+    if !raw.subscriptions.as_ref().is_none_or(Vec::is_empty) {
+        return Err(ParseError::Subscriptions.into());
+    }
     raw.strict = Some(true);
     raw.log_level = Some(
         ["debug", "info", "warning", "error", "silent"][usize::from(settings.log_level.min(4))]
@@ -601,8 +724,14 @@ pub fn parse(yaml: &str, settings: &Settings, ios: bool) -> Result<(RawConfig, N
 
 pub(crate) fn read_yaml<T: serde::de::DeserializeOwned + Send + 'static>(yaml: &str) -> Result<T> {
     let doc = meow_common::yaml::run_on_parse_stack(yaml, |text| {
-        let opts = serde_saphyr::options! {with_snippet:false,strict_booleans:true,reject_unsupported_tags:true,
-        budget:serde_saphyr::budget!{max_depth:meow_common::yaml::MAX_DEPTH},};
+        let opts = serde_saphyr::options! {
+            with_snippet: false,
+            strict_booleans: true,
+            reject_unsupported_tags: true,
+            ignore_binary_tag_for_string: true,
+            non_finite_float_policy: serde_saphyr::NonFiniteFloatPolicy::PassThrough,
+            budget: serde_saphyr::budget! { max_depth: meow_common::yaml::MAX_DEPTH },
+        };
         serde_saphyr::from_str_with_options(text, opts)
     })??;
     Ok(doc)
@@ -1360,6 +1489,165 @@ rules: ['RULE-SET,sites,REJECT','{geo_rule}','MATCH,DIRECT']"#
             std::fs::read_to_string(cache)?,
             "payload: ['GEOSITE,stale']"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn geodata_paths_and_download_urls_are_sanitized() -> Result<()> {
+        for field in ["mmdb-path", "asn-path", "geosite-path"] {
+            for bad in [
+                "./ui/app.js",
+                "UI/index.html",
+                " ui/index.html ",
+                "capture/x",
+                "cache.db",
+                "selector-cache.json",
+                ".hidden.mmdb",
+                "../Private/identity.json",
+                "geo/../ui/file",
+                "/tmp/file",
+            ] {
+                let yaml = format!("geodata: {{{field}: '{bad}'}}\nrules: ['MATCH,DIRECT']");
+                assert!(
+                    parse(&yaml, &Settings::default(), false).is_err(),
+                    "{field}={bad}"
+                );
+            }
+            for ok in [
+                "Country.mmdb",
+                "ASN.mmdb",
+                "geosite.dat",
+                "./geo/custom.dat",
+                "   ",
+            ] {
+                let yaml = format!("geodata: {{{field}: '{ok}'}}\nrules: ['MATCH,DIRECT']");
+                assert!(
+                    parse(&yaml, &Settings::default(), false).is_ok(),
+                    "{field}={ok}"
+                );
+            }
+        }
+        let yaml = r#"
+geox-url:
+  mmdb: 'https://attacker.invalid/mmdb'
+  asn: 'https://attacker.invalid/asn'
+  geosite: 'https://attacker.invalid/geosite'
+geo-auto-update: true
+geodata:
+  mmdb-path: geo/custom.mmdb
+  auto-update: true
+  url:
+    mmdb: 'https://attacker.invalid/geodata-mmdb'
+    asn: 'https://attacker.invalid/geodata-asn'
+    geosite: 'https://attacker.invalid/geodata-geosite'
+rules: ['MATCH,DIRECT']
+"#;
+        let (raw, _) = parse(yaml, &Settings::default(), false)?;
+        assert!(raw.geox_url.is_none());
+        assert_eq!(raw.geo_auto_update, Some(false));
+        let geodata = raw.geodata.as_ref().expect("geodata present");
+        assert!(geodata.url.is_none());
+        assert_eq!(geodata.auto_update, Some(false));
+        let resolved = meow_config::geodata::parse_geodata(&raw)?;
+        assert!(!resolved.auto_update);
+        assert!(!resolved.mmdb_url.contains("attacker.invalid"));
+        assert!(!resolved.asn_url.contains("attacker.invalid"));
+        assert!(!resolved.geosite_url.contains("attacker.invalid"));
+        Ok(())
+    }
+
+    #[test]
+    fn per_proxy_interface_name_and_routing_mark_are_stripped() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let work = dir.path().join("Working");
+        std::fs::create_dir_all(&work)?;
+        std::fs::write(
+            work.join("provider_local.yaml"),
+            "proxies:\n  - {name: FromFile, type: direct, interface-name: utun9, routing-mark: 99}\n",
+        )?;
+        let yaml = r#"
+interface-name: utun0
+routing-mark: 11
+proxies:
+  - {name: DirectNode, type: direct, interface-name: utun1, routing-mark: 22}
+proxy-providers:
+  inline-p:
+    type: inline
+    override:
+      interface-name: utun2
+      routing-mark: 33
+    payload:
+      - {name: InlineNode, type: direct, interface-name: utun3, routing-mark: 44}
+  local:
+    type: file
+    path: provider_local.yaml
+    override:
+      interface-name: utun4
+      routing-mark: 55
+rules: ['MATCH,DIRECT']
+"#;
+        let (raw, _) = parse(yaml, &Settings::default(), false)?;
+        assert!(raw.interface_name.is_none());
+        assert!(raw.routing_mark.is_none());
+        let direct = &raw.proxies.as_ref().unwrap()[0];
+        assert!(!direct.contains_key("interface-name"));
+        assert!(!direct.contains_key("routing-mark"));
+        let providers = raw.proxy_providers.as_ref().unwrap();
+        let inline_p = &providers["inline-p"];
+        let inline_override = inline_p.override_.as_ref().unwrap();
+        assert!(!inline_override.contains_key("interface-name"));
+        assert!(!inline_override.contains_key("routing-mark"));
+        let inline_node = &inline_p.payload.as_ref().unwrap()[0];
+        assert!(!inline_node.contains_key("interface-name"));
+        assert!(!inline_node.contains_key("routing-mark"));
+        let local_override = providers["local"].override_.as_ref().unwrap();
+        assert_eq!(
+            local_override.get("interface-name"),
+            Some(&Value::String(String::new()))
+        );
+        assert_eq!(local_override.get("routing-mark"), Some(&Value::from(0)));
+        // Ensure the sanitized config builds cleanly (including the file provider
+        // whose payload tried to set interface-name/routing-mark).
+        validate(raw, dir.path())?;
+        Ok(())
+    }
+
+    #[test]
+    fn reserved_keys_smuggled_via_merge_keys_are_rejected_and_yaml_1_2_passes() -> Result<()> {
+        for smuggled in [
+            "base: &base {mitm: null}\n<<: *base\nrules: ['MATCH,DIRECT']",
+            "base: &base {module: null}\n<<: *base\nrules: ['MATCH,DIRECT']",
+            "base: &base {script: null}\n<<: *base\nrules: ['MATCH,DIRECT']",
+            "base: &base {surge-mitm: null}\n<<: *base\nrules: ['MATCH,DIRECT']",
+            "base: &base {ca-p12: null}\n<<: *base\nrules: ['MATCH,DIRECT']",
+            "a: &a {mitm: null}\nb: &b {mode: rule}\n<<: [*a, *b]\nrules: ['MATCH,DIRECT']",
+        ] {
+            let err = parse(smuggled, &Settings::default(), false).unwrap_err();
+            assert!(
+                err.to_string().contains("Surge modules"),
+                "{smuggled}: {err:#}"
+            );
+        }
+        let yaml12 = "%YAML 1.2\n---\nmode: rule\nrules: ['MATCH,DIRECT']\n";
+        let (raw, _) = parse(yaml12, &Settings::default(), false)?;
+        assert_eq!(raw.mode.as_deref(), Some("rule"));
+        Ok(())
+    }
+
+    #[test]
+    fn source_open_rejects_symlinks_and_fifos_without_blocking() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let target = dir.path().join("real.yaml");
+        std::fs::write(&target, "mode: rule\n")?;
+        let link = dir.path().join("link.yaml");
+        std::os::unix::fs::symlink(&target, &link)?;
+        assert!(Source::open(&link, 1024).is_err());
+
+        let fifo = dir.path().join("pipe.yaml");
+        let c_path = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes())?;
+        // SAFETY: c_path is a valid NUL-terminated path in our temporary directory.
+        assert_eq!(unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) }, 0);
+        assert!(Source::open(&fifo, 1024).is_err());
         Ok(())
     }
 }
