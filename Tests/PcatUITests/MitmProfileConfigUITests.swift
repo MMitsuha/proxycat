@@ -218,7 +218,7 @@ final class MitmProfileConfigUITests: XCTestCase {
                 rules:
                 - MATCH,DIRECT
                 """,
-                "unknown field"
+                "Import HTTPS rules separately as Surge modules"
             ),
             (
                 """

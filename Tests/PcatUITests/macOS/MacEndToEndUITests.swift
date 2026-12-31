@@ -288,7 +288,7 @@ final class MacEndToEndUITests: XCTestCase {
         )
         let saveProfile = main.sheets.buttons["Save"].firstMatch
         saveProfile.click()
-        dismissMacAlert(containing: "unknown field", in: app, window: main)
+        dismissMacAlert(containing: "Import HTTPS rules separately as Surge modules", in: app, window: main)
         replaceText(
             in: profileYAMLEditor(in: main),
             with: "mode: rule\nmitm:\nrules:\n- MATCH,DIRECT"
