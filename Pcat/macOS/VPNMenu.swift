@@ -247,19 +247,12 @@ struct VPNMenu: View {
         guard !isUpdating else { return }
         isUpdating = true
         defer { isUpdating = false }
-        var failed = false
-        for item in profiles.profiles where item.remoteURL != nil {
-            guard !Task.isCancelled else { return }
-            guard profiles.profiles.contains(item) else {
-                failed = true
-                continue
-            }
-            do { try await profiles.refreshRemote(item) }
-            catch { failed = true }
-        }
+        let result = await profiles.refreshRemoteProfiles()
+        guard !Task.isCancelled else { return }
         // Network errors can contain subscription URLs and credentials.
-        feedback = failed ? String(localized: "Some subscriptions could not be updated.")
-                          : String(localized: "Subscriptions updated.")
+        feedback = result.failed > 0
+            ? String(localized: "Some subscriptions could not be updated.")
+            : String(localized: "Subscriptions updated.")
     }
 
     private func flushDNS() async {

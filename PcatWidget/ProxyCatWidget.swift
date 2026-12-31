@@ -331,7 +331,8 @@ extension WidgetStateSnapshot {
     /// Fictional values for the widget gallery placeholder and Xcode
     /// previews. Never published by the host app.
     static var sample: WidgetStateSnapshot {
-        WidgetStateSnapshot(
+        let now = Date()
+        return WidgetStateSnapshot(
             state: .connected,
             profileName: "Sample Profile",
             downloadSpeed: 1_572_864,
@@ -341,7 +342,8 @@ extension WidgetStateSnapshot {
             todayDown: 1_288_490_189,
             sessionUpTotal: 52_428_800,
             sessionDownTotal: 262_144_000,
-            updatedAt: Date()
+            stateChangedAt: now,
+            updatedAt: now
         )
     }
 }

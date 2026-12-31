@@ -10,81 +10,13 @@ import Network
 /// All mutable state lives on one serial queue. The class deliberately
 /// owns the whole debounce / generation state machine so
 /// `PacketTunnelProvider` only has to call `start`, `stop`, and
-/// `handleWake`.
+/// `handleWake` (plus `startAndWaitForPath`, `requireUplink`, and
+/// `beginStartupSettleWindow` on macOS).
 final class NetworkPathMonitor {
     private enum Baseline: String {
         case awaiting
         case sawUnsatisfied
         case established
-    }
-
-    /// Coarse normalized path identity. We intentionally ignore object
-    /// identity and available-interface ordering so repeated callbacks for
-    /// the same still-satisfied cellular path do not look like route changes.
-    private struct PathSignature: Equatable {
-        let status: String
-        let expensive: Bool
-        let constrained: Bool
-        let supportsDNS: Bool
-        let usesWiFi: Bool
-        let usesCellular: Bool
-        let usesWired: Bool
-        let usesLoopback: Bool
-        let usesOther: Bool
-        let interfaces: [String]
-        #if os(macOS)
-        let uplink: String
-        #endif
-
-        init(_ path: NWPath) {
-            status = describe(path.status)
-            expensive = path.isExpensive
-            constrained = path.isConstrained
-            supportsDNS = path.supportsDNS
-            usesWiFi = path.usesInterfaceType(.wifi)
-            usesCellular = path.usesInterfaceType(.cellular)
-            usesWired = path.usesInterfaceType(.wiredEthernet)
-            usesLoopback = path.usesInterfaceType(.loopback)
-            usesOther = path.usesInterfaceType(.other)
-            #if os(macOS)
-            // A virtual or loopback route cannot carry the tunnel's own dials.
-            let active = path.availableInterfaces.first { interface in
-                switch interface.type {
-                case .wifi, .wiredEthernet, .cellular:
-                    return path.usesInterfaceType(interface.type)
-                default:
-                    return false
-                }
-            }
-            uplink = path.status == .satisfied ? (active?.name ?? "") : ""
-            #endif
-            // Exclude virtual utun interfaces so our own tunnel appearing or
-            // settling right after startTunnel does not look like a route switch.
-            interfaces = Array(Set(
-                path.availableInterfaces
-                    .filter { !($0.type == .other && $0.name.hasPrefix("utun")) }
-                    .map { "\($0.name):\(describe($0.type))" }
-            )).sorted()
-        }
-
-        var networkType: String {
-            guard status == "satisfied" else { return "unavailable" }
-            if usesWiFi { return "wifi" }
-            if usesCellular { return "cellular" }
-            if usesWired { return "wired" }
-            return "other"
-        }
-
-        func hasSamePrimaryTransport(as other: PathSignature) -> Bool {
-            let sameFlags = usesWiFi == other.usesWiFi
-                && usesCellular == other.usesCellular
-                && usesWired == other.usesWired
-            #if os(macOS)
-            return sameFlags && uplink == other.uplink
-            #else
-            return sameFlags
-            #endif
-        }
     }
 
     /// How long to coalesce NWPathMonitor updates before nudging meow-rs.
@@ -106,7 +38,7 @@ final class NetworkPathMonitor {
     private var timeline = NetworkPathRecorder()
     private var generation = 0
     private var baseline: Baseline = .awaiting
-    private var currentSignature: PathSignature?
+    private var currentSignature: NetworkPathSignature?
     private var startupSettleDeadline: DispatchTime?
     private var pendingWorkItem: DispatchWorkItem?
     private var pendingClosesConnections = false
@@ -195,6 +127,13 @@ final class NetworkPathMonitor {
 
     // MARK: - State machine (queue-isolated)
 
+    private func clearPendingRefresh() {
+        pendingWorkItem?.cancel()
+        pendingWorkItem = nil
+        pendingClosesConnections = false
+        pendingReason = nil
+    }
+
     /// Bumps the generation counter and clears pending work + baseline.
     /// Must be called from `queue`.
     private func resetState() {
@@ -203,10 +142,7 @@ final class NetworkPathMonitor {
         uplink = TunnelUplink()
         #endif
         timeline = NetworkPathRecorder()
-        pendingWorkItem?.cancel()
-        pendingWorkItem = nil
-        pendingClosesConnections = false
-        pendingReason = nil
+        clearPendingRefresh()
         baseline = .awaiting
         currentSignature = nil
         startupSettleDeadline = nil
@@ -221,7 +157,7 @@ final class NetworkPathMonitor {
     private func handlePathUpdate(_ path: NWPath, generation: Int) {
         guard generation == self.generation else { return }
         timeline.observe(path)
-        let signature = PathSignature(path)
+        let signature = NetworkPathSignature(path)
         #if os(macOS)
         // New dials must switch immediately, before the debounced DNS reset.
         do {
@@ -231,10 +167,7 @@ final class NetworkPathMonitor {
         } catch {
             // Do not clear the previous physical binding. During a transient
             // loss, new sockets must never fall back to the tunnel route.
-            pendingWorkItem?.cancel()
-            pendingWorkItem = nil
-            pendingClosesConnections = false
-            pendingReason = nil
+            clearPendingRefresh()
             baseline = .sawUnsatisfied
             currentSignature = signature
             TrafficAnalysisCollector.setNetworkType("unavailable")
@@ -245,7 +178,7 @@ final class NetworkPathMonitor {
         let network = signature.networkType
         TrafficAnalysisCollector.setNetworkType(network)
         logger.info(
-            "NWPathMonitor update generation=\(generation) baseline=\(baseline.rawValue) \(describe(path))"
+            "NWPathMonitor update generation=\(generation) baseline=\(baseline.rawValue) \(signature.logDescription(rawInterfaces: path.availableInterfaces))"
         )
 
         switch baseline {
@@ -293,9 +226,7 @@ final class NetworkPathMonitor {
             guard let self, captured == self.generation else { return }
             let closeConnections = self.pendingClosesConnections
             let reason = self.pendingReason ?? reason
-            self.pendingWorkItem = nil
-            self.pendingClosesConnections = false
-            self.pendingReason = nil
+            self.clearPendingRefresh()
             self.performPathRefresh(closeConnections: closeConnections, reason: reason)
         }
         pendingWorkItem = work
@@ -314,55 +245,18 @@ final class NetworkPathMonitor {
         }
     }
 
-    private func isWithinStartupSettleWindow(now: DispatchTime = .now()) -> Bool {
+    private func isWithinStartupSettleWindow() -> Bool {
         guard let deadline = startupSettleDeadline else { return false }
-        return now < deadline
+        return DispatchTime.now() < deadline
     }
 
-    private func shouldCloseConnectionsForWake(now: Date = Date()) -> Bool {
+    private func shouldCloseConnectionsForWake() -> Bool {
+        let now = Date()
         if let lastWakeConnectionCloseAt,
            now.timeIntervalSince(lastWakeConnectionCloseAt) < Self.wakeConnectionCloseMinimumInterval {
             return false
         }
         lastWakeConnectionCloseAt = now
         return true
-    }
-
-    // MARK: - Logging descriptions
-
-    private func describe(_ path: NWPath) -> String {
-        let interfaces = path.availableInterfaces
-            .map { "\($0.name):\(Self.describe($0.type))" }
-            .joined(separator: ",")
-        let uses = [
-            path.usesInterfaceType(.wifi) ? "wifi" : nil,
-            path.usesInterfaceType(.cellular) ? "cellular" : nil,
-            path.usesInterfaceType(.wiredEthernet) ? "wired" : nil,
-            path.usesInterfaceType(.loopback) ? "loopback" : nil,
-            path.usesInterfaceType(.other) ? "other" : nil,
-        ]
-        .compactMap { $0 }
-        .joined(separator: ",")
-        return "status=\(Self.describe(path.status)) expensive=\(path.isExpensive) constrained=\(path.isConstrained) dns=\(path.supportsDNS) uses=[\(uses)] interfaces=[\(interfaces)]"
-    }
-
-    private static func describe(_ status: NWPath.Status) -> String {
-        switch status {
-        case .satisfied: return "satisfied"
-        case .unsatisfied: return "unsatisfied"
-        case .requiresConnection: return "requiresConnection"
-        @unknown default: return "unknown"
-        }
-    }
-
-    private static func describe(_ type: NWInterface.InterfaceType) -> String {
-        switch type {
-        case .wifi: return "wifi"
-        case .cellular: return "cellular"
-        case .wiredEthernet: return "wired"
-        case .loopback: return "loopback"
-        case .other: return "other"
-        @unknown default: return "unknown"
-        }
     }
 }

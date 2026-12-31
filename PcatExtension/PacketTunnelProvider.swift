@@ -42,8 +42,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 } catch {
                     // Persist startup failures before lifecycle.start runs
                     // cleanup and closes ProxyCatLogPersistence.
-                    NetworkEventStore.shared.record(.tunnelStartFailed)
-                    Self.logger.error("startTunnel failed: \(error.localizedDescription)")
+                    recordStartFailure(error)
                     throw LoggedStartError(underlying: error)
                 }
             } cleanup: { [self] in
@@ -54,10 +53,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         } catch let logged as LoggedStartError {
             throw logged.underlying
         } catch {
-            NetworkEventStore.shared.record(.tunnelStartFailed)
-            Self.logger.error("startTunnel failed: \(error.localizedDescription)")
+            recordStartFailure(error)
             throw error
         }
+    }
+
+    private func recordStartFailure(_ error: Error) {
+        NetworkEventStore.shared.record(.tunnelStartFailed)
+        Self.logger.error("startTunnel failed: \(error.localizedDescription)")
     }
 
     #if os(iOS)
@@ -192,22 +195,35 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             )
             ipv4.includedRoutes = plan.ipv4.map { NEIPv4Route(destinationAddress: $0.address, subnetMask: $0.mask) }
             if plan.hideBadge {
-                ipv4.excludedRoutes = [NEIPv4Route(destinationAddress: "0.0.0.0", subnetMask: "255.255.255.254")]
+                ipv4.excludedRoutes = [
+                    NEIPv4Route(
+                        destinationAddress: AppConfiguration.tunnelIPv4HideVPNSubnet,
+                        subnetMask: AppConfiguration.tunnelIPv4HideVPNMask
+                    ),
+                ]
             }
             settings.ipv4Settings = ipv4
         }
         if !plan.ipv6.isEmpty {
-            let ipv6 = NEIPv6Settings(addresses: ["fd00:7f::1"], networkPrefixLengths: [plan.scoped ? 128 : 64])
+            let ipv6 = NEIPv6Settings(
+                addresses: [AppConfiguration.tunnelIPv6Address],
+                networkPrefixLengths: [plan.scoped ? 128 : 64]
+            )
             ipv6.includedRoutes = plan.ipv6.map {
                 NEIPv6Route(destinationAddress: $0.address, networkPrefixLength: NSNumber(value: $0.bits))
             }
             if plan.hideBadge {
-                ipv6.excludedRoutes = [NEIPv6Route(destinationAddress: "::", networkPrefixLength: 127)]
+                ipv6.excludedRoutes = [
+                    NEIPv6Route(
+                        destinationAddress: AppConfiguration.tunnelIPv6HideVPNPrefix,
+                        networkPrefixLength: NSNumber(value: AppConfiguration.tunnelIPv6HideVPNPrefixLength)
+                    ),
+                ]
             }
             settings.ipv6Settings = ipv6
         }
         if plan.installDns && !plan.scoped {
-            let dns = NEDNSSettings(servers: ["198.18.0.2", "fd00:7f::2"])
+            let dns = NEDNSSettings(servers: [AppConfiguration.tunnelIPv4DNS, AppConfiguration.tunnelIPv6DNS])
             dns.matchDomains = [""]
             settings.dnsSettings = dns
         }
