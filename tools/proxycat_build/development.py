@@ -130,7 +130,7 @@ def run_ios(
 def run_macos(
     *, app: Path | None = None, install: bool = False, configuration: str | None = None,
     team: str | None = None, adhoc: bool = False, derived_data: Path | None = None,
-) -> Path | None:
+) -> Path:
     if app is None:
         return workflows.build_macos(
             configuration=configuration, team=team, adhoc=adhoc, unsigned=False,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import http.client
 import io
 import json
 import os
@@ -80,3 +81,49 @@ class ConnectTests(unittest.TestCase):
                  {"data": [{"id": "2"}, {"id": "3"}]}]
         with patch.object(client, "request", side_effect=pages):
             self.assertEqual(client.list("apps", limit=2), [{"id": "1"}, {"id": "2"}])
+
+    def test_http_exception_and_incomplete_read_raise_build_error(self):
+        from tools.proxycat_build import connect
+        client = connect.Client()
+
+        class _TruncatedResponse:
+            closed = False
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                self.close()
+                return False
+
+            def close(self) -> None:
+                self.closed = True
+
+            def read(self, _size: int = -1) -> bytes:
+                raise http.client.IncompleteRead(b'{"data":', 42)
+
+        with patch.object(connect, "team_token", return_value="private-token"):
+            with (
+                patch.object(client.opener, "open", return_value=_TruncatedResponse()),
+                self.assertRaisesRegex(BuildError, "GET /v1/apps failed: IncompleteRead"),
+            ):
+                client.request("GET", "apps")
+
+            with (
+                patch.object(client.opener, "open", side_effect=http.client.BadStatusLine("bad")),
+                self.assertRaisesRegex(BuildError, "GET /v1/apps failed"),
+            ):
+                client.request("GET", "apps")
+
+            broken_body = _TruncatedResponse()
+            error = HTTPError(
+                "https://api.appstoreconnect.apple.com/v1/apps", 502, "Bad Gateway", {}, broken_body
+            )
+            with (
+                patch.object(client.opener, "open", side_effect=error),
+                self.assertRaises(BuildError) as raised,
+            ):
+                client.request("GET", "apps")
+            self.assertIn("HTTP 502", str(raised.exception))
+            self.assertIn("Bad Gateway", str(raised.exception))
+            self.assertNotIn("private-token", str(raised.exception))

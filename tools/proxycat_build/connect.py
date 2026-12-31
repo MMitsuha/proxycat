@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import http.client
 import json
 import os
 import time
@@ -85,11 +86,11 @@ class Client:
                         f"{item.get('code', '')} {item.get('detail') or item.get('title', '')}".strip()
                         for item in payload["errors"]
                     )
-                except (ValueError, KeyError, TypeError, AttributeError):
+                except (OSError, ValueError, KeyError, TypeError, AttributeError, http.client.HTTPException):
                     details = str(error.reason)
             details = details.replace(self._token, "<redacted>")
             raise BuildError(f"App Store Connect {endpoint} (HTTP {error.code}): {details[:1800]}") from error
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError, http.client.HTTPException) as error:
             raise BuildError(f"App Store Connect {endpoint} failed: {error}") from error
         if not isinstance(result, dict):
             raise BuildError(f"invalid App Store Connect response for {endpoint}")

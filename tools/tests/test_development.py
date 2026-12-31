@@ -149,7 +149,8 @@ class DevelopmentTests(unittest.TestCase):
             with self.assertRaisesRegex(BuildError, "--app"):
                 self._invoke("run", "macos", "--app", str(app), "--adhoc")
             build.assert_not_called()
-            self._invoke("run", "macos", "--adhoc", "--install")
+            build.return_value = installed
+            self.assertEqual(self._invoke("run", "macos", "--adhoc", "--install"), installed)
             build.assert_called_once_with(configuration=None, team=None, adhoc=True, unsigned=False,
                                           derived_data=None, install=True, launch=True)
 

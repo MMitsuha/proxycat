@@ -1132,9 +1132,6 @@
         }
       }
     },
-    "" : {
-
-    },
     "[truncated — showing last %lld of %lld bytes]\n\n" : {
       "comment" : "Banner prepended to a saved log file's body when only the tail is shown. %1$lld is the number of bytes shown; %2$lld is the file's full size.",
       "extractionState" : "manual",
@@ -1200,12 +1197,6 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ · %2$@"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
             "value" : "%1$@ · %2$@"
           }
         },
@@ -25592,6 +25583,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此 iCloud 备份使用不支持的架构版本 %lld。"
+          }
+        }
+      }
+    },
+    "This log file is too large to open in the app (%@). Share or export it instead." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ملف السجل هذا أكبر من أن يُفتح في التطبيق (%@). شاركه أو صدّره بدلًا من ذلك."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このログファイルは大きすぎるためアプリ内で開けません（%@）。代わりに共有または書き出してください。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот файл журнала слишком велик для открытия в приложении (%@). Вместо этого поделитесь им или экспортируйте его."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此日志文件过大（%@），无法在应用内打开。请改用分享或导出。"
           }
         }
       }

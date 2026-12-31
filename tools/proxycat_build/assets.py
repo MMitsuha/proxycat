@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import os
 import shutil
 import sys
@@ -40,7 +41,7 @@ def geo_plan(base: str | None = None) -> list[tuple[str, str, str]]:
 
 def download(url: str, destination: Path, *, attempts: int = 3) -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
-    temporary = destination.with_name(destination.name + ".tmp")
+    temporary = destination.with_name(f".{destination.name}.tmp")
     request = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
 
     last_error: Exception | None = None
@@ -64,7 +65,7 @@ def download(url: str, destination: Path, *, attempts: int = 3) -> None:
                     )
             os.replace(temporary, destination)
             return
-        except (urllib.error.URLError, OSError, BuildError) as error:
+        except (urllib.error.URLError, OSError, http.client.HTTPException, BuildError) as error:
             last_error = error
             temporary.unlink(missing_ok=True)
             if attempt < attempts:
@@ -74,6 +75,9 @@ def download(url: str, destination: Path, *, attempts: int = 3) -> None:
                     flush=True,
                 )
                 time.sleep(1)
+        except BaseException:
+            temporary.unlink(missing_ok=True)
+            raise
 
     raise BuildError(f"download failed: {url}\n  {last_error}")
 

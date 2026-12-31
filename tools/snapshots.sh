@@ -24,9 +24,21 @@ listing = subprocess.run(
     ["xcrun", "simctl", "list", "devices", "available", "-j"],
     capture_output=True, text=True, check=True,
 )
-for devices in json.loads(listing.stdout)["devices"].values():
-    for device in devices:
-        if name in (device["name"], device["udid"]):
+devices_by_runtime = json.loads(listing.stdout)["devices"]
+
+
+def runtime_version(runtime):
+    return tuple(int(part) for part in runtime.split(".iOS-", 1)[-1].split("-") if part.isdigit())
+
+
+ios_runtimes = sorted(
+    (runtime for runtime in devices_by_runtime if ".iOS-" in runtime),
+    key=runtime_version,
+    reverse=True,
+)
+for runtime in ios_runtimes:
+    for device in devices_by_runtime[runtime]:
+        if device.get("isAvailable", True) and name in (device["name"], device["udid"]):
             print(device["udid"])
             raise SystemExit(0)
 sys.exit(f"no available simulator named {name!r}")

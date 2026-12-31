@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import http.client
 import io
+import json
 import os
 import plistlib
 import sys
 import tarfile
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -139,7 +142,107 @@ class AssetPlanTests(unittest.TestCase):
             destination = root / "nested" / "destination.bin"
             assets.download(source.as_uri(), destination)
             self.assertEqual(destination.read_bytes(), b"payload")
-            self.assertFalse(destination.with_name("destination.bin.tmp").exists())
+            self.assertFalse(destination.with_name(".destination.bin.tmp").exists())
+            self.assertEqual(list(destination.parent.iterdir()), [destination])
+
+    def test_download_stages_hidden_temp_file_and_retries_http_exception(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            destination = Path(tmp) / "Country.mmdb"
+            hidden_temp = destination.with_name(".Country.mmdb.tmp")
+            visible_temp = destination.with_name("Country.mmdb.tmp")
+            staged_files: list[tuple[bool, bool]] = []
+
+            class _FlakyResponse:
+                headers: dict[str, str] = {}
+
+                def __init__(self, chunks: list[bytes], fail_with: BaseException | None = None) -> None:
+                    self._chunks = iter(chunks)
+                    self._fail_with = fail_with
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    return False
+
+                def read(self, _size: int = -1) -> bytes:
+                    try:
+                        chunk = next(self._chunks)
+                    except StopIteration:
+                        if self._fail_with is not None:
+                            staged_files.append((hidden_temp.exists(), visible_temp.exists()))
+                            raise self._fail_with
+                        return b""
+                    return chunk
+
+            responses = iter([
+                _FlakyResponse([b"partial"], fail_with=http.client.IncompleteRead(b"partial", 4)),
+                _FlakyResponse([b"complete"]),
+            ])
+
+            def fake_urlopen(_request, timeout=120):
+                self.assertFalse(hidden_temp.exists())
+                return next(responses)
+
+            with (
+                patch.object(assets.urllib.request, "urlopen", side_effect=fake_urlopen),
+                patch.object(assets.time, "sleep") as sleep,
+                redirect_stderr(io.StringIO()) as err,
+            ):
+                assets.download("https://example.test/Country.mmdb", destination, attempts=2)
+
+            self.assertEqual(staged_files, [(True, False)])
+            self.assertEqual(destination.read_bytes(), b"complete")
+            self.assertFalse(hidden_temp.exists())
+            self.assertFalse(visible_temp.exists())
+            sleep.assert_called_once_with(1)
+            self.assertIn("retrying (1/2)", err.getvalue())
+
+            with (
+                patch.object(
+                    assets.urllib.request,
+                    "urlopen",
+                    side_effect=http.client.HTTPException("protocol error"),
+                ),
+                patch.object(assets.time, "sleep"),
+                redirect_stderr(io.StringIO()),
+                self.assertRaisesRegex(BuildError, "protocol error"),
+            ):
+                assets.download("https://example.test/Country.mmdb", destination, attempts=2)
+            self.assertFalse(hidden_temp.exists())
+
+    def test_download_cleans_up_hidden_temp_file_on_keyboard_interrupt(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            destination = Path(tmp) / "geosite.dat"
+            hidden_temp = destination.with_name(".geosite.dat.tmp")
+
+            class _InterruptedResponse:
+                headers: dict[str, str] = {}
+
+                def __init__(self) -> None:
+                    self._sent = False
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    return False
+
+                def read(self, _size: int = -1) -> bytes:
+                    if not self._sent:
+                        self._sent = True
+                        return b"partial"
+                    raise KeyboardInterrupt()
+
+            with (
+                patch.object(assets.urllib.request, "urlopen", return_value=_InterruptedResponse()) as urlopen,
+                self.assertRaises(KeyboardInterrupt),
+            ):
+                assets.download("https://example.test/geosite.dat", destination, attempts=3)
+
+            urlopen.assert_called_once()
+            self.assertFalse(destination.exists())
+            self.assertFalse(hidden_temp.exists())
 
     def test_tarball_extraction_rejects_path_traversal(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -292,6 +395,28 @@ class MacOSInstallTests(unittest.TestCase):
         )
         install.assert_called_once_with(product)
         launch.assert_called_once_with(installed)
+
+    def test_build_and_run_macos_json_return_app_path(self) -> None:
+        product = Path("build/macos/Build/Products/Debug/ProxyCat.app")
+        installed = Path("/Applications/ProxyCat Preview.app")
+        with (
+            patch.object(meow, "has_macos_slice", return_value=True),
+            patch.object(xcode, "build_macos", return_value=product),
+            patch.object(xcode, "install_macos_app", return_value=installed),
+            patch.object(xcode, "open_macos_app"),
+        ):
+            for argv, expected in (
+                (["build", "macos", "--adhoc", "--json"], str(product)),
+                (["run", "macos", "--adhoc", "--json"], str(product)),
+                (["build", "macos", "--adhoc", "--install", "--json"], str(installed)),
+                (["run", "macos", "--adhoc", "--install", "--json"], str(installed)),
+            ):
+                with self.subTest(argv=argv), redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err:
+                    self.assertEqual(main(argv), 0)
+                self.assertEqual(err.getvalue(), "")
+                payload = json.loads(out.getvalue())
+                self.assertTrue(payload["ok"])
+                self.assertEqual(payload["result"], expected)
 
     @unittest.skipUnless(sys.platform == "darwin", "requires macOS bundle copy and replacement")
     def test_reinstall_replaces_entire_bundle(self) -> None:

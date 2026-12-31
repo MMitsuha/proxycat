@@ -123,8 +123,11 @@ def publish(command: str, mode: Display, code: int, result=None, error=None, log
         if logs and (mode.verbose or result is None or code):
             data["messages"] = logs.strip().splitlines()
         print(json.dumps(data, ensure_ascii=False, default=_encode))
-    elif error:
-        print(f"error: {error}", file=sys.stderr)
+    else:
+        if mode.quiet and code and logs.strip():
+            print(logs.rstrip("\n"), file=sys.stderr)
+        if error:
+            print(f"error: {error}", file=sys.stderr)
     return code
 
 

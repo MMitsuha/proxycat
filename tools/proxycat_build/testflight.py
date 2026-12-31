@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from . import asc, release, versions
@@ -47,6 +48,18 @@ def distribute(platform: str, *, groups: list[str], version=None, build=None) ->
     return {"build_id": item["id"], "groups": list(selected.values())}
 
 
+_TRAILING_HEADING = re.compile(r"(?:^|\r?\n)[ \t]*#{1,6}(?:[ \t]+[^\r\n]*)?\s*$")
+
+
+def _strip_trailing_headings(text: str) -> str:
+    trimmed = text.rstrip()
+    while True:
+        updated = _TRAILING_HEADING.sub("", trimmed).rstrip()
+        if updated == trimmed:
+            return trimmed
+        trimmed = updated
+
+
 def _content(version: str, text: str | None, file: Path | None) -> str:
     if file is not None:
         text = file.expanduser().read_text(encoding="utf-8")
@@ -57,8 +70,10 @@ def _content(version: str, text: str | None, file: Path | None) -> str:
         if len(text) > 4000:
             end = text.rfind("\n- ", 0, 4000)
             if end > 0:
-                text = text[:end]
-                print("Using the first complete entries that fit the TestFlight text limit.")
+                trimmed = _strip_trailing_headings(text[:end])
+                if trimmed:
+                    text = trimmed
+                    print("Using the first complete entries that fit the TestFlight text limit.")
     text = text.strip()
     if not text or len(text) > 4000:
         raise BuildError("TestFlight notes must contain 1 to 4000 characters", exit_code=2)

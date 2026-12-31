@@ -58,7 +58,33 @@ class CommandOutputTests(unittest.TestCase):
             code, output, errors = self.invoke("test", "python", "--json")
         self.assertEqual((code, errors), (1, ""))
         self.assertTrue(run.call_args.kwargs["capture_output"])
-        self.assertFalse(json.loads(output)["ok"])
+        payload = json.loads(output)
+        self.assertFalse(payload["ok"])
+        self.assertIn("failed", payload["messages"])
+
+    def test_quiet_mode_prints_failure_diagnostics_to_stderr_and_stays_silent_on_success(self):
+        with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, "ok out\n", "ok err\n")):
+            self.assertEqual(self.invoke("test", "python", "--quiet"), (0, "", ""))
+
+        with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 1, "failing out\n", "failing err\n")):
+            code, output, errors = self.invoke("test", "python", "--quiet")
+        self.assertEqual((code, output), (1, ""))
+        self.assertIn("failing out", errors)
+        self.assertIn("failing err", errors)
+        self.assertIn("error: command failed with exit code 1", errors)
+
+        with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 1, "failing out\n", "failing err\n")):
+            code, output, errors = self.invoke("test", "python", "--quiet", "--json")
+        self.assertEqual((code, errors), (1, ""))
+        payload = json.loads(output)
+        self.assertFalse(payload["ok"])
+        self.assertIn("failing err", payload["messages"])
+
+        with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 1, "", "simctl boom\n")):
+            code, output, errors = self.invoke("devices", "sim", "--quiet")
+        self.assertEqual((code, output), (1, ""))
+        self.assertIn("simctl boom", errors)
+        self.assertIn("error: command failed with exit code 1", errors)
 
     def test_verbose_shows_command_context_without_dumping_environment(self):
         with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0)):

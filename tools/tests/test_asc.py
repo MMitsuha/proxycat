@@ -200,3 +200,32 @@ class TestFlightTests(StoreFixture):
         self.assertEqual(self.writes, [
             ("PATCH", "builds/b1", {"type": "builds", "id": "b1", "attributes": {"expired": True}})
         ])
+
+    def test_long_changelog_truncation_strips_dangling_headings(self):
+        entry = "- " + ("说明" * 500)
+        long_notes = f"### 新增\n\n{entry}\n\n### 变更\n\n- " + ("细节" * 1800)
+        self.assertGreater(len(long_notes), 4000)
+        with (
+            patch.object(testflight.versions, "marketing_version", return_value="1.1.0"),
+            patch.object(testflight.release, "notes", return_value=long_notes),
+        ):
+            preview = testflight.notes("ios", version="1.1.0", preview=True)
+        self.assertEqual(preview["text"], f"### 新增\n\n{entry}")
+        self.assertNotIn("### 变更", preview["text"])
+
+        multi_heading = f"### 新增\r\n\r\n{entry}\r\n\r\n### 变更\r\n\r\n### 修复\r\n\r\n- " + ("细节" * 1800)
+        with (
+            patch.object(testflight.versions, "marketing_version", return_value="1.1.0"),
+            patch.object(testflight.release, "notes", return_value=multi_heading),
+        ):
+            preview = testflight.notes("ios", version="1.1.0", preview=True)
+        self.assertEqual(preview["text"], f"### 新增\r\n\r\n{entry}")
+
+        heading_only_prefix = "### 新增\n\n- " + ("长" * 4050)
+        with (
+            patch.object(testflight.versions, "marketing_version", return_value="1.1.0"),
+            patch.object(testflight.release, "notes", return_value=heading_only_prefix),
+            self.assertRaises(BuildError) as raised,
+        ):
+            testflight.notes("ios", version="1.1.0", preview=True)
+        self.assertEqual(raised.exception.exit_code, 2)

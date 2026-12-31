@@ -33,7 +33,7 @@ def build_macos(
     derived_data: Path | None,
     install: bool,
     launch: bool,
-) -> None:
+) -> Path:
     if unsigned and (install or launch):
         raise BuildError("--unsigned cannot be used with --install or --run", exit_code=2)
     if install:
@@ -53,6 +53,7 @@ def build_macos(
         app = xcode.install_macos_app(app)
     if launch:
         xcode.open_macos_app(app)
+    return app
 
 
 def test_python() -> None:

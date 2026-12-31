@@ -361,7 +361,7 @@ rule-providers:
 | `IN-USER` / `IN-NAME` / `IN-TYPE` | 入站标识 | 隧道流量 `in_name` 为 `tun` |
 | `PROCESS-NAME` / `PROCESS-PATH`（及 `-REGEX` / `-WILDCARD`） | 进程名 / 路径 | 需 `find-process-mode` 配合，macOS 可用 |
 | `RULE-SET` | provider 名 | 引用 `rule-providers` |
-| `SUB-RULES` / `REMATCH-NAME` | 子规则块名 | 引用 `sub-rules` 或重匹配 |
+| `SUB-RULE` / `REMATCH-NAME` | 子规则块名 | 引用 `sub-rules` 或重匹配 |
 | `AND` / `OR` / `NOT` | 嵌套条件 | 逻辑组合 |
 | `MATCH` | 无 | 兜底，放最后 |
 
@@ -375,7 +375,7 @@ rules:
   - AND,((NETWORK,udp),(DST-PORT,443)),REJECT
   - OR,((DOMAIN-SUFFIX,google.com),(DOMAIN-KEYWORD,gmail)),Proxy
   - NOT,((GEOIP,CN)),Proxy
-  - SUB-RULES,my-logic,Proxy
+  - SUB-RULE,my-logic
   - MATCH,DIRECT
 ```
 

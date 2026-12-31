@@ -73,12 +73,12 @@ def run(
     if buffered and (mode.verbose or result.returncode):
         for output in (result.stdout, result.stderr):
             if output:
-                print(output[-8000:], file=sys.stderr)
+                print(output[-8000:], file=sys.stderr, end="" if output.endswith("\n") else "\n")
     if check and result.returncode != 0:
         if capture:
             for output in (result.stdout, result.stderr):
                 if output:
-                    print(output, file=sys.stderr, end="")
+                    print(output, file=sys.stderr, end="" if output.endswith("\n") else "\n")
         raise BuildError(
             f"command failed with exit code {result.returncode}: {shlex.join(argv)}"
         )
